@@ -66,14 +66,12 @@ public sealed record AppSettings
     };
 
     [JsonIgnore] public CoreProfile ActiveProfile => Profile(ActiveCoreKind);
-    [JsonIgnore] public bool IsSingBox => ActiveCoreKind == CoreKind.SingBox;
     public static string WireKind(CoreKind kind) => kind == CoreKind.SingBox ? "sing-box" : "mihomo";
     public static string CoreTitleFor(CoreKind kind) => kind == CoreKind.SingBox ? "sing-box" : "Mihomo Core";
     public static string ProfileId(CoreKind kind) => "desktop:" + WireKind(kind);
     public static string AppDirectory => Path.GetFullPath(AppContext.BaseDirectory);
     public static string ResourceDirectory => Path.Combine(AppDirectory, "resources");
     public static string LogDirectory => Path.Combine(ResourceDirectory, "logs");
-    public static string SettingsPath => Path.Combine(AppDirectory, "settings.json");
 
     public static AppSettings CreateDefault(string appDirectory) => new()
     {

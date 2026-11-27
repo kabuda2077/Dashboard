@@ -34,7 +34,6 @@ internal sealed class CoreLifecycleController : IDisposable
     public string Operation { get { lock (_sync) return _operation; } }
     public CoreLaunchSpec? Running { get { lock (_sync) return _running; } }
     public bool IsUpgradeInProgress => Operation == "upgradeCore";
-    public bool IsSwitchInProgress => Operation == "switchCore";
     public bool IsBusy => Operation != "idle";
     internal (TimeSpan RequestTimeout, TimeSpan TotalTimeout, TimeSpan RetryDelay) ProbeTiming { get; set; }
         = (TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(500));
@@ -64,7 +63,7 @@ internal sealed class CoreLifecycleController : IDisposable
             if (_running is not { } running || _core.ProcessId is not { } pid || !_core.IsRunning || _apiStatus != "ready")
                 return CommandResult.Rejected("apiNotReady");
             if (running.Kind != kind) return CommandResult.Rejected("wrongCore");
-            session = new(kind, _connection ?? running.Profile, running.Profile, epoch, pid, _routingInbound);
+            session = new(kind, _connection ?? running.Profile, epoch, pid, _routingInbound);
             return null;
         }
     }

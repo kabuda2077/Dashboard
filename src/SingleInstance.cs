@@ -67,11 +67,6 @@ public sealed class SingleInstance : IDisposable
         return true;
     }
 
-    public static void SignalExistingInstance()
-    {
-        _ = SendActivation(GetNames().PipeName);
-    }
-
     internal static SingleInstanceNames GetNames(string? sid = null)
     {
         sid ??= GetCurrentUserSid();

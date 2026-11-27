@@ -218,7 +218,7 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
             chains = new[] { "Node-0", "Group-0" }
         }).ToArray();
         var profile = new CoreProfile { ApiUrl = api.Origin };
-        var session = new RoutingProbeSession(CoreKind.Mihomo, profile, profile, 1, Environment.ProcessId, null);
+        var session = new RoutingProbeSession(CoreKind.Mihomo, profile, 1, Environment.ProcessId, null);
         var probe = new RoutingProbe([new("done", "localhost", "/done", origin.Port), new("pending", "localhost", "/pending", origin.Port)], host => new() {
             TargetHost = host, CertificateChainPolicy = new() {
                 TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { origin.Certificate }, RevocationMode = X509RevocationMode.NoCheck
@@ -483,7 +483,7 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
                 // successful run trusts only that CA through the fixture seam.
                 var untrusted = new RoutingProbe(ids.Select(id => new RoutingProbeTarget(id, "localhost", "/", origin.Port)).ToArray(),
                     targetHost => new() { TargetHost = targetHost });
-                var session = new RoutingProbeSession(kind, host.Settings.Profile(kind), host.Settings.Profile(kind), host.RuntimeEpoch,
+                var session = new RoutingProbeSession(kind, host.Settings.Profile(kind), host.RuntimeEpoch,
                     process.ProcessId.Value, kind == CoreKind.SingBox ? RoutingProbe.CaptureSingBoxInbound(config) : null);
                 Assert.All(await untrusted.RunAsync(session, default), row => {
                     Assert.Equal("failed", row.Status); Assert.Equal("tlsValidationFailed", row.Reason);

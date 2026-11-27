@@ -66,7 +66,6 @@ public sealed class MainForm : Form
     private const int DWMWA_NCRENDERING_POLICY = 2;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const int DWMNCRP_ENABLED = 2;
-    private const int DWMWCP_DEFAULT = 0;
     private const int DWMWCP_DONOTROUND = 1;
     private const int DWMWCP_ROUND = 2;
     private const int WS_CAPTION = 0x00C00000;

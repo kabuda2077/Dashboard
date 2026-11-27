@@ -103,8 +103,6 @@ internal sealed class DashboardApplicationContext : ApplicationContext
         return await complete();
     }
 
-    internal bool HasMainWindow => _mainForm is { IsDisposed: false };
-
     private Task RunStartupOperationsAsync(bool shouldStartCore) =>
         RunStartupOperationsAsync(shouldStartCore, () => _host.StartCoreAsync(), _host.ReconcileAutostartAsync,
             result =>
