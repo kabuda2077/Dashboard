@@ -1,17 +1,13 @@
+// Imported statically: loading the real router pulls in whole pages, and that time
+// must not count against the test's own timeout.
+import { useKeyboard } from '@/composables/use-keyboard'
+import router from '@/router'
+import { manageHiddenGroup } from '@/store/settings'
+import { describe, expect, it } from 'vitest'
 import { createApp, defineComponent } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 describe('keyboard shortcuts', () => {
-  beforeEach(() => {
-    vi.resetModules()
-    localStorage.clear()
-  })
-
   it('toggles manage hidden groups with the default H shortcut', async () => {
-    const { default: router } = await import('@/router')
-    const { useKeyboard } = await import('@/composables/use-keyboard')
-    const { manageHiddenGroup } = await import('@/store/settings')
-
     manageHiddenGroup.value = false
 
     const app = createApp(
