@@ -86,7 +86,7 @@ const scheduleRetry = (error: unknown) => {
   )
 }
 
-export const fetchConfigs = (force = false): Promise<Config | undefined> => {
+export const fetchConfigs = (force = false, background = false): Promise<Config | undefined> => {
   if (force) invalidate()
   if (pending?.generation === generation && pending.session.isCurrent()) return pending.promise
   const requestedGeneration = generation
@@ -95,7 +95,7 @@ export const fetchConfigs = (force = false): Promise<Config | undefined> => {
   const controller = new AbortController()
   const current = () =>
     session.isCurrent() && generation === requestedGeneration && !controller.signal.aborted
-  isConfigLoading.value = true
+  isConfigLoading.value = !background || !configsLoaded.value
   const promise = (async () => {
     try {
       const result = await backend.fetchConfigs(controller.signal)

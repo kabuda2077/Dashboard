@@ -6,7 +6,7 @@ import {
   type RoutingProbeResult,
 } from '@/composables/hostBridge'
 import { backendSessionGeneration, backendSessionReady } from '@/helper/backendSession'
-import { onScopeDispose, ref, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, readonly, ref, watch, type Ref } from 'vue'
 
 export type DiagnosticsKind = 'latency' | 'routing'
 type LatencyEntry = NetworkDiagnostics['latency'][number]
@@ -52,6 +52,9 @@ const touched = { latency: new Set<string>(), routing: new Set<string>() }
 const retryAfter = { latency: new Map<string, number>(), routing: new Map<string, number>() }
 const pages = new Set<{ kind: DiagnosticsKind; active: Ref<boolean | undefined> }>()
 const MAX_AGE = 5 * 60_000
+const ROUTING_AUTO_INTERVAL = 30_000
+const exitGeneration = ref(0)
+export const networkExitRevision = readonly(exitGeneration)
 const contextGeneration = ref(0)
 let session = 0
 let pathGeneration = 0
@@ -63,7 +66,8 @@ let hydrated = false
 let cacheInvalidated = false
 let readinessInvalidated = false
 let hydrating: Promise<void> | undefined
-let refreshTimer: ReturnType<typeof setTimeout> | undefined
+const refreshTimers: Partial<Record<DiagnosticsKind, ReturnType<typeof setTimeout>>> = {}
+let routingNotBefore = 0
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let savedSnapshot = ''
 let listening = false
@@ -73,14 +77,32 @@ export const registerNetworkDiagnostics = (kind: DiagnosticsKind, adapter: Adapt
   for (const entry of records[kind].values()) adapter.restore(entry)
 }
 
-// Tasks own their lifetime outside the page scope. A path change invalidates replies
-// without clearing the last usable display; a session change also clears that display.
+// Tasks outlive pages. Routing follows path changes; latency is an observation
+// retained until its session changes. Neither uses the exit-IP refresh generation.
 export const captureNetworkDiagnosticsTask = (kind?: DiagnosticsKind, ids: string[] = []) => {
   const capturedSession = session
   const capturedPath = pathGeneration
   if (kind) for (const id of ids) touched[kind].add(id)
-  return { isCurrent: () => capturedSession === session && capturedPath === pathGeneration }
+  return {
+    isCurrent: () =>
+      capturedSession === session && (kind === 'latency' || capturedPath === pathGeneration),
+  }
 }
+// Called at the actual host-command dispatch, after any routing queue wait.
+export const noteRoutingProbeStarted = () => {
+  routingNotBefore = Date.now() + ROUTING_AUTO_INTERVAL
+}
+export const deferAutomaticRouting = () => {
+  if (Date.now() >= routingNotBefore) return false
+  scheduleRefresh(['routing'])
+  return true
+}
+export const captureNetworkExitTask = () => {
+  const capturedSession = session
+  const capturedExit = exitGeneration.value
+  return { isCurrent: () => capturedSession === session && capturedExit === exitGeneration.value }
+}
+const generationFor = (kind: DiagnosticsKind) => (kind === 'latency' ? session : pathGeneration)
 export const completeNetworkDiagnostic = (
   kind: DiagnosticsKind,
   entry: Entry,
@@ -89,7 +111,7 @@ export const completeNetworkDiagnostic = (
   touched[kind].add(entry.id)
   if (kind === 'latency') records.latency.set(entry.id, entry as LatencyEntry)
   else records.routing.set(entry.id, entry as RoutingEntry)
-  completed[kind].set(entry.id, pathGeneration)
+  completed[kind].set(entry.id, generationFor(kind))
   if (success) retryAfter[kind].delete(entry.id)
   else retryAfter[kind].set(entry.id, Date.now() + 30_000)
   scheduleSave()
@@ -98,22 +120,26 @@ export const completeNetworkDiagnostic = (
 const visible = () => document.visibilityState !== 'hidden'
 const active = (kind: DiagnosticsKind) =>
   visible() && [...pages].some((page) => page.kind === kind && page.active.value !== false)
-const scheduleRefresh = () => {
-  clearTimeout(refreshTimer)
-  if (!contextReady || !backendSessionReady.value || !visible() || !pages.size) return
-  if ([...pages].some((page) => page.active.value !== false)) void hydrate()
-  refreshTimer = setTimeout(() => {
-    refreshTimer = undefined
-    void refreshVisible()
-  }, 2000)
+const scheduleRefresh = (kinds: DiagnosticsKind[] = ['latency', 'routing']) => {
+  for (const kind of kinds) {
+    clearTimeout(refreshTimers[kind])
+    delete refreshTimers[kind]
+    if (!contextReady || !backendSessionReady.value || !active(kind)) continue
+    void hydrate()
+    const delay = kind === 'routing' ? Math.max(300, routingNotBefore - Date.now()) : 300
+    refreshTimers[kind] = setTimeout(() => {
+      delete refreshTimers[kind]
+      refreshVisible(kind)
+    }, delay)
+  }
 }
-export const markNetworkDiagnosticsDirty = () => {
+export const markNetworkDiagnosticsDirty = (change: 'routing' | 'exit' = 'routing') => {
   cacheInvalidated = true
   pathGeneration++
-  retryAfter.latency.clear()
+  if (change === 'exit') exitGeneration.value++
   retryAfter.routing.clear()
   scheduleSave()
-  scheduleRefresh()
+  scheduleRefresh(['routing'])
 }
 
 const snapshot = (): NetworkDiagnostics => ({
@@ -122,11 +148,11 @@ const snapshot = (): NetworkDiagnostics => ({
   // invalidations (such as rule writes) that do not change the fingerprint.
   latency: [...records.latency.values()].map((entry) => ({
     ...entry,
-    invalidated: completed.latency.get(entry.id) !== pathGeneration,
+    invalidated: completed.latency.get(entry.id) !== generationFor('latency'),
   })),
   routing: [...records.routing.values()].map((entry) => ({
     ...entry,
-    invalidated: completed.routing.get(entry.id) !== pathGeneration,
+    invalidated: completed.routing.get(entry.id) !== generationFor('routing'),
   })),
 })
 const scheduleSave = () => {
@@ -198,8 +224,11 @@ const restore = (cache: NetworkDiagnostics, sameGeneration: boolean) => {
       // A protected target without a complete result still needs its historical
       // row in host memory. Keep it stale without replacing progressive samples.
       if (!protectedTarget) adapters.get(kind)?.restore(entry)
-      const fresh = !protectedTarget && samePath && !entry.invalidated
-      completed[kind].set(entry.id, fresh ? pathGeneration : -1)
+      const fresh =
+        !protectedTarget &&
+        !entry.invalidated &&
+        (kind === 'latency' ? !readinessInvalidated : samePath)
+      completed[kind].set(entry.id, fresh ? generationFor(kind) : -1)
       const successful =
         kind === 'latency'
           ? (entry as LatencyEntry).samples.some((sample) => sample > 0)
@@ -249,30 +278,38 @@ const hydrate = (): Promise<void> => {
   hydrating = pending
   return pending
 }
-const refreshVisible = async () => {
-  const capturedSession = session
-  await hydrate()
-  if (capturedSession !== session || !contextReady || !backendSessionReady.value) return
-  for (const kind of ['latency', 'routing'] as const) {
-    if (!active(kind) || (kind === 'latency' && !autoLatency)) continue
-    const adapter = adapters.get(kind)
-    if (!adapter) continue
-    const now = Date.now()
-    const ids = adapter.ids.filter((id) => {
-      if ((retryAfter[kind].get(id) ?? 0) > now) return false
-      const entry = records[kind].get(id)
-      return (
-        !entry ||
-        completed[kind].get(id) !== pathGeneration ||
-        (kind === 'latency' && now - entry.testedAt > MAX_AGE) ||
-        retryAfter[kind].has(id)
-      )
-    })
-    if (ids.length)
-      void adapter.run(ids, {
-        shouldStart: () => contextReady && backendSessionReady.value && active(kind),
-      })
+const refreshVisible = (kind: DiagnosticsKind) => {
+  // Cache restoration gets the debounce window, but a slow host must not hold up checks.
+  // hydrate() protects rows already touched by a new or manual task from late cache replies.
+  void hydrate()
+  if (
+    !contextReady ||
+    !backendSessionReady.value ||
+    !active(kind) ||
+    (kind === 'latency' && !autoLatency)
+  )
+    return
+  if (kind === 'routing' && Date.now() < routingNotBefore) {
+    scheduleRefresh(['routing'])
+    return
   }
+  const adapter = adapters.get(kind)
+  if (!adapter) return
+  const now = Date.now()
+  const ids = adapter.ids.filter((id) => {
+    if ((retryAfter[kind].get(id) ?? 0) > now) return false
+    const entry = records[kind].get(id)
+    return (
+      !entry ||
+      completed[kind].get(id) !== generationFor(kind) ||
+      (kind === 'latency' && now - entry.testedAt > MAX_AGE) ||
+      retryAfter[kind].has(id)
+    )
+  })
+  if (ids.length)
+    void adapter.run(ids, {
+      shouldStart: () => contextReady && backendSessionReady.value && active(kind),
+    })
 }
 
 // Loaded lazily from the page hook: api/clash can notify writes without importing
@@ -285,53 +322,103 @@ const startContext = () => {
     import('@/assembly/proxies'),
     import('@/store/settings'),
     import('@/store/setup'),
-  ]).then(([config, proxies, settings, setup]) => {
+    import('@/assembly/rules'),
+  ]).then(([config, proxies, settings, setup, rules]) => {
     watch(
       settings.autoConnectionCheck,
       (value) => {
         autoLatency = value
-        scheduleRefresh()
+        scheduleRefresh(['latency'])
       },
       { immediate: true },
     )
-    const fingerprint = () => {
+    type ObservedPath = { key: string; settings: string; groups: Map<string, string> }
+    const fingerprint = computed<ObservedPath | undefined>((previous) => {
       if (
         !backendSessionReady.value ||
         !config.configsLoaded.value ||
         config.configsLoadedBackendUuid.value !== (setup.activeUuid.value ?? '') ||
         !Object.keys(proxies.proxyMap.value).length
       )
-        return ''
+        return undefined
       const cfg = config.configs.value
-      const groups = Object.entries(proxies.proxyMap.value)
-        .filter(([, proxy]) => proxy.now !== undefined || proxy.all !== undefined)
-        .map(([name, proxy]) => [name, proxy.type, proxy.now ?? ''])
-        .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
-      const key = JSON.stringify({
-        mode: cfg.mode,
-        tun: cfg.tun.enable,
-        ipv6: cfg.ipv6,
-        networkRevision: hostState.value.networkRevision ?? 0,
-        groups,
-      })
-      // Keep large installations inside the bridge limit without adding credentials.
-      if (key.length <= 65536) return key
-      let a = 2166136261,
-        b = 5381
-      for (let i = 0; i < key.length; i++) {
-        a = Math.imul(a ^ key.charCodeAt(i), 16777619)
-        b = Math.imul(b, 33) ^ key.charCodeAt(i)
+      const map = proxies.proxyMap.value
+      const groups: string[][] = []
+      const visited = new Set<string>()
+      const visit = (name: string) => {
+        if (visited.has(name)) return
+        visited.add(name)
+        const proxy = map[name]
+        if (!proxy || (proxy.now === undefined && proxy.all === undefined)) return
+        groups.push([name, proxy.type, proxy.now ?? ''])
+        if (proxy.now) visit(proxy.now)
+        else for (const child of proxy.all ?? []) visit(child)
       }
-      return JSON.stringify({ length: key.length, hash: [a >>> 0, b >>> 0] })
-    }
+      const configuredRules = rules.rules.value.filter(
+        (rule) => !rule.disabled && !rule.extra?.disabled,
+      )
+      const roots =
+        cfg.mode === 'direct'
+          ? []
+          : cfg.mode === 'global'
+            ? ['GLOBAL']
+            : configuredRules.length
+              ? configuredRules.map((rule) => rule.proxy)
+              : Object.keys(map)
+      for (const root of roots) visit(root)
+      groups.sort((a, b) => a[0]!.localeCompare(b[0]!))
+      const pathSettings = {
+        mode: cfg.mode,
+        tun: {
+          enable: cfg.tun?.enable ?? hostState.value.readOnlyTunEnabled,
+          stack: cfg.tun?.stack,
+        },
+        ipv6: cfg.ipv6,
+      }
+      let key = JSON.stringify({ ...pathSettings, groups })
+      // Keep large installations inside the bridge limit without adding credentials.
+      if (key.length > 65536) {
+        let a = 2166136261,
+          b = 5381
+        for (let i = 0; i < key.length; i++) {
+          a = Math.imul(a ^ key.charCodeAt(i), 16777619)
+          b = Math.imul(b, 33) ^ key.charCodeAt(i)
+        }
+        key = JSON.stringify({ length: key.length, hash: [a >>> 0, b >>> 0] })
+      }
+      return previous?.key === key
+        ? previous
+        : {
+            key,
+            settings: JSON.stringify(pathSettings),
+            groups: new Map(
+              groups.map(([name, ...selection]) => [name!, JSON.stringify(selection)]),
+            ),
+          }
+    })
     watch(
       [contextGeneration, fingerprint],
-      ([, key]) => {
-        contextReady = !!key
-        if (!key) return
-        if (pathKey && pathKey !== key) markNetworkDiagnosticsDirty()
-        pathKey = key
-        scheduleRefresh()
+      ([, path], previous) => {
+        contextReady = !!path
+        if (!path) return
+        const changed = !!pathKey && pathKey !== path.key
+        pathKey = path.key
+        if (!changed) {
+          scheduleRefresh()
+          return
+        }
+        const before = previous?.[1]
+        const exitChanged =
+          before &&
+          (before.settings !== path.settings ||
+            [...path.groups].some(
+              ([name, selection]) =>
+                before.groups.has(name) && before.groups.get(name) !== selection,
+            ))
+        if (exitChanged) markNetworkDiagnosticsDirty('exit')
+        // Rule-list readback changes membership, not an observed node selection.
+        // Its write notification already invalidated routing; do not invalidate twice.
+        else scheduleSave()
       },
       { immediate: true, flush: 'post' },
     )
@@ -357,7 +444,12 @@ watch(
     cacheInvalidated = readinessInvalidated
     hydrating = undefined
     savedSnapshot = ''
-    clearTimeout(refreshTimer)
+    for (const kind of ['latency', 'routing'] as const) {
+      clearTimeout(refreshTimers[kind])
+      delete refreshTimers[kind]
+    }
+    routingNotBefore = 0
+    exitGeneration.value++
     clearTimeout(saveTimer)
     for (const kind of ['latency', 'routing'] as const) {
       records[kind].clear()
@@ -373,19 +465,20 @@ watch(
 watch(
   () => hostState.value.networkRevision,
   (value, previous) => {
-    if (previous !== undefined && value !== previous) markNetworkDiagnosticsDirty()
+    if (previous !== undefined && value !== previous) markNetworkDiagnosticsDirty('exit')
   },
   { flush: 'sync' },
 )
 const onVisibility = () => {
-  if (!visible()) clearTimeout(refreshTimer)
-  else scheduleRefresh()
+  if (!visible()) {
+    for (const timer of Object.values(refreshTimers)) clearTimeout(timer)
+  } else scheduleRefresh()
 }
 const onPageShow = (event: PageTransitionEvent) => {
-  if (event.persisted) markNetworkDiagnosticsDirty()
+  if (event.persisted) markNetworkDiagnosticsDirty('exit')
   scheduleRefresh()
 }
-const onOnline = () => markNetworkDiagnosticsDirty()
+const onOnline = () => markNetworkDiagnosticsDirty('exit')
 export const useNetworkDiagnosticsPage = (
   kind: DiagnosticsKind,
   activePage: Ref<boolean | undefined>,
@@ -399,10 +492,10 @@ export const useNetworkDiagnosticsPage = (
     window.addEventListener('online', onOnline)
     window.addEventListener('pageshow', onPageShow)
   }
-  const stop = watch(activePage, scheduleRefresh, { immediate: true, flush: 'sync' })
+  const stop = watch(activePage, () => scheduleRefresh([kind]), { immediate: true, flush: 'sync' })
   onScopeDispose(() => {
     stop()
     pages.delete(page)
-    scheduleRefresh()
+    scheduleRefresh([kind])
   })
 }

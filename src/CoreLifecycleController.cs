@@ -363,8 +363,10 @@ internal sealed class CoreLifecycleController : IDisposable
         if (_closing || _core.ProcessId is not { } processId) return Task.CompletedTask;
         CancellationTokenSource probe;
         long epoch;
+        CoreKind kind;
         lock (_sync)
         {
+            kind = Kind;
             _connection = profile;
             epoch = ++_epoch;
             _networkDiagnostics = null;
@@ -383,7 +385,7 @@ internal sealed class CoreLifecycleController : IDisposable
                 var result = profile.SecretDecryptionFailed ? new CoreApiStatus("unauthorized", "")
                     : await CoreApiProbe.ProbeManagedAsync(profile.ApiUrl, profile.Secret, processId,
                         timing.RequestTimeout, timing.TotalTimeout, timing.RetryDelay, probe.Token,
-                        owner => _core.OwnsProcess(owner, processId)).ConfigureAwait(false);
+                        owner => _core.OwnsProcess(owner, processId), coreKind: kind).ConfigureAwait(false);
                 lock (_sync)
                 {
                     if (_closing || epoch != _epoch || probe.IsCancellationRequested || _core.ProcessId != processId) return;

@@ -63,7 +63,9 @@ it('uses the host source despite a different API version, opens its project, the
   try {
     const link = root.querySelector('a')!
     expect(link.href).toBe('https://github.com/TanakaLun/mihomo')
-    expect(link.title).toBe(i18n.global.t('desktop.coreRepositoryHint'))
+    expect(link.hasAttribute('title')).toBe(false)
+    link.dispatchEvent(new MouseEvent('mouseenter'))
+    expect(document.querySelector('[data-tippy-root]')).toBeNull()
     expect(coreUpdateSource.value.mode).toBe('manual')
     expect(isCoreUpdateAvailable.value).toBe(false)
     link.click()
@@ -81,13 +83,11 @@ it('uses the host source despite a different API version, opens its project, the
     host.runtime({ coreUpdateMode: 'unknown', coreReleaseUrl: '' })
     await nextTick()
     expect(link.hasAttribute('href')).toBe(false)
-    expect(link.title).toBe(i18n.global.t('desktop.unknownCoreSourceHint'))
+    expect(link.hasAttribute('title')).toBe(false)
     link.focus()
     expect(document.activeElement).toBe(link)
     expect(link.getAttribute('aria-disabled')).toBe('true')
-    expect(document.getElementById(link.getAttribute('aria-describedby')!)?.textContent).toBe(
-      i18n.global.t('desktop.unknownCoreSourceHint'),
-    )
+    expect(link.hasAttribute('aria-describedby')).toBe(false)
     host.post.mockClear()
     link.click()
     expect(host.post).not.toHaveBeenCalled()

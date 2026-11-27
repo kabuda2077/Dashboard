@@ -24,7 +24,7 @@
           class="network-icon-button"
           :disabled="isCheckingIPs"
           :aria-label="$t('networkTestIPs')"
-          @click="getIPs"
+          @click="getIPs()"
         >
           <BoltIcon class="h-3.5 w-3.5" />
         </button>
@@ -55,6 +55,10 @@
           >
             <template v-if="entry.data.state === 'ready'">
               {{ (showPrivacy ? entry.data.ipWithPrivacy[1] : entry.data.ip[1]) || '—' }}
+              <span
+                v-if="entry.data.stale"
+                class="ml-2 text-xs text-base-content/45"
+              >{{ $t('networkIPPreviousResult') }}</span>
             </template>
             <template v-else>
               {{ $t(stateLabels[entry.data.state]) }}
@@ -116,12 +120,15 @@
 </template>
 
 <script setup lang="ts">
-import { getIPs, ipForChina, ipForGlobal, isCheckingIPs } from '@/helper/overview'
+import { getIPs, ipForChina, ipForGlobal, isCheckingIPs, useIPChecks } from '@/helper/overview'
 import { useTooltip } from '@/helper/tooltip'
-import { autoIPCheck, IPInfoAPI } from '@/store/settings'
+import { IPInfoAPI } from '@/store/settings'
 import { BoltIcon, EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/outline'
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
+
+const props = defineProps<{ active?: boolean }>()
+useIPChecks(toRef(props, 'active'))
 
 const { t } = useI18n()
 const showPrivacy = ref(false)
@@ -150,16 +157,6 @@ const { showTip } = useTooltip()
 const handlerShowPrivacyTip = (e: Event) => {
   showTip(e, t('ipScreenshotTip'))
 }
-
-onMounted(() => {
-  if (
-    autoIPCheck.value &&
-    !isCheckingIPs.value &&
-    [ipForChina, ipForGlobal].some((item) => item.value.state === 'idle')
-  ) {
-    void getIPs()
-  }
-})
 </script>
 
 <style scoped>

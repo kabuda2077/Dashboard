@@ -82,6 +82,7 @@ it('retries busy as the same task without replacing or caching evidence and stop
 
 it('drops hidden queued automatic targets while a manual join survives dequeue and busy retry', async () => {
   vi.useFakeTimers()
+  const started = vi.spyOn(diagnostics, 'noteRoutingProbeStarted')
   const firstResponse = deferred<CommandResult>()
   const googleResponse: CommandResult = {
     status: 'completed',
@@ -97,9 +98,13 @@ it('drops hidden queued automatic targets while a manual join survives dequeue a
   const automatic = getRouting(['google', 'youtube'], { shouldStart: () => visible })
   const manual = getRouting(['google'])
   expect(manual).toBe(automatic)
+  expect(started).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(31_000)
+  expect(started).toHaveBeenCalledTimes(1) // Queueing cannot start the automatic cooldown.
   visible = false
   firstResponse.resolve({ ...results(), routing: results().routing!.slice(0, 1) })
   await first
+  expect(started).toHaveBeenCalledTimes(2)
   expect(host).toHaveBeenNthCalledWith(2, {
     type: 'testRouting',
     coreType: 'mihomo',
@@ -122,6 +127,21 @@ it('drops hidden queued automatic targets while a manual join survives dequeue a
     direct: true,
   })
   expect(isTestingRouting.value).toBe(false)
+})
+
+it('rechecks the automatic cooldown after dequeue while a manual request stays immediate', async () => {
+  vi.useFakeTimers()
+  const firstResponse = deferred<CommandResult>()
+  host.mockReturnValueOnce(firstResponse.promise)
+  const first = getRouting(['alibaba'])
+  const automatic = getRouting(['google'], { shouldStart: () => true })
+  firstResponse.resolve({ ...results(), routing: results().routing!.slice(0, 1) })
+  await Promise.all([first, automatic])
+  expect(host).toHaveBeenCalledTimes(1)
+  expect(routingTargets.find(({ id }) => id === 'google')!.checking.value).toBe(false)
+  host.mockResolvedValueOnce({ ...results(), routing: [results().routing!.find(({ id }) => id === 'google')!] })
+  await getRouting(['google'])
+  expect(host).toHaveBeenCalledTimes(2)
 })
 
 it('manually requests one shared host task across navigation and maps exact exits', async () => {

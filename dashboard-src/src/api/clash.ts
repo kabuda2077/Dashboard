@@ -10,10 +10,13 @@ import { debounce } from 'lodash'
 import ReconnectingWebSocket from 'reconnectingwebsocket'
 import { shallowRef } from 'vue'
 
-const notifyPathWrite = <T>(request: Promise<T>): Promise<T> => {
+const notifyPathWrite = <T>(
+  request: Promise<T>,
+  change: 'routing' | 'exit' = 'routing',
+): Promise<T> => {
   const session = captureBackendSession()
   return request.then((response) => {
-    if (session.isCurrent()) markNetworkDiagnosticsDirty()
+    if (session.isCurrent()) markNetworkDiagnosticsDirty(change)
     return response
   })
 }
@@ -32,11 +35,12 @@ export const fetchProxiesAPI = () => {
 }
 
 export const selectProxyAPI = (proxyGroup: string, name: string) => {
-  return notifyPathWrite(axios.put(`/proxies/${encodeURIComponent(proxyGroup)}`, { name }))
+  // The selection readback drives path changes, avoiding a second invalidation for the same edit.
+  return axios.put(`/proxies/${encodeURIComponent(proxyGroup)}`, { name })
 }
 
 export const deleteFixedProxyAPI = (proxyGroup: string) => {
-  return notifyPathWrite(axios.delete(`/proxies/${encodeURIComponent(proxyGroup)}`))
+  return notifyPathWrite(axios.delete(`/proxies/${encodeURIComponent(proxyGroup)}`), 'exit')
 }
 
 const latencyRequestBudget = (timeout: number) =>
@@ -111,7 +115,8 @@ export const fetchProxyProviderAPI = () => {
 }
 
 export const updateProxyProviderAPI = (name: string) => {
-  return notifyPathWrite(axios.put(`/providers/proxies/${encodeURIComponent(name)}`))
+  // Membership alone does not change an exit; the following proxy readback observes active selections.
+  return axios.put(`/providers/proxies/${encodeURIComponent(name)}`)
 }
 
 export const proxyProviderHealthCheckAPI = (name: string) => {
@@ -164,7 +169,14 @@ export const getConfigsAPI = (signal?: AbortSignal) => {
 }
 
 export const patchConfigsAPI = (configs: Record<string, string | boolean | object | number>) => {
-  return notifyPathWrite(axios.patch('/configs', configs))
+  const request = axios.patch('/configs', configs)
+  // Mode, TUN and IPv6 changes are observed once their actual state is read back.
+  // Log levels, LAN access and listener ports do not invalidate measurements.
+  if (['dns', 'interface-name', 'routing-mark'].some((key) => key in configs))
+    return notifyPathWrite(request, 'exit')
+  if (['sniffing', 'find-process-mode'].some((key) => key in configs))
+    return notifyPathWrite(request)
+  return request
 }
 
 export const flushFakeIPAPI = () => {
@@ -176,7 +188,7 @@ export const flushDNSCacheAPI = () => {
 }
 
 export const reloadConfigsAPI = () => {
-  return notifyPathWrite(axios.put('/configs?reload=true', { path: '', payload: '' }))
+  return notifyPathWrite(axios.put('/configs?reload=true', { path: '', payload: '' }), 'exit')
 }
 
 export const updateGeoDataAPI = () => {

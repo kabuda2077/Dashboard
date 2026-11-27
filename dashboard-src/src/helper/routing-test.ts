@@ -8,6 +8,8 @@ import { backendSessionReady } from '@/helper/backendSession'
 import {
   captureNetworkDiagnosticsTask,
   completeNetworkDiagnostic,
+  deferAutomaticRouting,
+  noteRoutingProbeStarted,
   registerNetworkDiagnostics,
   validRoutingProbeResult,
   type DiagnosticsRunOptions,
@@ -136,8 +138,14 @@ const startNext = () => {
     try {
       for (let attempt = 0; ; attempt++) {
         if (!batch.isCurrent() || !keepRequestedTargets(batch)) return
+        // A preceding command may have advanced the cooldown while this batch was queued.
+        // Release automatic-only work and let the page scheduler retry at the deadline;
+        // manual joins stay immediate and busy retries remain the same batch.
+        if (attempt === 0 && batch.shouldStart && !batch.manualIds.size && deferAutomaticRouting())
+          return
         const { coreType, runtimeEpoch } = hostState.value
         if (!coreType || runtimeEpoch === undefined) return
+        noteRoutingProbeStarted()
         const response = await commandHost({
           type: 'testRouting',
           coreType,

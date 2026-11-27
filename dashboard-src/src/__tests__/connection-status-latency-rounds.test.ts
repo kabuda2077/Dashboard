@@ -167,7 +167,9 @@ it('shares four target slots across single and whole tests, deduplicates queued 
     'github',
   ])
   expect(root.querySelectorAll('.network-latency-bar-grow')).toHaveLength(0)
+  expect(row('bilibili').textContent).toContain('Checking')
   for (const target of latencyTargets.slice(4)) {
+    expect(row(target.id).textContent).toContain('Waiting')
     expect(activeTargets().has(target.id)).toBe(false)
     expect(row(target.id).disabled).toBe(true)
     expect(row(target.id).getAttribute('aria-busy')).toBe('true')
@@ -178,6 +180,7 @@ it('shares four target slots across single and whole tests, deduplicates queued 
     if (round < LATENCY_ROUNDS - 1) expect(fixtures.cloudflare).not.toHaveBeenCalled()
   }
   await vi.waitFor(() => expect(fixtures.cloudflare).toHaveBeenCalledTimes(1))
+  expect(row('cloudflare').textContent).toContain('Checking')
   expect([...activeRequests].map(({ id }) => id)).toEqual([
     'tencent',
     'taobao',
@@ -262,7 +265,23 @@ it('grows failed first-test samples progressively while pending bars stay static
   await task
 })
 
-it('discards an invalidated path reply without overwriting replacement progress or clearing its ownership', async () => {
+it('keeps a latency task across routing and exit changes without starting a duplicate', async () => {
+  const task = getLatency(['bilibili'])
+  await vi.waitFor(() => expect(activeRequests.size).toBe(1))
+  const request = requestFor('bilibili')
+  const attempt = latencyTargets[0].attempt.value
+  markNetworkDiagnosticsDirty()
+  markNetworkDiagnosticsDirty('exit')
+  const duplicate = getLatency(['bilibili'])
+  expect(request.signal.aborted).toBe(false)
+  expect(latencyTargets[0].attempt.value).toBe(attempt)
+  expect(fixtures.bilibili).toHaveBeenCalledTimes(1)
+  await finishRemaining(25)
+  await Promise.all([task, duplicate])
+  expect(fixtures.bilibili).toHaveBeenCalledTimes(5)
+})
+
+it('discards an old session reply without overwriting replacement progress or clearing its ownership', async () => {
   const target = latencyTargets[0]
   target.ref.value = [12, 12, 12, 12, 12]
   // A late transport callback may still arrive after its signal was aborted.
@@ -273,7 +292,7 @@ it('discards an invalidated path reply without overwriting replacement progress 
   await vi.waitFor(() => expect(activeRequests.size).toBe(1))
   const stale = requestFor(target.id)
   const oldAttempt = target.attempt.value
-  markNetworkDiagnosticsDirty()
+  backendSessionGeneration.value++
   const replacement = getLatency([target.id])
   await vi.waitFor(() => expect(fixtures.bilibili).toHaveBeenCalledTimes(2))
   expect(stale.signal.aborted).toBe(true)
@@ -283,7 +302,7 @@ it('discards an invalidated path reply without overwriting replacement progress 
   await vi.waitFor(() => expect(target.progress.value).toEqual([32]))
   stale.resolve(999)
   await old
-  expect(target.ref.value).toEqual([12, 12, 12, 12, 12])
+  expect(target.ref.value).toEqual([32])
   expect(target.progress.value).toEqual([32])
   expect(target.checking.value).toBe(true)
   expect(activeTargets().has(target.id)).toBe(true)
@@ -300,11 +319,12 @@ it('discards an invalidated path reply without overwriting replacement progress 
   const invalidated = getLatency([target.id])
   await vi.waitFor(() => expect(activeRequests.size).toBe(1))
   await respond(target.id, 25)
-  markNetworkDiagnosticsDirty()
-  requestFor(target.id).resolve(999)
+  const late = requestFor(target.id)
+  backendSessionGeneration.value++
+  late.resolve(999)
   await invalidated
   expect(target.progress.value).toBeUndefined()
-  expect(target.ref.value).toEqual([32, 32, 32, 32, 32])
+  expect(target.ref.value).toEqual([])
   expect(target.checking.value).toBe(false)
 })
 

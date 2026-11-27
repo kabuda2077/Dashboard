@@ -65,7 +65,7 @@
           hide-header
         />
       </section>
-      <IPCheck />
+      <IPCheck :active="cardVisible" />
     </div>
   </div>
 </template>

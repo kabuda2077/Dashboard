@@ -2,11 +2,12 @@ import { getIPFromIpipnetAPI, getIPInfo } from '@/api/geoip'
 import IPCheck from '@/components/overview/IPCheck.vue'
 import { IP_INFO_API } from '@/constant'
 import { backendSessionGeneration, backendSessionReady } from '@/helper/backendSession'
+import { markNetworkDiagnosticsDirty } from '@/helper/networkDiagnostics'
 import { getIPs, ipForChina, ipForGlobal, isCheckingIPs, resetIPChecks } from '@/helper/overview'
 import { i18n } from '@/i18n'
 import { autoIPCheck, IPInfoAPI } from '@/store/settings'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createApp, nextTick, type App, type Ref } from 'vue'
+import { createApp, h, nextTick, ref, type App, type Ref } from 'vue'
 
 vi.mock('@/api/geoip', () => ({
   getIPFromIpipnetAPI: vi.fn(),
@@ -71,9 +72,14 @@ const globalResult = (ip: string, country = 'Hong Kong') => ({
 })
 let app: App | undefined
 let root: HTMLDivElement | undefined
+let cardActive = ref(true)
+let visibility: DocumentVisibilityState = 'visible'
 beforeEach(() => {
+  cardActive = ref(true)
+  visibility = 'visible'
   resetIPChecks()
   vi.resetAllMocks()
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility)
   sessionGeneration.value = 0
   sessionReady.value = true
   autoIPCheck.value = true
@@ -94,7 +100,7 @@ afterEach(() => {
 const mount = () => {
   root = document.createElement('div')
   document.body.append(root)
-  app = createApp(IPCheck)
+  app = createApp({ render: () => h(IPCheck, { active: cardActive.value }) })
   app.use(i18n)
   app.mount(root)
 }
@@ -365,6 +371,488 @@ it('does not auto-query when disabled, but the manual button starts a check', as
   expect(root!.textContent).toContain('Not tested')
   root!.querySelectorAll<HTMLButtonElement>('button')[1].click()
   await vi.waitFor(() => expect(ipForGlobal.value.state).toBe('ready'))
+})
+
+it('waits for active, visible and backend ready, and restarts after session reset', async () => {
+  vi.useFakeTimers()
+  cardActive.value = false
+  visibility = 'hidden'
+  sessionReady.value = false
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).not.toHaveBeenCalled()
+  visibility = 'visible'
+  document.dispatchEvent(new Event('visibilitychange'))
+  cardActive.value = true
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).not.toHaveBeenCalled()
+  sessionReady.value = true
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).toHaveBeenCalledTimes(1)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(1)
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(1)
+  sessionReady.value = false
+  await nextTick()
+  expect(ipForGlobal.value.state).toBe('idle')
+  sessionReady.value = true
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+  sessionGeneration.value++
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+  app!.unmount()
+  app = undefined
+  root!.remove()
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+})
+
+it('retries only failed outlets after 3s and 10s, and keeps the exhausted budget across remounts', async () => {
+  vi.useFakeTimers()
+  vi.mocked(getIPInfo).mockRejectedValue(new Error('Unavailable'))
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  const successful = ipForChina.value
+  expect(ipForGlobal.value.state).toBe('failed')
+  await vi.advanceTimersByTimeAsync(2_999)
+  expect(getIPInfo).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(9_999)
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+  expect(ipForChina.value).toBe(successful)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(1)
+  app!.unmount()
+  app = undefined
+  root!.remove()
+  mount()
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(1)
+})
+
+it.each(['hidden', 'inactive', 'off', 'dispose'] as const)(
+  'pauses pending retries while %s and resumes the remaining bounded attempt',
+  async (pause) => {
+    vi.useFakeTimers()
+    vi.mocked(getIPInfo).mockRejectedValue(new Error('Unavailable'))
+    mount()
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(getIPInfo).toHaveBeenCalledTimes(2)
+    if (pause === 'hidden') {
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+    } else if (pause === 'inactive') cardActive.value = false
+    else if (pause === 'off') autoIPCheck.value = false
+    else {
+      app!.unmount()
+      app = undefined
+      root!.remove()
+      root = undefined
+    }
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getIPInfo).toHaveBeenCalledTimes(2)
+    if (pause === 'hidden') {
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+    } else if (pause === 'inactive') cardActive.value = true
+    else if (pause === 'off') autoIPCheck.value = true
+    else mount()
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(getIPInfo).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getIPInfo).toHaveBeenCalledTimes(3)
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getIPInfo).toHaveBeenCalledTimes(3)
+    expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(1)
+  },
+)
+
+it('refreshes both outlets and resets failed retry eligibility when the exit changes', async () => {
+  vi.useFakeTimers()
+  vi.mocked(getIPInfo).mockRejectedValueOnce(new Error('Unavailable'))
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ipForChina.value.state).toBe('ready')
+  expect(ipForGlobal.value.state).toBe('failed')
+  markNetworkDiagnosticsDirty('exit')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  expect(ipForGlobal.value.state).toBe('ready')
+})
+
+it.each(['focus', 'visibility', 'active', 'remount'] as const)(
+  'reuses successful IPs before ten minutes and refreshes expired results only on %s return',
+  async (event) => {
+    vi.useFakeTimers()
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+    const leave = async () => {
+      if (event === 'visibility') {
+        visibility = 'hidden'
+        document.dispatchEvent(new Event('visibilitychange'))
+      } else if (event === 'active') cardActive.value = false
+      else if (event === 'remount') {
+        app!.unmount()
+        app = undefined
+        root!.remove()
+        root = undefined
+      }
+      await nextTick()
+    }
+    const resume = async () => {
+      if (event === 'focus') window.dispatchEvent(new Event('focus'))
+      else if (event === 'visibility') {
+        visibility = 'visible'
+        document.dispatchEvent(new Event('visibilitychange'))
+      } else if (event === 'active') cardActive.value = true
+      else mount()
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    await leave()
+    await vi.advanceTimersByTimeAsync(10 * 60_000 - 1)
+    await resume()
+    expect(getIPInfo).toHaveBeenCalledTimes(1)
+    expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(1)
+    await leave()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getIPInfo).toHaveBeenCalledTimes(1)
+    await resume()
+    expect(getIPInfo).toHaveBeenCalledTimes(2)
+    expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getIPInfo).toHaveBeenCalledTimes(2)
+  },
+)
+
+it('keeps in-flight IP observations current across routing-only invalidation', async () => {
+  const global = deferred<Awaited<ReturnType<typeof getIPInfo>>>()
+  const china = deferred<Awaited<ReturnType<typeof getIPFromIpipnetAPI>>>()
+  vi.mocked(getIPInfo).mockReturnValueOnce(global.promise)
+  vi.mocked(getIPFromIpipnetAPI).mockReturnValueOnce(china.promise)
+  const task = getIPs()
+  const signal = vi.mocked(getIPInfo).mock.calls[0][2]!
+  markNetworkDiagnosticsDirty()
+  expect(signal.aborted).toBe(false)
+  global.resolve(globalResult(v6))
+  china.resolve(chinaResult(v6))
+  await task
+  expect(ipForGlobal.value.ipWithPrivacy[1]).toBe(v6)
+  expect(ipForChina.value.ipWithPrivacy[1]).toBe(v6)
+  expect(getIPInfo).toHaveBeenCalledTimes(1)
+})
+
+it('does not poll expired IPs or refresh them on routing changes or unrelated result updates', async () => {
+  vi.useFakeTimers()
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  await vi.advanceTimersByTimeAsync(20 * 60_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(1)
+  markNetworkDiagnosticsDirty()
+  ipForGlobal.value = { ...ipForGlobal.value }
+  autoIPCheck.value = false
+  await nextTick()
+  autoIPCheck.value = true
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(1)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(1)
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+})
+
+it('uses each outlet last successful completion for return expiry', async () => {
+  vi.useFakeTimers()
+  const global = deferred<Awaited<ReturnType<typeof getIPInfo>>>()
+  vi.mocked(getIPInfo).mockReturnValueOnce(global.promise)
+  mount()
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  global.resolve(globalResult(v4))
+  await vi.advanceTimersByTimeAsync(0)
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).toHaveBeenCalledTimes(1)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+})
+
+it('coalesces exit changes and retains ready observations until replacement reads succeed', async () => {
+  vi.useFakeTimers()
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  const previousGlobal = ipForGlobal.value
+  const previousChina = ipForChina.value
+  const global = deferred<Awaited<ReturnType<typeof getIPInfo>>>()
+  const china = deferred<Awaited<ReturnType<typeof getIPFromIpipnetAPI>>>()
+  vi.mocked(getIPInfo).mockReturnValueOnce(global.promise)
+  vi.mocked(getIPFromIpipnetAPI).mockReturnValueOnce(china.promise)
+  markNetworkDiagnosticsDirty('exit')
+  await vi.advanceTimersByTimeAsync(200)
+  markNetworkDiagnosticsDirty('exit')
+  await vi.advanceTimersByTimeAsync(299)
+  expect(getIPInfo).toHaveBeenCalledTimes(1)
+  expect(ipForGlobal.value).toBe(previousGlobal)
+  expect(ipForChina.value).toBe(previousChina)
+  expect(ipForGlobal.value.stale).toBe(true)
+  expect(ipForChina.value.stale).toBe(true)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  expect(isCheckingIPs.value).toBe(true)
+  expect(ipForGlobal.value).toBe(previousGlobal)
+  expect(ipForChina.value).toBe(previousChina)
+  global.resolve(globalResult(v6, 'New'))
+  china.resolve(chinaResult(v6))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ipForGlobal.value.ipWithPrivacy).toEqual(['New Region City', v6])
+  expect(ipForChina.value.ipWithPrivacy[1]).toBe(v6)
+  expect(ipForGlobal.value.stale).toBeUndefined()
+  expect(ipForChina.value.stale).toBeUndefined()
+  expect(isCheckingIPs.value).toBe(false)
+})
+
+it.each(['hidden', 'inactive', 'off'] as const)(
+  'waits to refresh a changed exit while %s',
+  async (pause) => {
+    vi.useFakeTimers()
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+    const previous = ipForGlobal.value
+    if (pause === 'hidden') {
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+    } else if (pause === 'inactive') cardActive.value = false
+    else autoIPCheck.value = false
+    await nextTick()
+    markNetworkDiagnosticsDirty('exit')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getIPInfo).toHaveBeenCalledTimes(1)
+    expect(ipForGlobal.value).toBe(previous)
+    expect(ipForGlobal.value.stale).toBe(true)
+    if (pause === 'hidden') {
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+    } else if (pause === 'inactive') cardActive.value = true
+    else autoIPCheck.value = true
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getIPInfo).toHaveBeenCalledTimes(2)
+    expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  },
+)
+
+it('retains usable IPs through a failed refresh and exhausts only the failed outlet retries', async () => {
+  vi.useFakeTimers()
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  const previous = ipForGlobal.value
+  vi.mocked(getIPInfo).mockRejectedValue(new Error('Unavailable'))
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ipForGlobal.value).toBe(previous)
+  expect(ipForGlobal.value.stale).toBe(true)
+  await vi.advanceTimersByTimeAsync(3_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+  expect(ipForGlobal.value).toBe(previous)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(4)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  expect(ipForGlobal.value).toBe(previous)
+  expect(ipForGlobal.value.stale).toBe(true)
+  expect(ipForChina.value.stale).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(13_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(4)
+  markNetworkDiagnosticsDirty('exit')
+  await vi.advanceTimersByTimeAsync(300 + 3_000 + 10_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(7)
+  expect(ipForGlobal.value).toBe(previous)
+  expect(ipForGlobal.value.stale).toBe(true)
+})
+
+it('ignores old exit replies after a newer replacement starts without hiding the last success', async () => {
+  vi.useFakeTimers()
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  const previous = ipForGlobal.value
+  const old = deferred<Awaited<ReturnType<typeof getIPInfo>>>()
+  const current = deferred<Awaited<ReturnType<typeof getIPInfo>>>()
+  vi.mocked(getIPInfo).mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
+  markNetworkDiagnosticsDirty('exit')
+  await vi.advanceTimersByTimeAsync(300)
+  const oldSignal = vi.mocked(getIPInfo).mock.calls[1][2]!
+  markNetworkDiagnosticsDirty('exit')
+  expect(oldSignal.aborted).toBe(true)
+  await vi.advanceTimersByTimeAsync(300)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+  old.resolve(globalResult(v6, 'Stale'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(isCheckingIPs.value).toBe(true)
+  expect(ipForGlobal.value).toBe(previous)
+  expect(ipForGlobal.value.stale).toBe(true)
+  current.resolve(globalResult(v6, 'Current'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(isCheckingIPs.value).toBe(false)
+  expect(ipForGlobal.value.ipWithPrivacy).toEqual(['Current Region City', v6])
+  expect(ipForGlobal.value.stale).toBeUndefined()
+})
+
+it('manual refresh bypasses auto-off and freshness while retaining ready observations and deduping', async () => {
+  vi.useFakeTimers()
+  mount()
+  await vi.advanceTimersByTimeAsync(0)
+  autoIPCheck.value = false
+  const previous = ipForGlobal.value
+  const global = deferred<Awaited<ReturnType<typeof getIPInfo>>>()
+  vi.mocked(getIPInfo).mockReturnValueOnce(global.promise)
+  const task = getIPs()
+  await getIPs()
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  expect(ipForGlobal.value).toBe(previous)
+  expect(ipForGlobal.value.stale).toBe(true)
+  global.resolve(globalResult(v6))
+  await task
+  expect(ipForGlobal.value.ipWithPrivacy[1]).toBe(v6)
+  expect(ipForGlobal.value.stale).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(20 * 60_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
+})
+
+it.each([1, 2])(
+  'renews both retry attempts for a later TTL refresh after recovery on retry %s',
+  async (recoveryAttempt) => {
+    vi.useFakeTimers()
+    for (let attempt = 0; attempt < recoveryAttempt; attempt++)
+      vi.mocked(getIPInfo).mockRejectedValueOnce(new Error('Unavailable'))
+    mount()
+    await vi.advanceTimersByTimeAsync(recoveryAttempt === 1 ? 3_000 : 13_000)
+    const recoveredCalls = recoveryAttempt + 1
+    expect(ipForGlobal.value.state).toBe('ready')
+    expect(getIPInfo).toHaveBeenCalledTimes(recoveredCalls)
+    const previous = ipForGlobal.value
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getIPInfo).toHaveBeenCalledTimes(recoveredCalls)
+    expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(1)
+    vi.mocked(getIPInfo).mockRejectedValue(new Error('Unavailable again'))
+    await vi.advanceTimersByTimeAsync(9 * 60_000)
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getIPInfo).toHaveBeenCalledTimes(recoveredCalls + 1)
+    expect(ipForGlobal.value).toBe(previous)
+    expect(ipForGlobal.value.stale).toBe(true)
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(getIPInfo).toHaveBeenCalledTimes(recoveredCalls + 1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getIPInfo).toHaveBeenCalledTimes(recoveredCalls + 2)
+    await vi.advanceTimersByTimeAsync(9_999)
+    expect(getIPInfo).toHaveBeenCalledTimes(recoveredCalls + 2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(getIPInfo).toHaveBeenCalledTimes(recoveredCalls + 3)
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getIPInfo).toHaveBeenCalledTimes(recoveredCalls + 3)
+    expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  },
+)
+
+it('keeps an exhausted global budget isolated from domestic TTL failures and manual refreshes', async () => {
+  vi.useFakeTimers()
+  vi.mocked(getIPInfo).mockRejectedValue(new Error('Global unavailable'))
+  mount()
+  await vi.advanceTimersByTimeAsync(13_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(1)
+  const previous = ipForChina.value
+  vi.mocked(getIPFromIpipnetAPI).mockRejectedValue(new Error('Domestic unavailable'))
+  await vi.advanceTimersByTimeAsync(10 * 60_000 - 13_000)
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(2_999)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(3)
+  await vi.advanceTimersByTimeAsync(9_999)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(3)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(4)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+  expect(ipForChina.value).toBe(previous)
+  expect(ipForChina.value.stale).toBe(true)
+  app!.unmount()
+  app = undefined
+  root!.remove()
+  mount()
+  window.dispatchEvent(new Event('focus'))
+  await vi.advanceTimersByTimeAsync(10 * 60_000)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(4)
+  await getIPs(['ipip'])
+  await vi.advanceTimersByTimeAsync(3_000 + 10_000)
+  expect(getIPFromIpipnetAPI).toHaveBeenCalledTimes(7)
+  expect(getIPInfo).toHaveBeenCalledTimes(3)
+})
+
+it.each(['hidden', 'off'] as const)(
+  'waits for eligibility after an automatic source change while %s',
+  async (pause) => {
+    vi.useFakeTimers()
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+    if (pause === 'hidden') {
+      visibility = 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+    } else autoIPCheck.value = false
+    IPInfoAPI.value = IP_INFO_API.IPWHOIS
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(getIPInfo).toHaveBeenCalledTimes(1)
+    expect(ipForGlobal.value.state).toBe('idle')
+    if (pause === 'hidden') {
+      visibility = 'visible'
+      document.dispatchEvent(new Event('visibilitychange'))
+    } else autoIPCheck.value = true
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getIPInfo).toHaveBeenCalledTimes(2)
+    expect(getIPInfo).toHaveBeenLastCalledWith('', IP_INFO_API.IPWHOIS, expect.any(AbortSignal))
+  },
+)
+
+it('clears stale loading state when the exit changes during a request', async () => {
+  const global = deferred<Awaited<ReturnType<typeof getIPInfo>>>()
+  const china = deferred<Awaited<ReturnType<typeof getIPFromIpipnetAPI>>>()
+  vi.mocked(getIPInfo).mockReturnValueOnce(global.promise)
+  vi.mocked(getIPFromIpipnetAPI).mockReturnValueOnce(china.promise)
+  const task = getIPs()
+  markNetworkDiagnosticsDirty('exit')
+  global.resolve(globalResult(v6, 'Old'))
+  china.resolve(chinaResult(v6))
+  await task
+  expect(isCheckingIPs.value).toBe(false)
+  expect(ipForGlobal.value.state).toBe('idle')
+  expect(ipForChina.value.state).toBe('idle')
+  expect(ipForGlobal.value.ipWithPrivacy).toEqual([])
+  await getIPs()
+  expect(ipForGlobal.value.state).toBe('ready')
+  expect(ipForChina.value.state).toBe('ready')
+  expect(getIPInfo).toHaveBeenCalledTimes(2)
 })
 
 it.each(['source', 'generation', 'readiness'] as const)(

@@ -371,11 +371,11 @@ const t = i18n.global.t
 let interactiveFrame = 0
 onMounted(() => {
   interactiveFrame = requestAnimationFrame(() => {
-    const entry = performance.mark('core-interactive')
+    performance.mark('core-interactive')
     postHostMessage({
       type: 'performance',
       name: 'coreInteractiveFromNavigation',
-      durationMs: entry.startTime,
+      durationMs: Math.round(performance.now()),
     })
   })
 })

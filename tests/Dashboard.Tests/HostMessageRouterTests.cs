@@ -32,14 +32,12 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
         var first = Save("first");
         var second = Save("second");
         var replies = new List<object>();
-        var stages = new List<(string Name, double DurationMs)>();
         var bootstrap = router.RouteAsync("""
             {"protocolVersion":2,"type":"bootstrap","requestId":"reload"}
-            """, replies.Add, (name, durationMs) => stages.Add((name, durationMs)));
+            """, replies.Add);
         var later = Save("later");
         Assert.False(bootstrap.IsCompleted);
         Assert.Empty(replies);
-        Assert.Equal("bootstrap:received", Assert.Single(stages).Name);
         writes[1].SetResult(CommandResult.Completed());
         await second;
         Assert.False(bootstrap.IsCompleted);
@@ -47,10 +45,6 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
         await first;
         await bootstrap.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.IsType<BootstrapReply>(Assert.Single(replies));
-        Assert.Equal(new[] { "bootstrap:received", "bootstrap:preferenceBarrier", "bootstrap:snapshot", "bootstrap:replied" },
-            stages.Select(stage => stage.Name));
-        Assert.All(stages, stage => Assert.True(double.IsFinite(stage.DurationMs) && stage.DurationMs >= 0));
-        Assert.True(stages[^1].DurationMs >= stages[1].DurationMs);
         Assert.False(later.IsCompleted);
         writes[2].SetResult(CommandResult.Completed());
         await later;

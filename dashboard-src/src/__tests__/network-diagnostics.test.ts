@@ -1,5 +1,6 @@
 import { configs, configsLoaded, configsLoadedBackendUuid } from '@/assembly/config'
 import { proxyMap } from '@/assembly/proxies'
+import { rules } from '@/assembly/rules'
 import {
   commandHost,
   hostState,
@@ -11,6 +12,8 @@ import {
   captureNetworkDiagnosticsTask,
   completeNetworkDiagnostic,
   markNetworkDiagnosticsDirty,
+  networkExitRevision,
+  noteRoutingProbeStarted,
   registerNetworkDiagnostics,
   useNetworkDiagnosticsPage,
 } from '@/helper/networkDiagnostics'
@@ -27,6 +30,7 @@ vi.mock('@/assembly/config', async () => {
   }
 })
 vi.mock('@/assembly/proxies', async () => ({ proxyMap: (await import('vue')).ref({}) }))
+vi.mock('@/assembly/rules', async () => ({ rules: (await import('vue')).ref([{ proxy: 'Select' }]) }))
 vi.mock('@/store/setup', async () => ({ activeUuid: (await import('vue')).ref('fixture') }))
 vi.mock('@/store/settings', async () => ({ autoConnectionCheck: (await import('vue')).ref(true) }))
 vi.mock('@/helper/backendSession', async () => {
@@ -60,6 +64,7 @@ const latencyRun = vi.fn(async (ids: string[]) => {
 })
 const routingRun = vi.fn(async (ids: string[]) => {
   captureNetworkDiagnosticsTask('routing', ids)
+  noteRoutingProbeStarted()
   for (const id of ids)
     completeNetworkDiagnostic(
       'routing',
@@ -76,9 +81,8 @@ const routingRun = vi.fn(async (ids: string[]) => {
 const path = () =>
   JSON.stringify({
     mode: configs.value.mode,
-    tun: true,
+    tun: { enable: true },
     ipv6: false,
-    networkRevision: hostState.value.networkRevision ?? 0,
     groups: [['Select', 'Selector', 'Exit']],
   })
 const cache = (): NetworkDiagnostics => ({
@@ -114,7 +118,7 @@ const settle = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve()
   await nextTick()
 }
-const advance = async (ms = 2000) => {
+const advance = async (ms = 300) => {
   await settle()
   await vi.advanceTimersByTimeAsync(ms)
   await settle()
@@ -132,6 +136,7 @@ beforeEach(() => {
   configsLoadedBackendUuid.value = 'fixture'
   configs.value.mode = 'rule'
   proxyMap.value = {}
+  rules.value = [{ proxy: 'Select' }] as typeof rules.value
   hostState.value = { coreType: 'mihomo', runtimeEpoch: 7, networkRevision: 0 }
   backendSessionReady.value = true
   backendSessionGeneration.value++
@@ -210,12 +215,12 @@ it('debounces visible path changes and saves invalidated display rows for the ne
   expect(routingRun).toHaveBeenCalledTimes(1)
   routingActive.value = false
   configs.value.mode = 'global'
-  await advance(1000)
+  await advance(100)
   configs.value.mode = 'direct'
-  await advance(1000)
+  await advance(100)
   expect(latencyRun).toHaveBeenCalledTimes(1)
-  await advance(1000)
-  expect(latencyRun).toHaveBeenCalledTimes(2)
+  await advance(200)
+  expect(latencyRun).toHaveBeenCalledTimes(1)
   expect(routingRun).toHaveBeenCalledTimes(1)
   await advance(400)
   const writes = host.mock.calls
@@ -230,10 +235,73 @@ it('debounces visible path changes and saves invalidated display rows for the ne
   expect(resets.routing).not.toHaveBeenCalled()
   routingActive.value = true
   await advance()
+  expect(routingRun).toHaveBeenCalledTimes(1)
+  await advance(30_000)
   expect(routingRun).toHaveBeenCalledTimes(2)
   // Membership/history churn does not change the observed path.
   proxyMap.value.Select.all = ['One', 'Two']
   await advance()
+  expect(routingRun).toHaveBeenCalledTimes(2)
+})
+
+it('does not retest expired latency on path changes until the latency page is entered again', async () => {
+  readyContext()
+  mount()
+  await advance()
+  expect(latencyRun).toHaveBeenCalledTimes(1)
+  const token = captureNetworkDiagnosticsTask('latency', ['bilibili'])
+  await advance(6 * 60_000)
+  configs.value.mode = 'direct'
+  await advance()
+  window.dispatchEvent(new Event('online'))
+  await advance(30_000)
+  expect(latencyRun).toHaveBeenCalledTimes(1)
+  expect(token.isCurrent()).toBe(true)
+  latencyActive.value = false
+  await settle()
+  latencyActive.value = true
+  await advance()
+  expect(latencyRun).toHaveBeenCalledTimes(2)
+})
+
+it('ignores unused groups but observes the selected chain of a rule-referenced group', async () => {
+  readyContext()
+  proxyMap.value.Unused = { name: 'Unused', type: 'Selector', now: 'Other' } as (typeof proxyMap.value)[string]
+  mount()
+  await advance()
+  const exit = networkExitRevision.value
+  proxyMap.value.Unused.now = 'Another'
+  await advance(30_000)
+  expect(networkExitRevision.value).toBe(exit)
+  expect(routingRun).toHaveBeenCalledTimes(1)
+  proxyMap.value.Select.now = 'New exit'
+  await advance()
+  expect(networkExitRevision.value).toBe(exit + 1)
+  expect(routingRun).toHaveBeenCalledTimes(2)
+  expect(latencyRun).toHaveBeenCalledTimes(1)
+  const token = captureNetworkDiagnosticsTask('latency')
+  markNetworkDiagnosticsDirty()
+  expect(networkExitRevision.value).toBe(exit + 1)
+  expect(token.isCurrent()).toBe(true)
+})
+
+it('does not treat rule-list readback as another path mutation or an exit change', async () => {
+  readyContext()
+  proxyMap.value.Other = { name: 'Other', type: 'Selector', now: 'Other exit' } as (typeof proxyMap.value)[string]
+  rules.value = []
+  mount()
+  await advance()
+  const exit = networkExitRevision.value
+  rules.value = [{ proxy: 'Select' }] as typeof rules.value
+  await advance(30_000)
+  expect(networkExitRevision.value).toBe(exit)
+  expect(routingRun).toHaveBeenCalledTimes(1)
+  markNetworkDiagnosticsDirty()
+  rules.value = [{ proxy: 'Other' }] as typeof rules.value
+  await advance()
+  expect(networkExitRevision.value).toBe(exit)
+  expect(routingRun).toHaveBeenCalledTimes(2)
+  await advance(30_000)
   expect(routingRun).toHaveBeenCalledTimes(2)
 })
 
@@ -252,9 +320,11 @@ it('honors auto latency off, retries failures briefly, and refreshes for online 
   expect(routingRun).toHaveBeenCalledTimes(1)
   window.dispatchEvent(new Event('online'))
   await advance()
-  expect(routingRun).toHaveBeenCalledTimes(2) // Path change bypasses failure cooldown.
+  expect(routingRun).toHaveBeenCalledTimes(1)
+  await advance(30_000)
+  expect(routingRun).toHaveBeenCalledTimes(2) // A new path still respects the automatic rate limit.
   hostState.value.networkRevision = 1
-  await advance()
+  await advance(30_000)
   expect(routingRun).toHaveBeenCalledTimes(3)
   expect(latencyRun).not.toHaveBeenCalled()
   await advance(30_000)
@@ -267,7 +337,7 @@ it('honors auto latency off, retries failures briefly, and refreshes for online 
   const restoredPage = new Event('pageshow')
   Object.defineProperty(restoredPage, 'persisted', { value: true })
   window.dispatchEvent(restoredPage)
-  await advance()
+  await advance(30_000)
   expect(routingRun).toHaveBeenCalledTimes(5)
 })
 
@@ -280,7 +350,7 @@ it('merges untouched cache rows and preserves fallback history when a manual tas
   const stored = cache()
   readyContext()
   mount()
-  await advance()
+  await advance(100)
   expect(host).toHaveBeenCalledTimes(1)
   // One row is in flight and another has completed since the cache GET started.
   stored.latency.push(
@@ -313,7 +383,7 @@ it('merges untouched cache rows and preserves fallback history when a manual tas
   await latencyRun(['bilibili'])
   latencyActive.value = routingActive.value = false
   markNetworkDiagnosticsDirty()
-  expect(abandoned.isCurrent()).toBe(false)
+  expect(abandoned.isCurrent()).toBe(true)
   lateReply({ status: 'completed', code: 'ok', networkDiagnostics: stored })
   await advance(400)
   const writes = host.mock.calls
@@ -326,6 +396,24 @@ it('merges untouched cache rows and preserves fallback history when a manual tas
   })
   expect(saved.latency.find(({ id }) => id === 'bilibili')!.samples).toEqual([24, 24, 24, 24, 24])
   expect(restored.latency.mock.calls.some(([entry]) => entry.id === 'tencent')).toBe(false)
+})
+
+it('starts checks after the short debounce even if host history is still pending', async () => {
+  let reply!: (result: CommandResult) => void
+  host.mockReturnValueOnce(new Promise((resolve) => { reply = resolve }))
+  const stored = cache()
+  readyContext()
+  mount()
+  await advance(299)
+  expect(latencyRun).not.toHaveBeenCalled()
+  await advance(1)
+  expect(latencyRun).toHaveBeenCalledTimes(1)
+  expect(routingRun).toHaveBeenCalledTimes(1)
+  reply({ status: 'completed', code: 'ok', networkDiagnostics: stored })
+  await settle()
+  expect(restored.latency).not.toHaveBeenCalled()
+  expect(restored.routing).not.toHaveBeenCalled()
+  expect(latencyRun).toHaveBeenCalledTimes(1)
 })
 
 it('keeps pre-hydration online invalidation when the host cache still has the same path key', async () => {
@@ -346,7 +434,7 @@ it('keeps pre-hydration online invalidation when the host cache still has the sa
   expect(latencyRun).not.toHaveBeenCalled()
   await advance()
   await advance(400)
-  expect(latencyRun).toHaveBeenCalledTimes(1)
+  expect(latencyRun).not.toHaveBeenCalled()
   expect(routingRun).not.toHaveBeenCalled()
   const writes = host.mock.calls
     .map(([command]) => command)
@@ -425,7 +513,7 @@ it('refreshes after readiness loss even when the same epoch host still returns i
 it('does not start automatic work after hide or page disposal but keeps shared invalidation', async () => {
   readyContext()
   mount()
-  await advance(1000)
+  await advance(100)
   await visibility('hidden')
   await advance()
   expect(latencyRun).not.toHaveBeenCalled()

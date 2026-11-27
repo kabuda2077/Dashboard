@@ -160,6 +160,10 @@
               <span
                 v-if="coreHostActions"
                 class="indicator w-full"
+                @mouseenter="showCoreUpgradeHint"
+                @mouseleave="hideTip"
+                @focusin="showCoreUpgradeHint"
+                @focusout="hideTip"
               >
                 <span
                   v-if="hostState.coreUpdateMode === 'automatic' && hostState.coreUpdateAvailable"
@@ -175,7 +179,7 @@
                     coreHostActions.isCoreUpgrading.value ||
                     (!canUpgradeCore && !hostState.coreReleaseUrl)
                   "
-                  :title="coreUpgradeHint"
+                  :aria-description="coreUpgradeHint"
                   @click="handleCoreUpgrade"
                 >
                   <span
@@ -238,6 +242,7 @@ import { hasHostBridge, hostState, postHostMessage } from '@/composables/hostBri
 import { i18n } from '@/i18n'
 import { useBackendRuntimeConfig } from '@/composables/useBackendRuntimeConfig'
 import { showNotification } from '@/helper/notification'
+import { useTooltip } from '@/helper/tooltip'
 import {
   getRequestErrorMessage,
   notifyRequestErrorForSession,
@@ -250,6 +255,7 @@ import { computed, inject, ref } from 'vue'
 
 defineProps<{ embedded?: boolean }>()
 
+const { showTip, hideTip } = useTooltip()
 const coreHostActions = inject(coreHostActionsKey, null)
 const canUpgradeCore = computed(
   () => hostState.value.coreUpdateMode === 'automatic' && !!coreHostActions?.canUpgradeCore.value,
@@ -263,6 +269,9 @@ const coreUpgradeHint = computed(() =>
           : 'desktop.unknownCoreSourceHint',
       ),
 )
+const showCoreUpgradeHint = (event: Event) => {
+  if (coreUpgradeHint.value) showTip(event, coreUpgradeHint.value)
+}
 const handleCoreUpgrade = () => {
   if (canUpgradeCore.value) void coreHostActions!.upgradeCore()
   else postHostMessage({ type: 'openCoreRelease' })

@@ -39,6 +39,38 @@ it('the session owner ignores old config responses after a same-endpoint core re
   expect(state.configs.value['allow-lan']).toBe(true)
   state.stopConfigRuntime()
 })
+it('refreshes a loaded TUN snapshot while sharing an in-flight read across recovery triggers', async () => {
+  await startMockHost()
+  const state = await import('@/assembly/config')
+  const { useBackendRuntimeConfig } = await import('@/composables/useBackendRuntimeConfig')
+  const view = useBackendRuntimeConfig()
+  get.mockResolvedValueOnce({ data: config(false) })
+  await state.fetchConfigs()
+  expect(view.tunState.value.enabled).toBe(false)
+  let finish!: (value: unknown) => void
+  get.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  const coreEntry = state.fetchConfigs(false, true)
+  const visibilityRecovery = state.fetchConfigs(false, true)
+  expect(visibilityRecovery).toBe(coreEntry)
+  expect(get).toHaveBeenCalledTimes(2)
+  expect(state.isConfigLoading.value).toBe(false)
+  expect(view.tunState.value.enabled).toBe(false)
+  finish({ data: config(true) })
+  await Promise.all([coreEntry, visibilityRecovery])
+  expect(view.tunState.value.enabled).toBe(true)
+  expect(view.allowLanEnabled.value).toBe(true)
+  // A failed synchronization must report the error, then recover on the next read.
+  get.mockRejectedValueOnce(new Error('temporary read failure'))
+  await state.fetchConfigs(false, true).catch(() => {})
+  expect(view.configStatus.value).toBe('error')
+  expect(view.tunState.value.writable).toBe(false)
+  get.mockResolvedValueOnce({ data: config(true) })
+  await state.fetchConfigs(false, true)
+  expect(view.configStatus.value).toBe('ready')
+  expect(view.tunState.value.enabled).toBe(true)
+  expect(patch).not.toHaveBeenCalled()
+})
+
 it('a post-PATCH refresh never reuses a GET started before the write', async () => {
   await startMockHost()
   let old!: (value: unknown) => void

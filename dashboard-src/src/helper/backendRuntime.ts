@@ -1,4 +1,4 @@
-import { resetConfigs, startConfigRuntime, stopConfigRuntime } from '@/assembly/config'
+import { fetchConfigs, resetConfigs, startConfigRuntime, stopConfigRuntime } from '@/assembly/config'
 import { initLogs, resetLogs, stopLogs } from '@/assembly/logs'
 import { fetchProxies, proxyGroupList, proxyMap, resetProxies } from '@/assembly/proxies'
 import { fetchRules, resetRules } from '@/assembly/rules'
@@ -108,9 +108,14 @@ export const startBackendRuntime = (route: MaybeRefOrGetter<unknown>) => {
       }).catch((error) => console.warn('Proxy icon cache request failed.', error))
     },
   )
+  const refreshConfigs = () => {
+    if (document.visibilityState !== 'hidden' && backendSessionReady.value)
+      return fetchConfigs(false, true).catch(() => {})
+  }
   const stopRoute = watch(
     () => toValue(route),
     (name, previous) => {
+      if (name === 'core') void refreshConfigs()
       // Re-entering proxies refreshes the snapshot, but reuses any in-flight load.
       if (name === 'proxies') {
         if (previous !== undefined && !pending.has('proxies')) started.delete('proxies')
@@ -121,10 +126,12 @@ export const startBackendRuntime = (route: MaybeRefOrGetter<unknown>) => {
   )
   const visible = () => {
     if (document.visibilityState !== 'hidden' && backendSessionReady.value) {
+      void refreshConfigs()
       ensureSessionData()
     }
   }
   document.addEventListener('visibilitychange', visible)
+  window.addEventListener('focus', visible)
   const stop = () => {
     rulesAttempt++
     stopSession()
@@ -132,6 +139,7 @@ export const startBackendRuntime = (route: MaybeRefOrGetter<unknown>) => {
     stopRoute()
     pending.clear()
     document.removeEventListener('visibilitychange', visible)
+    window.removeEventListener('focus', visible)
     stopConfigRuntime()
     stopConnections()
     stopLogs()

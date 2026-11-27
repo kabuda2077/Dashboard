@@ -3,6 +3,7 @@ import { createApp, effectScope, h, nextTick, ref, type App } from 'vue'
 import { startMockHost } from './hostFixture'
 const calls = vi.hoisted(() => ({
   config: vi.fn(),
+  configRefresh: vi.fn(),
   configStop: vi.fn(),
   reset: vi.fn(),
   connections: vi.fn(),
@@ -15,6 +16,7 @@ const calls = vi.hoisted(() => ({
 }))
 vi.mock('@/helper/notification', () => ({ showNotification: calls.notify }))
 vi.mock('@/assembly/config', () => ({
+  fetchConfigs: async () => calls.configRefresh(),
   resetConfigs: calls.reset,
   startConfigRuntime: calls.config,
   stopConfigRuntime: calls.configStop,
@@ -67,6 +69,7 @@ afterEach(() => {
   window.dispatchEvent(new Event('pagehide'))
   Reflect.deleteProperty(window, 'chrome')
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 it('one application owner rebuilds on epoch changes, not metadata updates or repeated route visits', async () => {
   vi.resetModules()
@@ -119,6 +122,62 @@ const mountRuntime = async (ready = true) => {
     start: () => scope.run(() => startBackendRuntime(route)),
   }
 }
+
+it.each(['Core entry', 'visibility recovery', 'window focus'])('refreshes config on %s only while the session is ready and the owner is active', async (trigger) => {
+  const { start, host, route, scope } = await mountRuntime(false)
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  const refresh = async () => {
+    if (trigger === 'Core entry') {
+      route.value = 'logs'
+      await settle()
+      route.value = 'core'
+    } else if (trigger === 'window focus') window.dispatchEvent(new Event('focus'))
+    else document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+  }
+  start()
+  await refresh()
+  expect(calls.configRefresh).not.toHaveBeenCalled()
+  host.runtime({ isRunning: true, apiStatus: 'ready' })
+  await settle()
+  expect(calls.config).toHaveBeenCalledOnce()
+  // A rejected refresh must not prevent a later recovery attempt.
+  calls.configRefresh.mockRejectedValueOnce(new Error('temporary read failure'))
+  await refresh()
+  expect(calls.configRefresh).toHaveBeenCalledTimes(1)
+  if (trigger !== 'Core entry') {
+    visibility.mockReturnValue('hidden')
+    await refresh()
+    expect(calls.configRefresh).toHaveBeenCalledTimes(1)
+    visibility.mockReturnValue('visible')
+  }
+  await refresh()
+  expect(calls.configRefresh).toHaveBeenCalledTimes(2)
+  expect(calls.config).toHaveBeenCalledOnce()
+  scope.stop()
+  await refresh()
+  expect(calls.configRefresh).toHaveBeenCalledTimes(2)
+})
+
+it('loads config once after host readiness and does not poll while Core remains visible', async () => {
+  vi.useFakeTimers()
+  const { start, host, route, scope } = await mountRuntime(false)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  route.value = 'core'
+  host.runtime({ isRunning: true, apiStatus: 'checking' })
+  start()
+  await settle()
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(calls.config).not.toHaveBeenCalled()
+  expect(calls.configRefresh).not.toHaveBeenCalled()
+  host.runtime({ apiStatus: 'ready' })
+  await settle()
+  expect(calls.config).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(calls.configRefresh).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+  scope.stop()
+})
 
 it('caches final group icons after additions and custom edits, and stops with the runtime', async () => {
   const { start, host, scope } = await mountRuntime()
