@@ -764,8 +764,9 @@ public sealed class CoreLayoutTests : TemporaryDirectoryTest
                             await RecordPilot("proxy-overlay-resized", overlayMeasure, representative: true);
                             await Script("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); true");
                             await Until(async () => await Script("!document.querySelector('.proxy-group-card[role=dialog]') && document.activeElement?.hasAttribute('data-group-name')") == "true");
-                            // Exercise the real RouterView/Transition handoff, then a second navigation.
-                            await Script("""
+                            // Exercise the real RouterView/Transition handoff along the page order
+                            // (proxies -> overview -> connections), then a second navigation.
+                            const string swipeLeft = """
                                 (() => {
                                   const main=document.querySelector('.home-page main');
                                   const touch=x=>new Touch({identifier:1,target:main,clientX:x,clientY:350});
@@ -773,7 +774,10 @@ public sealed class CoreLayoutTests : TemporaryDirectoryTest
                                   send('touchstart',650); send('touchmove',620); send('touchmove',100); send('touchend',100);
                                   return true;
                                 })()
-                                """);
+                                """;
+                            await Script(swipeLeft);
+                            await Until(async () => await Script("location.hash==='#/overview' && !document.querySelector('.home-page main > div').style.transform && !document.querySelector('.home-page main > div').style.getPropertyValue('--swipe-offset') && !document.getAnimations().some(a=>a.playState==='running' && a.effect?.getComputedTiming().iterations!==Infinity)") == "true");
+                            await Script(swipeLeft);
                             await Until(async () => await Script("location.hash==='#/connections' && document.querySelector('[role=tab]') && !document.querySelector('.home-page main > div').style.transform && !document.querySelector('.home-page main > div').style.getPropertyValue('--swipe-offset') && !document.getAnimations().some(a=>a.playState==='running' && a.effect?.getComputedTiming().iterations!==Infinity)") == "true");
                             await RecordPilot("swipe-connections-settled", PilotTableMeasure, representative: true);
                             await Pointer(".tab-bar-item:last-child");

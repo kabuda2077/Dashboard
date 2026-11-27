@@ -563,7 +563,12 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
             Assert.StartsWith("GET /github ", origin.Requests.Last());
             if (checkCache) await CheckDiagnosticsCacheAsync(host, root);
 
-            if (webView) await CheckWebViewBridgeAsync(host, origin);
+            if (webView)
+            {
+                await CheckWebViewBridgeAsync(host, origin);
+                // The bridge check ends with a metadata refresh; readiness returns only after the API probe settles again.
+                await Ready();
+            }
 
             // Hold origin headers so an accepted operation stays live across refresh/exit.
             origin.Hold = true;
