@@ -265,7 +265,6 @@ const en = {
   networkTarget_telegram: 'Telegram',
   networkTarget_youtube: 'YouTube',
   networkTarget_alibaba: 'Alibaba',
-  networkTarget_bytedance: 'ByteDance',
   networkTarget_chatgpt: 'ChatGPT',
   autoSwitchTheme: 'Auto-switch theme',
   customBackgroundURL: 'Background',

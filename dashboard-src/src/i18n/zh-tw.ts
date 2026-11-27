@@ -261,7 +261,6 @@ const zhTW: LANG_MESSAGE = {
   networkTarget_telegram: 'Telegram',
   networkTarget_youtube: 'YouTube',
   networkTarget_alibaba: '阿里巴巴',
-  networkTarget_bytedance: '字節跳動',
   networkTarget_chatgpt: 'ChatGPT',
   autoSwitchTheme: '自動切換主題',
   customBackgroundURL: '面板背景',

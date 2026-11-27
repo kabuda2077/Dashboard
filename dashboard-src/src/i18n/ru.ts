@@ -267,7 +267,6 @@ const ru: LANG_MESSAGE = {
   networkTarget_telegram: 'Telegram',
   networkTarget_youtube: 'YouTube',
   networkTarget_alibaba: 'Alibaba',
-  networkTarget_bytedance: 'ByteDance',
   networkTarget_chatgpt: 'ChatGPT',
   autoSwitchTheme: 'Автоматический темы',
   customBackgroundURL: 'URL фона',
