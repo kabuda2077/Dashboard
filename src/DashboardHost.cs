@@ -76,7 +76,6 @@ internal sealed class DashboardHost : IDisposable
     public int? ProcessId => _core.ProcessId;
     public long RuntimeEpoch => _lifecycle.Epoch;
     public bool IsUpgradeInProgress => _lifecycle.IsUpgradeInProgress;
-    public bool IsSwitchInProgress => _lifecycle.IsSwitchInProgress;
     public bool IsAutostartUpdating { get; private set; }
     public bool IsAppUpdateChecking { get; private set; }
     public bool AppUpdateAvailable { get; private set; }

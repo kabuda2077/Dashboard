@@ -9,7 +9,7 @@ using System.Text.Json;
 namespace Dashboard;
 
 internal sealed record RoutingProbeResult(string Id, string Status, string? Node = null, bool? Direct = null, string? Reason = null);
-internal sealed record RoutingProbeSession(CoreKind Kind, CoreProfile Connection, CoreProfile Running, long Epoch,
+internal sealed record RoutingProbeSession(CoreKind Kind, CoreProfile Connection, long Epoch,
     int ProcessId, RoutingProbeInbound? Inbound);
 internal sealed record RoutingProbeInbound(IPAddress Address, int Port, bool Socks, bool Authentication);
 internal sealed record RoutingProbeTarget(string Id, string Host, string Path, int Port = 443);

@@ -24,11 +24,6 @@ public sealed class ProxyGroupIconCache
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly object _sync = new();
 
-    public ProxyGroupIconCache()
-        : this(Path.Combine(AppSettings.ResourceDirectory, "icon-cache"))
-    {
-    }
-
     internal ProxyGroupIconCache(string cacheDirectory, HttpClient? client = null,
         TimeSpan? downloadTimeout = null, TimeSpan? refreshTimeout = null, TimeProvider? timeProvider = null)
     {
