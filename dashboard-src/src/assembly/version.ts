@@ -60,7 +60,7 @@ export const isSingBoxCore = computed(() =>
   hasHostBridge ? hostState.value.coreType === 'sing-box' : version.value?.includes('sing-box'),
 )
 
-export const fetchVersionAPI = () => fetchClashVersion()
+const fetchVersionAPI = () => fetchClashVersion()
 
 let versionFetchId = 0
 
