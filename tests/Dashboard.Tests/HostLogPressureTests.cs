@@ -58,6 +58,29 @@ public sealed class HostLogPressureTests : TemporaryDirectoryTest
     }
 
     [Fact]
+    public async Task TruncatedEntryKeepsItsLineEndingSoTheNextEntryStartsOnItsOwnLine()
+    {
+        var texts = new List<string>();
+        var queue = new HostLogQueue((_, text) => texts.Add(text));
+        var ending = Environment.NewLine + Environment.NewLine;
+        // The logger truncates first and appends the blank line; the queue then sees
+        // an entry that is over the limit again and must not cut that ending off.
+        var formatted = HostLogQueue.Truncate(new string('x', 100000)) + ending;
+        Assert.True(formatted.Length > HostLogQueue.MaximumEntryCharacters);
+        queue.Enqueue("test", formatted, false);
+        queue.Enqueue("test", "next" + ending, false);
+        await queue.StopAsync();
+
+        var expected = new string('x', HostLogQueue.MaximumEntryCharacters) + " [truncated]" + ending;
+        Assert.Equal(expected, texts[0]);
+        Assert.Equal(formatted, texts[0]);
+        Assert.Equal("next" + ending, texts[1]);
+        Assert.Equal("short" + ending, HostLogQueue.Truncate("short" + ending));
+        Assert.Equal(new string('y', HostLogQueue.MaximumEntryCharacters) + ending,
+            HostLogQueue.Truncate(new string('y', HostLogQueue.MaximumEntryCharacters) + ending));
+    }
+
+    [Fact]
     public async Task UnwritableDirectoryCountsFailuresAndCanRecoverWithoutRecursiveLogging()
     {
         var root = TestRoot;

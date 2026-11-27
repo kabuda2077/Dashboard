@@ -68,8 +68,7 @@ internal static class HostOperationLogger
             text += $"{Environment.NewLine}{exception}";
         }
 
-        if (text.Length > 8192) text = text[..8192] + " [truncated]";
-        return text + Environment.NewLine + Environment.NewLine;
+        return HostLogQueue.Truncate(text) + Environment.NewLine + Environment.NewLine;
     }
 
 }
