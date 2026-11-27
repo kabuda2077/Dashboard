@@ -20,6 +20,7 @@ internal static class Program
                 ReportCrash(exception);
             }
         };
+        TaskScheduler.UnobservedTaskException += LogUnobservedTaskException;
 
         try
         {
@@ -128,6 +129,11 @@ internal static class Program
             HostOperationLogger.Shutdown(TimeSpan.FromSeconds(2));
         }
     }
+
+    // Raised on the finalizer thread for a faulted task nobody awaited. Log only:
+    // the exception stays unobserved and nothing else about the task changes.
+    internal static void LogUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e) =>
+        HostOperationLogger.Error("host", "Unobserved background task exception.", e.Exception);
 
     private static void ReportCrash(Exception exception) =>
         HostOperationLogger.Critical("crash", "Unhandled application exception.", exception);
