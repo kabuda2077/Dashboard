@@ -33,7 +33,7 @@ internal sealed class HostLogQueue
     public void Enqueue(string category, string text, bool important)
     {
         if (Volatile.Read(ref _closing) != 0) return;
-        if (text.Length > MaximumEntryCharacters) text = text[..MaximumEntryCharacters] + " [truncated]";
+        text = Truncate(text);
         var entry = new Entry(category, text);
         if (!_entries.Writer.TryWrite(entry))
         {
@@ -41,6 +41,16 @@ internal sealed class HostLogQueue
             if (important && Volatile.Read(ref _closing) == 0)
                 Interlocked.Exchange(ref _overflowError, entry);
         }
+    }
+
+    // Bounds the entry body but keeps its line ending, so a cut entry cannot run
+    // into the next one. Idempotent: an already truncated entry comes back unchanged.
+    internal static string Truncate(string text)
+    {
+        var bodyLength = text.Length;
+        while (bodyLength > 0 && text.Length - bodyLength < 4 && text[bodyLength - 1] is '\r' or '\n') bodyLength--;
+        if (bodyLength <= MaximumEntryCharacters) return text;
+        return string.Concat(text.AsSpan(0, MaximumEntryCharacters), " [truncated]", text.AsSpan(bodyLength));
     }
 
     public Task StopAsync()
