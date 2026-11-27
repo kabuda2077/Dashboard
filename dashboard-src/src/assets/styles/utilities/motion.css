@@ -40,46 +40,6 @@
   }
 }
 
-/* ---------- 侧栏 / 分段控件的滑动指示器 ---------- */
-
-.sidebar-tab-indicator {
-  border-radius: var(--radius-field);
-  transform-origin: center;
-  will-change: transform, width, height;
-}
-
-.sidebar-tab-indicator-ready {
-  transition:
-    transform 0.55s cubic-bezier(0.22, 1.5, 0.36, 1),
-    width 0.32s cubic-bezier(0.32, 0.72, 0, 1),
-    height 0.32s cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 0.15s ease-out;
-}
-
-.sidebar-tab-active {
-  color: var(--color-neutral-content);
-  transition: color 0.18s ease-out;
-}
-
-.segment-indicator {
-  will-change: transform, width;
-}
-
-.segment-indicator-ready {
-  transition:
-    transform 0.4s cubic-bezier(0.32, 0.72, 0, 1),
-    width 0.4s cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 0.15s ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-tab-indicator-ready,
-  .sidebar-tab-active,
-  .segment-indicator-ready {
-    transition: none;
-  }
-}
-
 /* ---------- 折叠卡片 ---------- */
 
 /*
@@ -139,8 +99,7 @@
   z-index: 1;
 }
 
- .virtual-row-shift-row,
- .proxy-node-move {
+.virtual-row-shift-row {
   transform: translateY(var(--virtual-row-shift, 0px));
 }
 
