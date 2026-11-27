@@ -154,12 +154,15 @@ public sealed class CoreProcessManager : IDisposable
             throw new FileNotFoundException($"找不到 {coreName} 配置文件，请检查路径。", configPath);
         }
 
-        var configDirectory = Path.GetDirectoryName(configPath) ?? AppContext.BaseDirectory;
-        var arguments = spec.Kind == CoreKind.SingBox
-            ? $"run -D \"{configDirectory}\" -c \"{configPath}\""
-            : $"-d \"{configDirectory}\" -f \"{configPath}\"";
+        var startInfo = CreateStartInfo(spec.Kind, corePath, configPath);
 
-        var startInfo = new ProcessStartInfo(corePath, arguments)
+        StartProcess(startInfo, coreName, spec.Profile.Secret);
+    }
+
+    internal static ProcessStartInfo CreateStartInfo(CoreKind kind, string corePath, string configPath)
+    {
+        var configDirectory = Path.GetDirectoryName(configPath) ?? AppContext.BaseDirectory;
+        var startInfo = new ProcessStartInfo(corePath)
         {
             WorkingDirectory = configDirectory,
             UseShellExecute = false,
@@ -169,8 +172,13 @@ public sealed class CoreProcessManager : IDisposable
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
-
-        StartProcess(startInfo, coreName, spec.Profile.Secret);
+        // ArgumentList quotes each value itself. A hand-built string breaks for a
+        // drive-root directory: the trailing backslash in "D:\" escapes the closing quote.
+        string[] arguments = kind == CoreKind.SingBox
+            ? ["run", "-D", configDirectory, "-c", configPath]
+            : ["-d", configDirectory, "-f", configPath];
+        foreach (var argument in arguments) startInfo.ArgumentList.Add(argument);
+        return startInfo;
     }
 
     private void StartProcess(ProcessStartInfo startInfo, string coreName, string? secret)

@@ -32,6 +32,21 @@ public sealed class CoreProcessManagerTests
     }
 
     [Theory]
+    [InlineData(CoreKind.Mihomo, @"D:\config.yaml", new[] { "-d", @"D:\", "-f", @"D:\config.yaml" })]
+    [InlineData(CoreKind.SingBox, @"D:\config.json", new[] { "run", "-D", @"D:\", "-c", @"D:\config.json" })]
+    [InlineData(CoreKind.Mihomo, @"D:\my cores\config.yaml", new[] { "-d", @"D:\my cores", "-f", @"D:\my cores\config.yaml" })]
+    public void StartInfoKeepsEveryArgumentSeparateForDriveRootAndSpacedPaths(CoreKind kind, string configPath, string[] expected)
+    {
+        var info = CoreProcessManager.CreateStartInfo(kind, @"C:\cores\core.exe", configPath);
+
+        // A drive-root directory ends in a backslash; as one quoted string it would
+        // swallow the closing quote and merge the config file argument into it.
+        Assert.Equal(expected, info.ArgumentList);
+        Assert.Equal(string.Empty, info.Arguments);
+        Assert.Equal(expected[^3], info.WorkingDirectory);
+    }
+
+    [Theory]
     [InlineData("cut-secret", 8189, "cut")]
     [InlineData("aaa", 8188, "aa")]
     public async Task HugeLinesDrainBothPipesAndPreserveFollowingLinesAndRedaction(
