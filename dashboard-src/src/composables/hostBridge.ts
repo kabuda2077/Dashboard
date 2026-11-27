@@ -1,5 +1,5 @@
 // Storage-neutral: this module may be loaded before any preference/backend store.
-import { computed, readonly, ref } from 'vue'
+import { computed, ref } from 'vue'
 
 export type CoreKind = 'mihomo' | 'sing-box'
 export type CoreProfile = {
@@ -177,7 +177,6 @@ export type HostWindow = Window & { chrome?: { webview?: WebView } }
 export const hostWindow = window as HostWindow
 export const hasHostBridge = Boolean(hostWindow.chrome?.webview?.postMessage)
 const snapshot = ref<HostSnapshot>()
-export const hostSnapshot = readonly(snapshot)
 export const hostState = computed<HostState>(() =>
   snapshot.value ? { ...snapshot.value, ...snapshot.value.runtime } : {},
 )

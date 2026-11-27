@@ -17,7 +17,7 @@ export const markRequestErrorHandled = (error: unknown) => {
   }
 }
 
-export const isRequestErrorHandled = (error: unknown) =>
+const isRequestErrorHandled = (error: unknown) =>
   ((typeof error === 'object' && error !== null) || typeof error === 'function') &&
   handledRequestErrors.has(error)
 
