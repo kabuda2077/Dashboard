@@ -105,7 +105,7 @@ describe('production product routes and navigation', () => {
       settings.splitOverviewPage.value = true
       settings.isSidebarCollapsed.value = true
       expect(renderRoutes.value).toEqual(pages)
-      const { default: Sidebar } = await import('@/components/sidebar/Sidebar.vue')
+      const { default: Sidebar } = await import('@/components/sidebar/SideBar.vue')
       const { i18n } = await import('@/i18n')
       app = createApp(Sidebar)
       app.use(router)
