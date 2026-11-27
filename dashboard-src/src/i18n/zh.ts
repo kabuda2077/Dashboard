@@ -260,7 +260,6 @@ const zh: LANG_MESSAGE = {
   networkTarget_telegram: 'Telegram',
   networkTarget_youtube: 'YouTube',
   networkTarget_alibaba: '阿里巴巴',
-  networkTarget_bytedance: '字节跳动',
   networkTarget_chatgpt: 'ChatGPT',
   autoSwitchTheme: '自动切换主题',
   customBackgroundURL: '面板背景',
