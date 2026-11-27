@@ -88,7 +88,7 @@ API、宿主和外部错误、tooltip 按文本显示，富内容单独清洗。
 | 文档 | 已有 Documentation 检查；涉及登记时核对规则引用 |
 | 前端逻辑或接口 | 对应行为测试和类型检查；运行 wire 测试前由本次宿主测试生成 `.tmp/reports/bridge-fixtures-v2/`，不用旧 fixture |
 | 宿主桥接、会话或页面销毁/重建 | 对应宿主和 WebView 检查；修改闲置释放时核对生产 60 秒及重开取消，再加速测试计时器 |
-| 样式 | 核对实际页面；作前后比较时保持数据、字体、主题、语言与窗口尺寸一致。需要 CoreLayout 完整比较采集时可设 `DASHBOARD_UI_VISUAL_COMPARISON=1`，结束清除 |
+| 样式 | 核对实际页面；作前后比较时保持数据、字体、主题、语言与窗口尺寸一致。需要 CoreLayout 完整比较采集时可设 `DASHBOARD_UI_VISUAL_COMPARISON=1`；采集上游界面基线时用 `DASHBOARD_UPSTREAM_UI_RESOURCES` 指向上游构建产物目录并设 `DASHBOARD_UPSTREAM_UI_BASELINE=1`，证据写入 `.tmp/reports/upstream-ui/d0`（当前界面为 `d1`），只适用于本地界面的断言随之跳过。结束清除 |
 | 代理过滤、测速、虚拟滚动或折叠动画 | 对应 Chrome 脚本；不加入日常 Check/Release，修改脚本本身时验证相应入口 |
 | 性能、在线升级、系统集成 | 单独选择相关检查；宿主测量不等于应用内存或物理帧率，`alreadyLatest` 不证明实际升级 |
 
@@ -119,7 +119,7 @@ $env:DASHBOARD_TEST_CORES_DIR = (Resolve-Path .tmp/tests/fixtures/validation-cor
 pwsh -NoProfile -File .\tools\create-release.ps1 -IncludeWebViewIntegration -IncludeRealCoreIntegration
 ```
 
-`check.ps1` 同样支持 WebView/核心集成开关；性能检查按需加 `-IncludePerformanceIntegration`。Release 对 HEAD 和 tracked/untracked 输入做快照，验证与归档前重新比对，变化即停止并保留旧包。派生 app.ico、tray.ico 和 tray-light.ico 不参与源快照，ZIP 仍逐项核对文件与哈希；Version、InformationalVersion 和正式 tag 一致。`-OutputZip` 只接受 ZIP 文件名。
+`check.ps1` 同样支持 WebView/核心集成开关；性能检查按需加 `-IncludePerformanceIntegration`。Release 对 HEAD 和 tracked/untracked 输入做快照，验证与归档前重新比对，变化即停止并保留旧包。派生 app.ico、tray.ico 和 tray-light.ico 不参与源快照，ZIP 仍逐项核对文件与哈希。Version 与 InformationalVersion 由 Documentation 检查核对一致；正式 tag 在发布提交后手工打，名称为 `v<Version>`，没有脚本核对。`-OutputZip` 只接受 ZIP 文件名。
 
 代理 Chrome 脚本在 `dashboard-src/` 下按需运行，先构建当前前端；需要本机 Chrome/Chromium，可用 `CHROME_BIN` 指定。默认无界面，使用隔离模拟后端、构建快照和浏览器数据，性能仅作同机同负载比较：
 
@@ -133,7 +133,7 @@ pnpm test:proxy:bench --groups 150 --nodes 60 --cpu 10
 | --- | --- |
 | `.tmp/tests/<run>/<case>/` | 隔离测试数据，复用核心放 `fixtures/` |
 | `.tmp/experiments/`、`.tmp/reports/` | 调查副本；日志、截图、wire 和测量证据 |
-| `artifacts/releases/`、`artifacts/verification/<包名>/` | ZIP；输入清单和验证摘要；历史包放 `artifacts/archive/` |
+| `artifacts/releases/`、`artifacts/verification/<包名>/` | ZIP；输入清单和验证摘要。同名 ZIP 由新包替换，脚本不归档历史包 |
 
 <a id="system-boundaries"></a>
 ## 系统验证边界
