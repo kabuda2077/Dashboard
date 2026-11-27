@@ -32,7 +32,7 @@
     "axios": "^1.20.0",
     "countup.js": "^2.10.1",
     "dayjs": "^1.11.21",
-    "dompurify": "^3.4.16",
+    "dompurify": "^3.4.18",
     "echarts": "^6.1.0",
     "ipaddr.js": "^2.4.0",
     "lodash": "^4.18.1",
@@ -44,7 +44,7 @@
     "tldts": "7.4.13",
     "uuid": "^14.0.1",
     "vue": "^3.5.43",
-    "vue-i18n": "^11.4.8",
+    "vue-i18n": "^11.4.23",
     "vue-json-pretty": "^2.6.0",
     "vue-router": "^5.2.0",
     "vuedraggable": "^4.1.0"
