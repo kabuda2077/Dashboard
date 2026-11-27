@@ -150,7 +150,8 @@ public sealed class MihomoUpgradeLifecycleTests : TemporaryDirectoryTest
                             var request = line.Split(' ')[1];
                             while (!string.IsNullOrEmpty(reader.ReadLine())) { }
                             Console.WriteLine((replacement ? "replacement " : "original ") + request);
-                            var body = request == "/version" ? "{\"version\":\"" + (replacement ? "2.0.0" : "1.0.0") + "\"}" : "{}";
+                            var body = request == "/version" ? "{\"version\":\"" + (replacement ? "2.0.0" : "1.0.0") + "\"}"
+                                : request == "/configs" ? "{\"mode\":\"rule\",\"allow-lan\":false,\"tun\":{\"enable\":false}}" : "{}";
                             var response = Encoding.UTF8.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body);
                             stream.Write(response, 0, response.Length);
                             stream.Flush();

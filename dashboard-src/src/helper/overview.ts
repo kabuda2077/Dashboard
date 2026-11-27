@@ -14,14 +14,16 @@ import { IP_INFO_API } from '@/constant'
 import { backendSessionGeneration, backendSessionReady } from '@/helper/backendSession'
 import {
   captureNetworkDiagnosticsTask,
+  captureNetworkExitTask,
   completeNetworkDiagnostic,
+  networkExitRevision,
   registerNetworkDiagnostics,
 } from '@/helper/networkDiagnostics'
 import { i18n } from '@/i18n'
-import { IPInfoAPI } from '@/store/settings'
+import { autoIPCheck, IPInfoAPI } from '@/store/settings'
 import * as ipaddr from 'ipaddr.js'
 import pLimit from 'p-limit'
-import { ref, watch, type Ref } from 'vue'
+import { onScopeDispose, ref, watch, type Ref } from 'vue'
 
 export type IPDetails = {
   location: string
@@ -35,6 +37,7 @@ export type IPObservation = {
   detailsWithPrivacy: IPDetails
   state: 'idle' | 'loading' | 'ready' | 'failed'
   locationState: 'idle' | 'ready' | 'partial'
+  stale?: boolean
 }
 const emptyDetails = (): IPDetails => ({ location: '', organization: '', asn: '' })
 const emptyObservation = (): IPObservation => ({
@@ -51,6 +54,20 @@ export const isCheckingIPs = ref(false)
 let ipQueryId = 0
 let ipController: AbortController | undefined
 let ipSource = IPInfoAPI.value
+type IPOutlet = 'global' | 'ipip'
+const ipOutlets = { global: ipForGlobal, ipip: ipForChina }
+const ipPages = new Set<Ref<boolean | undefined>>()
+const ipRetryDelays = [3_000, 10_000]
+const ipRetryAttempts = new Map<IPOutlet, number>()
+let ipRetryTimer: ReturnType<typeof setTimeout> | undefined
+let ipAutomatic = false
+let ipPath = captureNetworkExitTask()
+const ipReturnTTL = 10 * 60_000
+const ipPending = new Set<IPOutlet>(['global', 'ipip'])
+const ipFailed = new Set<IPOutlet>()
+const ipSuccessfulAt = new Map<IPOutlet, number>()
+let ipRefreshAfter = 0
+let ipStartTimer: ReturnType<typeof setTimeout> | undefined
 const ipMessage = (
   key: 'getting' | 'networkIPQueryFailed',
   state: IPObservation['state'],
@@ -83,21 +100,35 @@ const formatASN = (asn: string) => {
   return /^AS/i.test(value) ? `AS${value.slice(2)}` : `AS${value}`
 }
 
-export const getIPs = async () => {
+export const getIPs = async (
+  ids: IPOutlet[] = ['global', 'ipip'],
+  options: { automatic?: boolean } = {},
+) => {
+  if (!ipPath.isCurrent()) invalidateIPExit()
   if (isCheckingIPs.value && ipSource === IPInfoAPI.value) return
+  clearIPTimers()
+  ipAutomatic = options.automatic === true
   ipController?.abort()
   const controller = new AbortController()
   ipController = controller
   ipSource = IPInfoAPI.value
   const source = ipSource as IP_INFO_API
   const request = ++ipQueryId
-  const isCurrent = () => request === ipQueryId && !controller.signal.aborted
+  ipPath = captureNetworkExitTask()
+  const path = ipPath
+  const isCurrent = () => request === ipQueryId && !controller.signal.aborted && path.isCurrent()
   isCheckingIPs.value = true
-  ipForChina.value = ipMessage('getting', 'loading')
-  ipForGlobal.value = ipMessage('getting', 'loading')
+  for (const id of ids) {
+    ipPending.delete(id)
+    ipFailed.delete(id)
+    if (!ipAutomatic) ipRetryAttempts.delete(id)
+    if (ipOutlets[id].value.state === 'ready') ipOutlets[id].value.stale = true
+    else ipOutlets[id].value = ipMessage('getting', 'loading')
+  }
   try {
     await Promise.all([
       (async () => {
+        if (!ids.includes('global')) return
         try {
           // The selected service observes its own request's exit and returns its details together.
           const info = await getIPInfo('', source, controller.signal)
@@ -122,11 +153,14 @@ export const getIPs = async () => {
             state: 'ready',
             locationState: info.organization && info.asn && parts.length ? 'ready' : 'partial',
           }
+          ipSuccessfulAt.set('global', Date.now())
+          ipRetryAttempts.delete('global')
         } catch {
-          if (isCurrent()) ipForGlobal.value = ipMessage('networkIPQueryFailed', 'failed')
+          if (isCurrent()) failIPOutlet('global')
         }
       })(),
       (async () => {
+        if (!ids.includes('ipip')) return
         try {
           const res = await getIPFromIpipnetAPI(controller.signal)
           if (!isCurrent()) return
@@ -162,15 +196,20 @@ export const getIPs = async () => {
             state: 'ready',
             locationState: parts.length > 1 ? 'ready' : 'partial',
           }
+          ipSuccessfulAt.set('ipip', Date.now())
+          ipRetryAttempts.delete('ipip')
         } catch {
-          if (isCurrent()) ipForChina.value = ipMessage('networkIPQueryFailed', 'failed')
+          if (isCurrent()) failIPOutlet('ipip')
         }
       })(),
     ])
   } finally {
-    if (isCurrent()) {
-      isCheckingIPs.value = false
-      ipController = undefined
+    if (request === ipQueryId && !controller.signal.aborted) {
+      if (!path.isCurrent()) invalidateIPExit()
+      else {
+        isCheckingIPs.value = false
+        ipController = undefined
+      }
     }
   }
 }
@@ -179,7 +218,10 @@ export const getIPs = async () => {
 watch(
   IPInfoAPI,
   () => {
-    if ([ipForChina, ipForGlobal].some((item) => item.value.state !== 'idle')) void getIPs()
+    const observed = [ipForChina, ipForGlobal].some((item) => item.value.state !== 'idle')
+    const manual = !ipAutomatic
+    resetIPChecks()
+    if (observed && manual) void getIPs()
   },
   { flush: 'sync' },
 )
@@ -192,6 +234,7 @@ type LatencyTarget = {
   url: string
   ref: Ref<number[]>
   checking: Ref<boolean>
+  started: Ref<boolean>
   progress: Ref<number[] | undefined>
   attempt: Ref<number>
   api: (signal?: AbortSignal) => Promise<number>
@@ -264,6 +307,7 @@ export const latencyTargets: LatencyTarget[] = [
 ].map((target) => ({
   ...target,
   checking: ref(false),
+  started: ref(false),
   progress: ref<number[]>(),
   attempt: ref(0),
 })) as LatencyTarget[]
@@ -283,6 +327,7 @@ const resetLatency = () => {
   for (const target of latencyTargets) {
     target.ref.value = []
     target.checking.value = false
+    target.started.value = false
     target.progress.value = undefined
   }
 }
@@ -302,6 +347,7 @@ export const getLatency = (targetIds?: string[]): Promise<void> => {
       }
       latencyTasks.set(target.id, current)
       target.checking.value = true
+      target.started.value = false
       target.progress.value = []
       target.attempt.value++
       isTestingLatency.value = true
@@ -311,6 +357,7 @@ export const getLatency = (targetIds?: string[]): Promise<void> => {
         try {
           // A queued task may have been cancelled or superseded before its slot opens.
           if (!current.isCurrent()) return
+          target.started.value = true
           for (let i = 0; i < LATENCY_ROUNDS; i++) {
             if (!current.isCurrent()) return
             let result = 0
@@ -338,6 +385,7 @@ export const getLatency = (targetIds?: string[]): Promise<void> => {
           if (latencyTasks.get(target.id) === current) {
             latencyTasks.delete(target.id)
             target.checking.value = false
+            target.started.value = false
             if (!current.isCurrent()) target.progress.value = undefined
             isTestingLatency.value = latencyTasks.size > 0
           }
@@ -362,14 +410,128 @@ registerNetworkDiagnostics('latency', {
   run: getLatency,
 })
 
-export const resetIPChecks = () => {
+const clearIPTimers = () => {
+  clearTimeout(ipRetryTimer)
+  ipRetryTimer = undefined
+  clearTimeout(ipStartTimer)
+  ipStartTimer = undefined
+}
+const invalidateIPExit = () => {
+  clearIPTimers()
+  ipRetryAttempts.clear()
+  ipPath = captureNetworkExitTask()
   ipQueryId++
   ipController?.abort()
   ipController = undefined
   isCheckingIPs.value = false
+  ipFailed.clear()
+  ipSuccessfulAt.clear()
+  for (const id of Object.keys(ipOutlets) as IPOutlet[]) {
+    ipPending.add(id)
+    if (ipOutlets[id].value.state === 'ready') ipOutlets[id].value.stale = true
+    else ipOutlets[id].value = emptyObservation()
+  }
+  // Coalesce bursts of outlet changes; session/source resets start idle immediately.
+  ipRefreshAfter = Date.now() + 300
+}
+export const resetIPChecks = () => {
+  invalidateIPExit()
+  ipRefreshAfter = 0
   ipForChina.value = emptyObservation()
   ipForGlobal.value = emptyObservation()
 }
+const failIPOutlet = (id: IPOutlet) => {
+  ipFailed.add(id)
+  // Keep a usable last success even if refreshing the current exit fails.
+  if (ipOutlets[id].value.state !== 'ready')
+    ipOutlets[id].value = ipMessage('networkIPQueryFailed', 'failed')
+}
+const eligibleIPPage = () =>
+  autoIPCheck.value &&
+  backendSessionReady.value &&
+  document.visibilityState !== 'hidden' &&
+  [...ipPages].some((active) => active.value !== false)
+const scheduleIPChecks = () => {
+  if (!ipPath.isCurrent()) invalidateIPExit()
+  if (!eligibleIPPage()) {
+    clearIPTimers()
+    return
+  }
+  if (isCheckingIPs.value) return
+  const ids = [...ipPending]
+  if (ids.length) {
+    const delay = ipRefreshAfter - Date.now()
+    if (delay > 0) {
+      if (ipStartTimer === undefined)
+        ipStartTimer = setTimeout(() => {
+          ipStartTimer = undefined
+          scheduleIPChecks()
+        }, delay)
+      return
+    }
+    void getIPs(ids, { automatic: true })
+    return
+  }
+  const candidates = [...ipFailed].filter(
+    (id) => (ipRetryAttempts.get(id) ?? 0) < ipRetryDelays.length,
+  )
+  if (!candidates.length || ipRetryTimer !== undefined) return
+  const stage = Math.min(...candidates.map((id) => ipRetryAttempts.get(id) ?? 0))
+  const retryIds = candidates.filter((id) => (ipRetryAttempts.get(id) ?? 0) === stage)
+  ipRetryTimer = setTimeout(() => {
+    ipRetryTimer = undefined
+    if (!eligibleIPPage()) return
+    if (!ipPath.isCurrent()) {
+      invalidateIPExit()
+      scheduleIPChecks()
+      return
+    }
+    for (const id of retryIds) ipRetryAttempts.set(id, stage + 1)
+    void getIPs(retryIds, { automatic: true })
+  }, ipRetryDelays[stage])
+}
+const resumeIPChecks = () => {
+  if (!ipPath.isCurrent()) invalidateIPExit()
+  // Expiry is checked only on returning to an eligible page, never by a TTL timer
+  // or by result/loading/settings watchers. Failed refreshes keep their retry budget.
+  if (eligibleIPPage() && !isCheckingIPs.value) {
+    for (const [id, testedAt] of ipSuccessfulAt) {
+      if (!ipFailed.has(id) && Date.now() - testedAt >= ipReturnTTL) ipPending.add(id)
+    }
+  }
+  scheduleIPChecks()
+}
 
-// Also allow standalone browser preview checks while idle; transitions still invalidate them.
+// Page ownership controls only automatic starts and retry timers. Requests and their
+// bounded retry budget survive remounts; successful observations stay reusable.
+export const useIPChecks = (active: Ref<boolean | undefined>) => {
+  ipPages.add(active)
+  if (ipPages.size === 1) {
+    document.addEventListener('visibilitychange', resumeIPChecks)
+    window.addEventListener('focus', resumeIPChecks)
+  }
+  const stop = watch(active, resumeIPChecks, { immediate: true, flush: 'post' })
+  onScopeDispose(() => {
+    stop()
+    ipPages.delete(active)
+    if (!ipPages.size) {
+      document.removeEventListener('visibilitychange', resumeIPChecks)
+      window.removeEventListener('focus', resumeIPChecks)
+    }
+    scheduleIPChecks()
+  })
+}
+
 watch([backendSessionGeneration, backendSessionReady], resetIPChecks, { flush: 'sync' })
+watch(
+  networkExitRevision,
+  () => {
+    if (!ipPath.isCurrent()) invalidateIPExit()
+  },
+  { flush: 'sync' },
+)
+watch(
+  [ipForChina, ipForGlobal, isCheckingIPs, autoIPCheck, backendSessionReady, networkExitRevision],
+  scheduleIPChecks,
+  { flush: 'post' },
+)

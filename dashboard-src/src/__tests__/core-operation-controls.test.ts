@@ -2,6 +2,9 @@ import { expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref } from 'vue'
 import { makeHostSnapshot } from './hostFixture'
 
+const { showTip, hideTip } = vi.hoisted(() => ({ showTip: vi.fn(), hideTip: vi.fn() }))
+vi.mock('@/helper/tooltip', () => ({ useTooltip: () => ({ showTip, hideTip }) }))
+
 vi.mock('@/composables/hostBridge', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/composables/hostBridge')>()),
   hasHostBridge: true,
@@ -57,6 +60,8 @@ it.each([
     ;(isSingBoxCore as { value: boolean }).value = singBox
     const { applyHostState, postHostMessage } = await import('@/composables/hostBridge')
     vi.mocked(postHostMessage).mockClear()
+    showTip.mockClear()
+    hideTip.mockClear()
     const source = {
       coreUpdateMode: mode,
       coreReleaseUrl:
@@ -109,7 +114,7 @@ it.each([
       if (mode === 'manual') {
         expect(upgradeCore).not.toHaveBeenCalled()
         expect(postHostMessage).toHaveBeenLastCalledWith({ type: 'openCoreRelease' })
-        expect(upgrade.title).toBe(t('desktop.manualCoreUpdateHint'))
+        expect(upgrade.getAttribute('aria-description')).toBe(t('desktop.manualCoreUpdateHint'))
         expect(root.querySelector('.indicator-item')).toBeNull()
       } else {
         expect(upgradeCore).toHaveBeenCalledOnce()
@@ -121,7 +126,12 @@ it.each([
       await nextTick()
       expect(upgrade.parentElement!.querySelector('.indicator-item')).toBeNull()
       expect(upgrade.disabled).toBe(false)
-      expect(upgrade.title).toBe(t('desktop.manualCoreUpdateHint'))
+      expect(upgrade.hasAttribute('title')).toBe(false)
+      expect(upgrade.getAttribute('aria-description')).toBe(t('desktop.manualCoreUpdateHint'))
+      upgrade.parentElement!.dispatchEvent(new MouseEvent('mouseenter'))
+      expect(showTip).toHaveBeenLastCalledWith(expect.any(MouseEvent), t('desktop.manualCoreUpdateHint'))
+      upgrade.parentElement!.dispatchEvent(new MouseEvent('mouseleave'))
+      expect(hideTip).toHaveBeenCalledOnce()
       upgradeCore.mockClear()
       upgrade.click()
       expect(upgradeCore).not.toHaveBeenCalled()
@@ -131,7 +141,9 @@ it.each([
       await nextTick()
       expect(upgrade.textContent?.trim()).toBe(t('desktop.upgrade'))
       expect(upgrade.disabled).toBe(true)
-      expect(upgrade.title).toBe(t('desktop.unknownCoreSourceHint'))
+      expect(upgrade.getAttribute('aria-description')).toBe(t('desktop.unknownCoreSourceHint'))
+      upgrade.parentElement!.dispatchEvent(new MouseEvent('mouseenter'))
+      expect(showTip).toHaveBeenLastCalledWith(expect.any(MouseEvent), t('desktop.unknownCoreSourceHint'))
       vi.mocked(postHostMessage).mockClear()
       upgrade.click()
       expect(postHostMessage).not.toHaveBeenCalled()

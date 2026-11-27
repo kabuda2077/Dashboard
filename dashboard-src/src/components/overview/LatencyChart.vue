@@ -11,6 +11,13 @@
           <span class="network-latency-unit">ms</span>
         </template>
         <span
+          v-else-if="status"
+          class="text-xs leading-6"
+          role="status"
+        >
+          {{ $t(status === 'waiting' ? 'networkWaiting' : 'networkChecking') }}
+        </span>
+        <span
           v-else
           class="text-lg leading-6 font-light"
         >
@@ -59,6 +66,7 @@ const props = withDefaults(
   defineProps<{
     data: number[]
     progress?: number[]
+    status?: 'waiting' | 'checking'
     attempt?: number
     rounds?: number
     name?: string

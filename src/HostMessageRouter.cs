@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 
 namespace Dashboard;
@@ -13,13 +12,12 @@ internal sealed class HostMessageRouter(HostMessageHandlers handlers)
     private readonly object _preferenceSavesLock = new();
     private readonly HashSet<Task> _pendingPreferenceSaves = [];
 
-    public async Task RouteAsync(string json, Action<object> reply, Action<string, double>? performance = null)
+    public async Task RouteAsync(string json, Action<object> reply)
     {
         var request = Parse(json);
         if (request.Type == "performance")
         {
             HostOperationLogger.Diagnostic("performance", $"frontend:{request.Name} durationMs={request.DurationMs:0}");
-            performance?.Invoke($"frontend:{request.Name}", request.DurationMs!.Value);
             return;
         }
         if (WindowCommands.Contains(request.Type))
@@ -35,19 +33,12 @@ internal sealed class HostMessageRouter(HostMessageHandlers handlers)
         }
         if (request.Type == "bootstrap")
         {
-            var startedAt = Stopwatch.GetTimestamp();
-            performance?.Invoke("bootstrap:received", 0);
             Task priorSaves;
             lock (_preferenceSavesLock) priorSaves = Task.WhenAll(_pendingPreferenceSaves);
             // Snapshot accepted writes only. Later saves must not prolong this bootstrap,
             // and failed writes still release the barrier with the last committed snapshot.
             await priorSaves;
-            performance?.Invoke("bootstrap:preferenceBarrier", Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
-            var snapshotStartedAt = Stopwatch.GetTimestamp();
-            var snapshot = new BootstrapReply(id, handlers.BuildState(), handlers.Preferences());
-            performance?.Invoke("bootstrap:snapshot", Stopwatch.GetElapsedTime(snapshotStartedAt).TotalMilliseconds);
-            reply(snapshot);
-            performance?.Invoke("bootstrap:replied", Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
+            reply(new BootstrapReply(id, handlers.BuildState(), handlers.Preferences()));
             return;
         }
         var preferenceSave = request.Type == "saveDashboardPreferences"
