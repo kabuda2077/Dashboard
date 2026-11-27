@@ -83,8 +83,8 @@
     },
     {
       "path": "dashboard-src/src/assets/styles/components/tooltip.css",
-      "sha256": "020cd7ff2bdcc0424b55ab224c6c479fb2bbb8a7b75138b313647642c655b557",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
+      "sha256": "90f4e094948aa48594f9090e7aef936d8b19a481df7ac4935a1e76dddce0ea62",
+      "revision": "bf4f00bb8d905f8a78f627af7cf84457c4db53c4"
     }
   ],
   "contracts": [
