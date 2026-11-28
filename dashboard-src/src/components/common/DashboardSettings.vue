@@ -120,79 +120,81 @@
       </div>
     </div>
 
-    <div class="settings-section-label">
-      {{ $t('dashboardSettingsUrl') }}
-    </div>
-    <div class="settings-grid">
-      <div class="setting-item max-sm:flex-col max-sm:items-start! max-sm:py-3">
-        <div class="setting-item-label shrink-0!">
-          {{ $t('importFromUrl') }}
-        </div>
-        <div class="flex items-center gap-2 max-sm:flex-wrap">
-          <div class="join flex-1">
-            <TextInput
-              v-model="importSettingsUrl"
-              class="join-item max-w-none flex-1"
+    <template v-if="showUrlImportSettings">
+      <div class="settings-section-label">
+        {{ $t('dashboardSettingsUrl') }}
+      </div>
+      <div class="settings-grid">
+        <div class="setting-item max-sm:flex-col max-sm:items-start! max-sm:py-3">
+          <div class="setting-item-label shrink-0!">
+            {{ $t('importFromUrl') }}
+          </div>
+          <div class="flex items-center gap-2 max-sm:flex-wrap">
+            <div class="join flex-1">
+              <TextInput
+                v-model="importSettingsUrl"
+                class="join-item max-w-none flex-1"
+              />
+              <button
+                class="btn btn-sm join-item"
+                @click="importSettingsFromUrlHandler()"
+              >
+                <ArrowDownTrayIcon class="h-4 w-4" />
+              </button>
+            </div>
+            <QuestionMarkCircleIcon
+              v-if="importSettingsUrl === DEFAULT_SETTINGS_URL"
+              class="h-4 w-4 shrink-0"
+              @mouseenter="
+                showTip($event, $t('importFromBackendTip'), {
+                  appendTo: 'parent',
+                })
+              "
             />
             <button
-              class="btn btn-sm join-item"
-              @click="importSettingsFromUrlHandler()"
+              v-else
+              class="btn btn-sm"
+              @click="importSettingsUrl = DEFAULT_SETTINGS_URL"
             >
-              <ArrowDownTrayIcon class="h-4 w-4" />
+              {{ $t('reset') }}
             </button>
           </div>
-          <QuestionMarkCircleIcon
-            v-if="importSettingsUrl === DEFAULT_SETTINGS_URL"
-            class="h-4 w-4 shrink-0"
-            @mouseenter="
-              showTip($event, $t('importFromBackendTip'), {
-                appendTo: 'parent',
-              })
-            "
-          />
-          <button
-            v-else
-            class="btn btn-sm"
-            @click="importSettingsUrl = DEFAULT_SETTINGS_URL"
-          >
-            {{ $t('reset') }}
-          </button>
         </div>
-      </div>
-      <div class="setting-item">
-        <div class="setting-item-label flex items-center gap-2">
-          {{ $t('autoImportFromUrl') }}
-          <QuestionMarkCircleIcon
-            class="h-4 w-4 cursor-pointer"
-            @mouseenter="
-              showTip($event, $t('autoImportFromUrlTip'), {
-                appendTo: 'parent',
-              })
-            "
+        <div class="setting-item">
+          <div class="setting-item-label flex items-center gap-2">
+            {{ $t('autoImportFromUrl') }}
+            <QuestionMarkCircleIcon
+              class="h-4 w-4 cursor-pointer"
+              @mouseenter="
+                showTip($event, $t('autoImportFromUrlTip'), {
+                  appendTo: 'parent',
+                })
+              "
+            />
+          </div>
+          <input
+            v-model="autoImportSettings"
+            type="checkbox"
+            class="toggle"
           />
         </div>
-        <input
-          v-model="autoImportSettings"
-          type="checkbox"
-          class="toggle"
-        />
-      </div>
-      <div
-        v-if="autoImportSettings || skipImportSettingsConfirm"
-        class="setting-item"
-      >
-        <div class="setting-item-label">
-          {{ $t('confirmBeforeOverride') }}
+        <div
+          v-if="autoImportSettings || skipImportSettingsConfirm"
+          class="setting-item"
+        >
+          <div class="setting-item-label">
+            {{ $t('confirmBeforeOverride') }}
+          </div>
+          <input
+            v-model="skipImportSettingsConfirm"
+            type="checkbox"
+            class="toggle"
+            :true-value="false"
+            :false-value="true"
+          />
         </div>
-        <input
-          v-model="skipImportSettingsConfirm"
-          type="checkbox"
-          class="toggle"
-          :true-value="false"
-          :false-value="true"
-        />
       </div>
-    </div>
+    </template>
     <input
       ref="inputRef"
       type="file"
@@ -256,6 +258,7 @@ const inputRef = ref<HTMLInputElement>()
 const dashboardSettingsDialogShow = ref(false)
 const isStorageSubmitting = ref(false)
 const showSyncSettings = computed(() => !hasHostBridge)
+const showUrlImportSettings = computed(() => !hasHostBridge)
 
 const { showTip } = useTooltip()
 const { t } = useI18n()
