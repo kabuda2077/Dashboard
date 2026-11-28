@@ -24,6 +24,7 @@ Dashboard 面向 Windows 桌面，核心接口为 mihomo / sing-box 的 Clash-co
 - TUN 栈仅在 API 确认能力后可写，桌面 sing-box 只读；修改保留当前开关并回读实际状态，不视为 profile 保存。
 - 自启变更核对用户、exe 和工作目录，归属不明或不匹配时拒绝覆盖；退出等待已接受的变更和保存结果。核心更新来源以本地配置的可执行文件版本信息为准，不能用外部 API 的版本授权更新；已识别的 mihomo 分支和 sing-box 跳转对应发布页手动替换，未知来源不回退原版地址。识别为原版的 mihomo 通过已确认归属的 API 自升级，确认进程接续及 API 归属后报告完成；连接其他 API 不代表受管核心就绪。
 - 关闭到托盘、挂起、释放 WebView、退出各有生命周期。生产 UI 来源为 `http://127.0.0.1:33291/`，占用报错；更改来源需检查 API/WS 与安全策略，不关闭浏览器安全限制。
+- WebView2 行为：发布版默认关闭开发者工具（`AreDevToolsEnabled = false`），Debug 构建或通过 `Dashboard.exe --enable-devtools` 启动可临时开启（提权重启时同步透传）；右键菜单保留但过滤浏览器导航与开发项（开启 DevTools 时保留 `inspectElement`）；浏览器快捷键（`AreBrowserAcceleratorKeysEnabled`）默认关闭，不影响输入框内的复制、粘贴、全选和撤销。
 
 <a id="host-session"></a>
 ## 会话与数据生命周期

@@ -10,6 +10,7 @@ internal sealed class DashboardApplicationContext : ApplicationContext
     private readonly NotifyIcon _trayIcon;
     private readonly TrayIconTheme _trayIconTheme;
     private readonly bool _startMinimized;
+    private readonly bool _enableDevTools;
     private readonly WebViewContentUpdate _webViewContentUpdate;
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private MainForm? _mainForm;
@@ -21,9 +22,11 @@ internal sealed class DashboardApplicationContext : ApplicationContext
     public DashboardApplicationContext(
         bool startMinimized,
         bool startCoreAfterLaunch,
-        WebViewContentUpdate webViewContentUpdate)
+        WebViewContentUpdate webViewContentUpdate,
+        bool enableDevTools = false)
     {
         _startMinimized = startMinimized;
+        _enableDevTools = enableDevTools;
         _webViewContentUpdate = webViewContentUpdate;
         _ = _dispatcher.Handle;
         _host = new DashboardHost();
@@ -164,7 +167,7 @@ internal sealed class DashboardApplicationContext : ApplicationContext
 
         if (_mainForm is null || _mainForm.IsDisposed)
         {
-            var form = new MainForm(_host, _webViewContentUpdate);
+            var form = new MainForm(_host, _webViewContentUpdate, _enableDevTools);
             form.FormClosed += OnMainFormClosed;
             form.ExitRequested += OnWindowExitRequested;
             _mainForm = form;
@@ -342,6 +345,10 @@ internal sealed class DashboardApplicationContext : ApplicationContext
             if (HostOperationLogger.IsDiagnosticEnabled)
             {
                 arguments.Add(LaunchArguments.DiagnosticLog);
+            }
+            if (_enableDevTools)
+            {
+                arguments.Add(LaunchArguments.EnableDevTools);
             }
 
             using var handoff = new ElevationHandoff();

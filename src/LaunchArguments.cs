@@ -3,6 +3,7 @@ namespace Dashboard;
 internal static class LaunchArguments
 {
     internal const string DiagnosticLog = "--diagnostic-log";
+    internal const string EnableDevTools = "--enable-devtools";
     internal const string ManageAutostart = "--manage-autostart";
     internal const string ExpectedUserSid = "--expected-user-sid";
     internal const string Minimized = "--minimized";

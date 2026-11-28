@@ -46,6 +46,7 @@ internal static class Program
                 string.Equals(arg, LaunchArguments.Minimized, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(arg, LaunchArguments.ScheduledStart, StringComparison.OrdinalIgnoreCase));
             var startCore = args.Any(arg => string.Equals(arg, LaunchArguments.StartCore, StringComparison.OrdinalIgnoreCase));
+            var enableDevTools = args.Any(arg => string.Equals(arg, LaunchArguments.EnableDevTools, StringComparison.OrdinalIgnoreCase));
             var elevatedRestart = args.Any(arg => string.Equals(arg, LaunchArguments.ElevatedRestart, StringComparison.OrdinalIgnoreCase));
             var handoffIndex = Array.FindIndex(args, arg => string.Equals(arg, LaunchArguments.ElevationHandoff, StringComparison.OrdinalIgnoreCase));
             if (handoffIndex >= 0)
@@ -92,7 +93,8 @@ internal static class Program
                 using var applicationContext = new DashboardApplicationContext(
                     startMinimized,
                     startCore,
-                    webViewContentUpdate);
+                    webViewContentUpdate,
+                    enableDevTools);
                 context = applicationContext;
                 if (Interlocked.Exchange(ref activationPending, 0) != 0)
                 {

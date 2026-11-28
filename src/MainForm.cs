@@ -20,6 +20,7 @@ internal sealed class MainForm : Form
     private readonly Uri _dashboardUri;
     private readonly WebViewTrustPolicy _webViewTrust;
     private readonly WebViewContentUpdate _webViewContentUpdate;
+    private readonly bool _enableDevTools;
     private readonly Icon _appIcon;
     private Panel _contentPanel = null!;
     private WebView2? _webView;
@@ -86,11 +87,12 @@ internal sealed class MainForm : Form
         }
     }
 
-    internal MainForm(DashboardHost host, WebViewContentUpdate webViewContentUpdate)
+    internal MainForm(DashboardHost host, WebViewContentUpdate webViewContentUpdate, bool enableDevTools = false)
     {
         _host = host;
         _dashboardUri = host.DashboardUri;
         _webViewContentUpdate = webViewContentUpdate;
+        _enableDevTools = enableDevTools;
         _webViewTrust = new WebViewTrustPolicy(_dashboardUri);
         _statePublisher = new DashboardStatePublisher(
             () => _host.BuildState(WindowState == FormWindowState.Maximized),
@@ -458,11 +460,13 @@ internal sealed class MainForm : Form
 
                 stage = "settings";
                 stageStartedAt = Stopwatch.GetTimestamp();
+                webView.CoreWebView2.Settings.AreDevToolsEnabled = ShouldEnableDevTools(_enableDevTools);
                 webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
                 webView.CoreWebView2.Settings.IsStatusBarEnabled = false;
-                webView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = true;
+                webView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false;
                 var settingsMs = Stopwatch.GetElapsedTime(stageStartedAt).TotalMilliseconds;
 
+                webView.CoreWebView2.ContextMenuRequested += OnDashboardContextMenuRequested;
                 webView.CoreWebView2.NavigationStarting += OnDashboardNavigationStarting;
                 webView.CoreWebView2.NavigationCompleted += OnDashboardNavigationCompleted;
                 webView.CoreWebView2.NewWindowRequested += OnDashboardNewWindowRequested;
@@ -519,6 +523,156 @@ internal sealed class MainForm : Form
         }
 
         return false;
+    }
+
+    private static readonly HashSet<string> BlockedContextMenuItemNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "back",
+        "forward",
+        "reload",
+        "saveAs",
+        "print",
+        "cast",
+        "share",
+        "webCapture",
+        "webSelect",
+        "createQrCode",
+        "viewSource",
+        "inspectElement",
+        "openLinkInNewWindow",
+        "openLinkInNewTab",
+        "openLinkInNewTabGroup",
+        "openLinkInPrivateWindow",
+        "saveLinkAs",
+        "saveImageAs",
+        "copyImage",
+        "copyImageLocation",
+        "openImageInNewTab",
+        "searchWeb",
+        "searchTheWeb",
+        "translate",
+        "readAloud",
+        "other",
+        "moreTools",
+        "addToCollections",
+        "sendToMyDevices"
+    };
+
+    private static bool IsDebugBuild
+    {
+        get
+        {
+#if DEBUG
+            return true;
+#else
+            return false;
+#endif
+        }
+    }
+
+    internal static bool ShouldEnableDevTools(bool cliEnabled, bool isDebugBuild) => cliEnabled || isDebugBuild;
+
+    internal static bool ShouldEnableDevTools(bool cliEnabled) => ShouldEnableDevTools(cliEnabled, IsDebugBuild);
+
+    internal static bool ShouldRemoveContextMenuItem(string? name, bool allowDevTools)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        if (allowDevTools && string.Equals(name, "inspectElement", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return BlockedContextMenuItemNames.Contains(name);
+    }
+
+    internal static List<int> FindContextMenuIndicesToRemove(
+        IReadOnlyList<(string Name, bool IsSeparator)> items,
+        bool allowDevTools)
+    {
+        var kept = new bool[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            kept[i] = items[i].IsSeparator || !ShouldRemoveContextMenuItem(items[i].Name, allowDevTools);
+        }
+
+        // Remove leading, trailing, and consecutive separators left over after filtering.
+        var lastKeptWasSeparator = true;
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (!kept[i])
+            {
+                continue;
+            }
+
+            if (items[i].IsSeparator)
+            {
+                if (lastKeptWasSeparator)
+                {
+                    kept[i] = false;
+                }
+                else
+                {
+                    lastKeptWasSeparator = true;
+                }
+            }
+            else
+            {
+                lastKeptWasSeparator = false;
+            }
+        }
+
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            if (!kept[i])
+            {
+                continue;
+            }
+
+            if (items[i].IsSeparator)
+            {
+                kept[i] = false;
+                continue;
+            }
+
+            break;
+        }
+
+        var removeIndices = new List<int>();
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            if (!kept[i])
+            {
+                removeIndices.Add(i);
+            }
+        }
+
+        return removeIndices;
+    }
+
+    private void OnDashboardContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        var allowDevTools = ShouldEnableDevTools(_enableDevTools);
+        var items = e.MenuItems;
+        var snapshot = new (string Name, bool IsSeparator)[items.Count];
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            snapshot[i] = (item.Name, item.Kind == CoreWebView2ContextMenuItemKind.Separator);
+        }
+
+        foreach (var index in FindContextMenuIndicesToRemove(snapshot, allowDevTools))
+        {
+            items.RemoveAt(index);
+        }
+
+        if (items.Count == 0)
+        {
+            e.Handled = true;
+        }
     }
 
     internal static bool IsWebViewInitializationAborted(Exception exception)
