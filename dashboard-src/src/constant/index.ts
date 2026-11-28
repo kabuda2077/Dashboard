@@ -11,9 +11,6 @@ export enum LANG {
 
 export enum FONTS {
   MI_SANS = 'MiSans',
-  SARASA_UI = 'SarasaUi',
-  PING_FANG = 'PingFang',
-  FIRA_SANS = 'FiraSans',
   SYSTEM_UI = 'SystemUI',
 }
 

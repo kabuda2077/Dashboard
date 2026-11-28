@@ -85,6 +85,12 @@ it('loads existing preferences containing retired theme names and a pull-to-refr
   expect(localStorage.getItem('config/disable-pull-to-refresh')).toBe('true')
 })
 
+it('falls back to MiSans when storage contains a removed unbundled font', async () => {
+  localStorage.setItem('config/font', 'SarasaUi')
+  const { font } = await import('@/store/settings')
+  expect(font.value).toBe('MiSans')
+})
+
 it('an invalid stored or subsequently assigned sort value cannot break live connection rendering', async () => {
   localStorage.setItem('config/connection-sort-type', 'invalid-current-value')
   localStorage.setItem('config/connection-display-style', 'card')

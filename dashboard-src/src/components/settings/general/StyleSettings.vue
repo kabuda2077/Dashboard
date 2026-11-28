@@ -45,7 +45,7 @@
       <SelectInput
         class="select select-sm w-48"
         v-model="font"
-        :options="fontOptions.map((value) => ({ value, label: value }))"
+        :options="Object.values(FONTS).map((value) => ({ value, label: value }))"
       />
     </SettingItem>
     <SettingItem>
@@ -78,7 +78,7 @@ import SettingItem from '@/components/settings/SettingItem.vue'
 import { EMOJIS, FONTS } from '@/constant'
 import { autoTheme, customCSS, darkTheme, defaultTheme, emoji, font } from '@/store/settings'
 import { PencilSquareIcon, PlusIcon } from '@heroicons/vue/24/outline'
-import { computed, ref } from 'vue'
+import { ref } from 'vue'
 import BackgroundSettings from './BackgroundSettings.vue'
 import CustomCSS from './CustomCSS.vue'
 import CustomTheme from './CustomTheme.vue'
@@ -86,14 +86,4 @@ import ThemeSelector from './ThemeSelector.vue'
 
 const customThemeModal = ref(false)
 const customCSSModal = ref(false)
-
-const fontOptions = computed(() => {
-  const mode = import.meta.env.MODE
-
-  if (Object.values(FONTS).includes(mode as FONTS)) {
-    return [mode]
-  }
-
-  return Object.values(FONTS)
-})
 </script>
