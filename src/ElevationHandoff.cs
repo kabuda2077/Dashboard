@@ -10,7 +10,7 @@ internal sealed class ElevationHandoff : IDisposable
 {
     private readonly NamedPipeServerStream _server;
     internal string PipeName { get; } = "Dashboard.Elevation." + Guid.NewGuid().ToString("N");
-    internal string UserSid { get; } = CurrentUserSid();
+    internal string UserSid { get; } = WindowsIdentityHelper.GetCurrentUserSid();
 
     internal ElevationHandoff()
     {
@@ -48,7 +48,7 @@ internal sealed class ElevationHandoff : IDisposable
 
     internal static void ConfirmReplacement(string expectedSid, string pipeName, TimeSpan? connectionTimeout = null)
     {
-        ValidateUser(expectedSid, CurrentUserSid());
+        ValidateUser(expectedSid, WindowsIdentityHelper.GetCurrentUserSid());
         using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         using (var budget = new CancellationTokenSource(connectionTimeout ?? TimeSpan.FromSeconds(15)))
             client.ConnectAsync(budget.Token).GetAwaiter().GetResult();
@@ -65,12 +65,6 @@ internal sealed class ElevationHandoff : IDisposable
     {
         if (!string.Equals(expectedSid, actualSid, StringComparison.Ordinal))
             throw new InvalidOperationException("管理员重启必须使用原 Windows 账户。请取消跨账户提权，原 Dashboard 将继续保留。");
-    }
-
-    private static string CurrentUserSid()
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        return identity.User?.Value ?? throw new InvalidOperationException("无法确认 Windows 账户。");
     }
 
     public void Dispose() => _server.Dispose();

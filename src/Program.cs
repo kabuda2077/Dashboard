@@ -9,7 +9,7 @@ internal static class Program
     {
         var startedAt = Stopwatch.GetTimestamp();
         var diagnosticLogging = args.Any(arg =>
-            string.Equals(arg, "--diagnostic-log", StringComparison.OrdinalIgnoreCase));
+            string.Equals(arg, LaunchArguments.DiagnosticLog, StringComparison.OrdinalIgnoreCase));
         HostOperationLogger.Configure(diagnosticLogging);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => ReportCrash(e.Exception);
@@ -28,27 +28,27 @@ internal static class Program
 
             var autostartOperationIndex = Array.FindIndex(
                 args,
-                arg => string.Equals(arg, "--manage-autostart", StringComparison.OrdinalIgnoreCase));
+                arg => string.Equals(arg, LaunchArguments.ManageAutostart, StringComparison.OrdinalIgnoreCase));
             if (autostartOperationIndex >= 0)
             {
                 var operation = autostartOperationIndex + 1 < args.Length
                     ? args[autostartOperationIndex + 1]
                     : "";
-                var sidIndex = Array.FindIndex(args, arg => string.Equals(arg, "--expected-user-sid", StringComparison.OrdinalIgnoreCase));
+                var sidIndex = Array.FindIndex(args, arg => string.Equals(arg, LaunchArguments.ExpectedUserSid, StringComparison.OrdinalIgnoreCase));
                 var expectedSid = sidIndex < 0 ? null : sidIndex + 1 < args.Length ? args[sidIndex + 1] : "";
                 Environment.ExitCode = AutostartManager.RunManagementCommand(operation, expectedSid);
                 return;
             }
 
             var startMinimized = args.Any(arg =>
-                string.Equals(arg, "--minimized", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(arg, "--scheduled-start", StringComparison.OrdinalIgnoreCase));
-            var startCore = args.Any(arg => string.Equals(arg, "--start-core", StringComparison.OrdinalIgnoreCase));
-            var elevatedRestart = args.Any(arg => string.Equals(arg, "--elevated-restart", StringComparison.OrdinalIgnoreCase));
-            var handoffIndex = Array.FindIndex(args, arg => string.Equals(arg, "--elevation-handoff", StringComparison.OrdinalIgnoreCase));
+                string.Equals(arg, LaunchArguments.Minimized, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(arg, LaunchArguments.ScheduledStart, StringComparison.OrdinalIgnoreCase));
+            var startCore = args.Any(arg => string.Equals(arg, LaunchArguments.StartCore, StringComparison.OrdinalIgnoreCase));
+            var elevatedRestart = args.Any(arg => string.Equals(arg, LaunchArguments.ElevatedRestart, StringComparison.OrdinalIgnoreCase));
+            var handoffIndex = Array.FindIndex(args, arg => string.Equals(arg, LaunchArguments.ElevationHandoff, StringComparison.OrdinalIgnoreCase));
             if (handoffIndex >= 0)
             {
-                var expectedSidIndex = Array.FindIndex(args, arg => string.Equals(arg, "--expected-user-sid", StringComparison.OrdinalIgnoreCase));
+                var expectedSidIndex = Array.FindIndex(args, arg => string.Equals(arg, LaunchArguments.ExpectedUserSid, StringComparison.OrdinalIgnoreCase));
                 if (!elevatedRestart || handoffIndex + 1 >= args.Length || expectedSidIndex < 0 || expectedSidIndex + 1 >= args.Length)
                     throw new ArgumentException("管理员接力参数不完整。");
                 ElevationHandoff.ConfirmReplacement(args[expectedSidIndex + 1], args[handoffIndex + 1]);

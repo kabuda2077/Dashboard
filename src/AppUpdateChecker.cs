@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Net.Http.Headers;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Dashboard;
@@ -15,20 +13,14 @@ internal static partial class AppUpdateChecker
     internal const string LatestReleaseApiUrl = "https://api.github.com/repos/kabuda2077/Dashboard/releases/latest";
     internal const string ReleasesPageUrl = "https://github.com/kabuda2077/Dashboard/releases/latest";
 
-    // One shared client per process; HttpClient is thread-safe and must not be
-    // created per call (each instance holds its own connection pool).
-    private static readonly HttpClient SharedClient = CreateHttpClient();
-
     public static async Task<AppUpdateResult> CheckAsync(
         string currentVersion,
         HttpClient? client = null,
         CancellationToken cancellationToken = default)
     {
-        client ??= SharedClient;
-        using var response = await client.GetAsync(LatestReleaseApiUrl, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        client ??= CoreUpgradeSupport.SharedClient;
+        using var document = await CoreUpgradeSupport.GetReleaseJsonAsync(
+            client, LatestReleaseApiUrl, cancellationToken).ConfigureAwait(false);
         var tagName = document.RootElement.TryGetProperty("tag_name", out var tagProperty)
             ? tagProperty.GetString() ?? ""
             : "";
@@ -74,19 +66,6 @@ internal static partial class AppUpdateChecker
         return Version.TryParse(normalized, out var version)
             ? version
             : throw new FormatException($"无效版本号：{value}");
-    }
-
-    private static HttpClient CreateHttpClient()
-    {
-        var client = new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(15)
-        };
-        client.DefaultRequestHeaders.UserAgent.Add(
-            new ProductInfoHeaderValue("Dashboard", DashboardVersion.Current));
-        client.DefaultRequestHeaders.Accept.Add(
-            new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        return client;
     }
 
     [GeneratedRegex(@"^[vV]?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$")]

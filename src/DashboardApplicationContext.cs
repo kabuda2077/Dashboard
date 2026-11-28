@@ -34,7 +34,7 @@ internal sealed class DashboardApplicationContext : ApplicationContext
         _host.MessageRequested += OnMessageRequested;
         _host.RelaunchRequested += OnRelaunchRequested;
 
-        _appIcon = LoadAppIcon();
+        _appIcon = DesktopUiHelper.LoadAppIcon();
         _trayIcon = CreateTrayIcon();
         _trayIconTheme = new TrayIconTheme(
             _trayIcon, RunOnUiThread, Path.Combine(AppSettings.AppDirectory, "resources"));
@@ -328,25 +328,25 @@ internal sealed class DashboardApplicationContext : ApplicationContext
             var arguments = new List<string>();
             if (request.StartCore)
             {
-                arguments.Add("--start-core");
+                arguments.Add(LaunchArguments.StartCore);
             }
             if (request.StartMinimized)
             {
-                arguments.Add("--minimized");
+                arguments.Add(LaunchArguments.Minimized);
             }
             if (request.ElevatedRestart)
             {
-                arguments.Add("--elevated-restart");
+                arguments.Add(LaunchArguments.ElevatedRestart);
             }
             if (HostOperationLogger.IsDiagnosticEnabled)
             {
-                arguments.Add("--diagnostic-log");
+                arguments.Add(LaunchArguments.DiagnosticLog);
             }
 
             using var handoff = new ElevationHandoff();
-            arguments.Add("--expected-user-sid");
+            arguments.Add(LaunchArguments.ExpectedUserSid);
             arguments.Add(handoff.UserSid);
-            arguments.Add("--elevation-handoff");
+            arguments.Add(LaunchArguments.ElevationHandoff);
             arguments.Add(handoff.PipeName);
             var handedOff = await RelaunchAfterConfirmationAsync(
                 ConfirmCurrentWindowExitAsync,
@@ -393,28 +393,8 @@ internal sealed class DashboardApplicationContext : ApplicationContext
 
     private void RunOnUiThread(Action action)
     {
-        if (_disposed || _dispatcher.IsDisposed)
-        {
-            return;
-        }
-
-        try
-        {
-            if (_dispatcher.InvokeRequired)
-            {
-                _dispatcher.BeginInvoke(action);
-            }
-            else
-            {
-                action();
-            }
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        catch (InvalidOperationException)
-        {
-        }
+        if (_disposed) return;
+        DesktopUiHelper.RunOnUiThread(_dispatcher, action);
     }
 
     private async void ExitApplication()
@@ -537,14 +517,6 @@ internal sealed class DashboardApplicationContext : ApplicationContext
             ("Dashboard host", _host.Dispose),
             ("Application lifetime cancellation", _lifetimeCancellation.Dispose),
             ("UI dispatcher", _dispatcher.Dispose));
-    }
-
-    private static Icon LoadAppIcon()
-    {
-        var iconPath = Path.Combine(AppSettings.AppDirectory, "resources", "app.ico");
-        return File.Exists(iconPath)
-            ? new Icon(iconPath)
-            : Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
     }
 
     private static ToolTipIcon ToToolTipIcon(MessageBoxIcon icon)

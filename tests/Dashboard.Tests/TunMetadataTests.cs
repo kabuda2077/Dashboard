@@ -1,4 +1,3 @@
-using System.Reflection;
 using Xunit;
 
 namespace Dashboard.Tests;
@@ -29,8 +28,7 @@ public sealed class TunMetadataTests : TemporaryDirectoryTest
         try
         {
             File.WriteAllText(path, document);
-            var readTun = typeof(DashboardHost).GetMethod("ReadTun", BindingFlags.NonPublic | BindingFlags.Static)!;
-            Assert.Equal(expected, (bool?)readTun.Invoke(null, [path]));
+            Assert.Equal(expected, SingBoxConfigParser.ReadTunEnabled(path));
         }
         finally { File.Delete(path); }
     }

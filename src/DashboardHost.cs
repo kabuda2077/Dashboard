@@ -1,6 +1,5 @@
 using System.Net.NetworkInformation;
 using System.Security.Principal;
-using System.Text.Json;
 using Microsoft.Win32;
 
 namespace Dashboard;
@@ -413,7 +412,7 @@ internal sealed class DashboardHost : IDisposable
                             catch (Exception error) { failed = true; HostOperationLogger.Error("version", "Core metadata query failed.", error); }
                         }
                         var version = CoreUpdateChecker.DisplayVersion(raw, kind);
-                        var tun = kind == CoreKind.SingBox ? ReadTun(profile.ConfigPath) : null;
+                        var tun = kind == CoreKind.SingBox ? SingBoxConfigParser.ReadTunEnabled(profile.ConfigPath) : null;
                         var currentProfile = EffectiveProfile(kind);
                         if (MetadataKey(currentProfile) != key || FileMetadataKey(currentProfile.ConfigPath) != configKey)
                         { lock (_metadataSync) _metadataAgain = true; continue; }
@@ -424,39 +423,6 @@ internal sealed class DashboardHost : IDisposable
             }, token));
             return _metadataTask;
         }
-    }
-
-    private static bool? ReadTun(string path)
-    {
-        try
-        {
-            using var json = JsonDocument.Parse(File.ReadAllText(path), new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-            if (json.RootElement.ValueKind != JsonValueKind.Object) return null;
-            if (!json.RootElement.TryGetProperty("inbounds", out var inbounds)) return false;
-            if (inbounds.ValueKind != JsonValueKind.Array) return null;
-            var hasTun = false;
-            foreach (var item in inbounds.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object ||
-                    !item.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
-                    string.IsNullOrWhiteSpace(type.GetString())) return null;
-                var disabled = false;
-                var enabled = true;
-                if (item.TryGetProperty("disabled", out var disabledValue))
-                {
-                    if (disabledValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return null;
-                    disabled = disabledValue.GetBoolean();
-                }
-                if (item.TryGetProperty("enabled", out var enabledValue))
-                {
-                    if (enabledValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return null;
-                    enabled = enabledValue.GetBoolean();
-                }
-                hasTun |= type.GetString() == "tun" && !disabled && enabled;
-            }
-            return hasTun;
-        }
-        catch { return null; }
     }
 
     public Task CheckForCoreUpdateAsync(CancellationToken cancellationToken = default) => _tasks.Run(async lifetime =>
