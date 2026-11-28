@@ -23,6 +23,44 @@ public sealed class CrashLoggingTests
     }
 
     [Fact]
+    public void UiThreadExceptionLogsEveryTimeButNotifiesUserOnceWithCrashLogPath()
+    {
+        var firstMarker = Guid.NewGuid().ToString("N");
+        var secondMarker = Guid.NewGuid().ToString("N");
+        var notifications = new List<(string Text, string Caption)>();
+        var notifiedFlag = 0;
+
+        var firstNotified = Program.HandleUiThreadException(
+            new InvalidOperationException(firstMarker),
+            ref notifiedFlag,
+            (text, caption) => notifications.Add((text, caption)));
+        var secondNotified = Program.HandleUiThreadException(
+            new InvalidOperationException(secondMarker),
+            ref notifiedFlag,
+            (text, caption) => notifications.Add((text, caption)));
+
+        var log = File.ReadAllText(Program.CrashLogPath);
+        Assert.Contains(firstMarker, log);
+        Assert.Contains(secondMarker, log);
+
+        if (Environment.UserInteractive)
+        {
+            Assert.True(firstNotified);
+            var (text, _) = Assert.Single(notifications);
+            Assert.Contains(Program.CrashLogPath, text);
+        }
+        else
+        {
+            Assert.False(firstNotified);
+            Assert.Empty(notifications);
+        }
+
+        Assert.False(secondNotified);
+        Assert.Equal(1, notifiedFlag);
+        Assert.Contains(Program.CrashLogPath, Program.BuildUiCrashNoticeText(Program.CrashLogPath));
+    }
+
+    [Fact]
     public async Task UnobservedBackgroundTaskExceptionReachesTheHostLog()
     {
         var marker = Guid.NewGuid().ToString("N");
