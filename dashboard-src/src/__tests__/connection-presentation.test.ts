@@ -12,20 +12,54 @@ vi.mock('@/assembly/connections', () => ({
   disconnectByIdAPI: vi.fn(), blockConnectionByIdAPI: vi.fn(),
   getConnectionDisplayValue: vi.fn((conn, key, options) => key === 'chains' && options.showFullProxyChain ? conn.chains.join(' → ') : key),
 }))
-vi.mock('@/assembly/proxies', () => ({ proxyMap: ref({}) }))
+vi.mock('@/assembly/proxies', async () => {
+  const { ref } = await import('vue')
+  return { proxyMap: ref({}) }
+})
 vi.mock('@/api/geoip', () => ({ getIPInfo: vi.fn() }))
 vi.mock('@/helper/request-error', () => ({ runManualRequest: vi.fn() }))
 vi.mock('@/composables/use-bounce-on-visible', () => ({ useBounceOnVisible: vi.fn() }))
-vi.mock('@/composables/use-connections', () => ({ useConnections: () => ({
-  handlerInfo: vi.fn(), infoConn: ref({id:'fixture',chains:['Node','Middle','Group']}), connectionDetailModalShow:ref(true),
-}) }))
+vi.mock('@/composables/use-connections', async () => {
+  const { ref } = await import('vue')
+  return {
+    useConnections: () => ({
+      handlerInfo: vi.fn(),
+      infoConn: ref({ id: 'fixture', chains: ['Node', 'Middle', 'Group'] }),
+      connectionDetailModalShow: ref(true),
+    }),
+  }
+})
 vi.mock('@/helper', () => ({
-  getConnectionChains: (conn: {chains:string[]}) => conn.chains,
-  getConnectionSmartBlock: vi.fn(), getConnectionSourceIP: () => '', getDestinationFromConnection: () => undefined,
+  getConnectionChains: (conn: { chains: string[] }) => conn.chains,
+  getConnectionSmartBlock: vi.fn(),
+  getConnectionSourceIP: () => '',
+  getDestinationFromConnection: () => undefined,
 }))
-vi.mock('@/store/connections', () => ({ connectionFilter:ref(''), connectionTabShow:ref('active'), showClosedOnly:ref(false), isClosedConnection:(conn: {id:string})=>conn.id === 'closed' }))
-vi.mock('@/store/settings', () => ({ connectionCardLines:ref([['host']]), proxyChainDirection:ref('normal'), showFullProxyChain:ref(false) }))
-vi.mock('@/components/common/DialogWrapper.vue', () => ({ default: defineComponent({setup:(_, {slots})=>()=>h('div',slots.default?.())}) }))
+vi.mock('@/store/connections', async () => {
+  const { ref } = await import('vue')
+  return {
+    connectionFilter: ref(''),
+    connectionTabShow: ref('active'),
+    showClosedOnly: ref(false),
+    isClosedConnection: (conn: { id: string }) => conn.id === 'closed',
+  }
+})
+vi.mock('@/store/settings', async () => {
+  const { ref } = await import('vue')
+  return {
+    connectionCardLines: ref([['host']]),
+    proxyChainDirection: ref('normal'),
+    showFullProxyChain: ref(false),
+  }
+})
+vi.mock('@/components/common/DialogWrapper.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      setup: (_, { slots }) => () => h('div', slots.default?.()),
+    }),
+  }
+})
 vi.mock('@/components/common/ProxyChainPath.vue', () => ({ default:{render:()=>null} }))
 vi.mock('@/components/proxies/ProxyGroupPanel.vue', () => ({ default:{render:()=>null} }))
 vi.mock('@/components/proxies/ProxyName.vue', () => ({ default:{render:()=>null} }))
