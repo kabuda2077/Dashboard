@@ -359,7 +359,7 @@ const zhTW: LANG_MESSAGE = {
   autoDisconnectIdleUDP: '自動斷開空閒UDP',
   autoDisconnectIdleUDPTime: 'UDP空閒時間',
   autoDisconnectIdleUDPTip:
-    '啟用後，開啟zashboard時將關閉持續時間超過配置分鐘數的UDP連接，這可能對某些無法正常自動斷開的UDP連接帶來幫助。(這是作者自己的私貨，你大概率不需要開啟它)',
+    '啟用後，開啟 Dashboard 時將關閉持續時間超過配置分鐘數的UDP連接，這可能對某些無法正常自動斷開的UDP連接帶來幫助。(這是作者自己的私貨，你大概率不需要開啟它)',
   connectionTopology: '連接拓撲',
   applyConnectionFilter: '套用連接篩選',
   topologyPause: '暫停拓撲更新',
@@ -391,7 +391,7 @@ const zhTW: LANG_MESSAGE = {
   importFailed: '匯入失敗，請檢查url {url}',
   autoImportFromUrl: '自動匯入',
   autoImportFromUrlTip:
-    '啟用後，每次開啟zashboard時會自動從url設定匯入並計算hash，如果hash與上次匯入的hash不同，則重新匯入並重新整理頁面。',
+    '啟用後，每次開啟 Dashboard 時會自動從url設定匯入並計算hash，如果hash與上次匯入的hash不同，則重新匯入並重新整理頁面。',
   getting: '獲取中...',
   mmdbSizeTip: 'mmdb等格式的geo檔案無法統計數量，因此數量為0',
   displayFinalOutbound: '顯示最終出口節點',
