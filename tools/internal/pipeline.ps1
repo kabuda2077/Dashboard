@@ -41,6 +41,18 @@ function Test-FrontendTypes {
     finally { Pop-Location }
 }
 
+function Test-FrontendLint {
+    Push-Location (Join-Path $script:RepositoryRoot 'dashboard-src')
+    try { Invoke-Checked 'Frontend lint' { Invoke-FrontendNode node_modules/eslint/bin/eslint.js . --no-fix } }
+    finally { Pop-Location }
+}
+
+function Test-FrontendFormat {
+    Push-Location (Join-Path $script:RepositoryRoot 'dashboard-src')
+    try { Invoke-Checked 'Frontend format' { Invoke-FrontendNode node_modules/prettier/bin/prettier.cjs --check src/ test/ vite.config.ts eslint.config.js } }
+    finally { Pop-Location }
+}
+
 function Build-Frontend {
     Push-Location (Join-Path $script:RepositoryRoot 'dashboard-src')
     try {
@@ -118,6 +130,8 @@ function Invoke-Verification {
     param([string]$Configuration = 'Release', [bool]$IncludeWebViewIntegration = $false, [bool]$IncludeRealCoreIntegration = $false, [bool]$IncludePerformanceIntegration = $false)
     Test-DesktopSources
     Prepare-Frontend
+    Test-FrontendFormat
+    Test-FrontendLint
     Test-FrontendTypes
     Build-Frontend
     Test-Host -Configuration $Configuration -IncludeWebViewIntegration $IncludeWebViewIntegration -IncludeRealCoreIntegration $IncludeRealCoreIntegration -IncludePerformanceIntegration $IncludePerformanceIntegration

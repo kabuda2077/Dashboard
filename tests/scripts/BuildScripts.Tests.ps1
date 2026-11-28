@@ -6,6 +6,8 @@ Initialize-FrontendTools
 $script:calls = [Collections.Generic.List[string]]::new()
 function Test-DesktopSources { $script:calls.Add('sources') }
 function Prepare-Frontend { $script:calls.Add('install') }
+function Test-FrontendFormat { $script:calls.Add('format') }
+function Test-FrontendLint { $script:calls.Add('lint') }
 function Test-FrontendTypes { $script:calls.Add('types') }
 function Build-Frontend { $script:calls.Add('ui') }
 function Test-Host { param($Configuration, $IncludeWebViewIntegration) $script:calls.Add("host:$Configuration") }
@@ -13,13 +15,13 @@ function Test-Frontend { $script:calls.Add('frontend') }
 function Assert-True { param([bool]$Value, [string]$Message) if (-not $Value) { throw $Message } }
 
 Invoke-Verification -Configuration Release 6>$null
-Assert-True (($script:calls -join ',') -eq 'sources,install,types,ui,host:Release,frontend') 'Verification order or step count changed.'
+Assert-True (($script:calls -join ',') -eq 'sources,install,format,lint,types,ui,host:Release,frontend') 'Verification order or step count changed.'
 $script:calls.Clear()
 function Test-FrontendTypes { $script:calls.Add('types'); throw 'expected type failure' }
 $failed = $false
 try { Invoke-Verification -Configuration Release } catch { $failed = $_.Exception.Message -like '*expected type failure*' }
 Assert-True $failed 'An earlier failure must stop the pipeline.'
-Assert-True (($script:calls -join ',') -eq 'sources,install,types') 'Build/test work ran after an earlier failure.'
+Assert-True (($script:calls -join ',') -eq 'sources,install,format,lint,types') 'Build/test work ran after an earlier failure.'
 $failed = $false
 try { Invoke-Checked 'expected native failure' { $global:LASTEXITCODE = 23 } } catch { $failed = $_.Exception.Message -like '*exit 23*' }
 $global:LASTEXITCODE = 0
