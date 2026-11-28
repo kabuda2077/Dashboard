@@ -236,6 +236,25 @@
           <h2 class="text-sm font-semibold">{{ $t('desktop.desktopOptionsTitle') }}</h2>
 
           <label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
+            <span class="flex items-center gap-2">
+              <span>{{ $t('desktop.autoStart') }}</span>
+              <span
+                v-if="hostState.autoStartUpdating || autoStartPending"
+                class="text-base-content/60 text-xs"
+              >
+                {{ $t('desktop.autoStartUpdating') }}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              class="toggle toggle-sm"
+              :checked="hostState.autoStart"
+              :disabled="hostState.autoStartUpdating || autoStartPending"
+              @change="onToggleAutoStart($event)"
+            />
+          </label>
+
+          <label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
             <span>{{ $t('desktop.startCoreOnLaunch') }}</span>
             <input
               type="checkbox"
@@ -307,6 +326,7 @@ import { notifyHostError } from './hostNotice'
 
 const { t } = useI18n()
 const busy = ref(false)
+const autoStartPending = ref(false)
 const exePathInput = ref('')
 const configPathInput = ref('')
 const logsEl = ref<HTMLPreElement>()
@@ -479,7 +499,28 @@ const onOpenLocation = (target: 'exe' | 'config') => {
   void openManagedLocation(hostState.activeCore, target)
 }
 
-const onToggleOption = (option: 'startCoreOnLaunch' | 'closeToTray', value: boolean) => {
-  void setDesktopOption(option, value)
+const onToggleOption = async (option: 'startCoreOnLaunch' | 'closeToTray', value: boolean) => {
+  const res = await setDesktopOption(option, value)
+  notifyHostError(res)
+}
+
+const onToggleAutoStart = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const desired = input.checked
+  if (autoStartPending.value || hostState.autoStartUpdating) {
+    input.checked = hostState.autoStart
+    return
+  }
+
+  autoStartPending.value = true
+  try {
+    const res = await setDesktopOption('autoStart', desired)
+    if (!res.ok) {
+      input.checked = hostState.autoStart
+      notifyHostError(res)
+    }
+  } finally {
+    autoStartPending.value = false
+  }
 }
 </script>

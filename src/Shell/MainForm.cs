@@ -35,34 +35,73 @@ internal sealed partial class MainForm : Form
     private const int DwmwcpDoNotRound = 1;
     private const int DwmwcpRound = 2;
 
-    private const int ResizeBorderThickness = 6;
-    private const int MaximizedContentPadding = 8;
-
     private readonly SettingsStore _settings;
     private readonly CoreManager _core;
+    private readonly LaunchOptions _launchOptions;
     private readonly Panel _contentPanel;
     private readonly WebBridge _bridge;
     private readonly WebViewController _webView;
     private readonly TrayController _tray;
     private readonly Icon _appIcon;
+    private readonly SemaphoreSlim _autostartGate = new(1, 1);
 
+    private int _resizeBorderThickness;
+    private int _maximizedContentPadding;
+    private Rectangle _trayRestoreBounds;
+    private FormWindowState _restoreWindowState = FormWindowState.Normal;
+    private bool _pendingInitialMaximize;
+    private bool _startHidden;
     private bool _allowClose;
+    private bool _exiting;
     private bool _hiddenToTray;
     private bool _initialized;
-    private FormWindowState _restoreWindowState = FormWindowState.Normal;
+    private bool _autostartUpdating;
     private Panel? _failurePanel;
 
-    public MainForm(SettingsStore settings, CoreManager core, bool enableDevTools)
+    public MainForm(SettingsStore settings, CoreManager core, LaunchOptions launchOptions)
     {
         _settings = settings;
         _core = core;
+        _launchOptions = launchOptions;
 
         Text = "Dashboard";
         FormBorderStyle = FormBorderStyle.None;
         BackColor = Color.FromArgb(244, 244, 245);
-        MinimumSize = new Size(920, 620);
-        Size = new Size(1240, 820);
-        StartPosition = FormStartPosition.CenterScreen;
+
+        var primaryWorkArea = (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
+        var allWorkAreas = Screen.AllScreens.Select(s => s.WorkingArea).ToArray();
+        var placement = WindowLayoutHelper.ResolveInitialWindowPlacement(
+            _settings.Current.WindowPlacement,
+            DeviceDpi,
+            primaryWorkArea,
+            allWorkAreas);
+
+        UpdateDpiMetrics(DeviceDpi);
+        MinimumSize = placement.MinimumSize;
+        if (placement.RestoredFromSaved)
+        {
+            StartPosition = FormStartPosition.Manual;
+            Bounds = placement.NormalBounds;
+            _pendingInitialMaximize = placement.IsMaximized;
+        }
+        else
+        {
+            Size = placement.NormalBounds.Size;
+            StartPosition = FormStartPosition.CenterScreen;
+        }
+
+        _trayRestoreBounds = placement.NormalBounds;
+        _restoreWindowState = placement.IsMaximized ? FormWindowState.Maximized : FormWindowState.Normal;
+
+        var shouldStartCore = _settings.Current.StartCoreOnLaunch || launchOptions.StartCore;
+        var willRelaunchElevated = shouldStartCore && !ElevationHandoff.IsRunningAsAdministrator();
+        _startHidden = launchOptions.StartMinimized || willRelaunchElevated;
+        if (_startHidden)
+        {
+            ShowInTaskbar = false;
+            Opacity = 0;
+        }
+
         _appIcon = LoadAppIcon();
         Icon = _appIcon;
 
@@ -78,15 +117,18 @@ internal sealed partial class MainForm : Form
             _settings,
             _core,
             () => WindowState == FormWindowState.Maximized,
+            () => Volatile.Read(ref _autostartUpdating),
             json => RunOnUi(() => _webView?.PostJson(json)),
             ChooseCoreFile,
             OpenPathLocation,
             HandleWindowCommand,
-            _ => RunOnUi(() => _tray?.RefreshText()));
+            _ => RunOnUi(() => _tray?.RefreshText()),
+            SetAutoStartAsync,
+            () => RelaunchElevatedAsync(startCore: true, startMinimized: IsHiddenOrMinimized()));
 
         _webView = new WebViewController(
             _contentPanel,
-            enableDevTools,
+            launchOptions.EnableDevTools,
             _bridge.HandleMessageAsync,
             () => RunOnUi(() =>
             {
@@ -97,9 +139,10 @@ internal sealed partial class MainForm : Form
 
         _tray = new TrayController(
             ShowFromTray,
-            () => _core.RestartAsync(),
-            () => _core.StopAsync(),
-            RequestExit);
+            RestartCoreFromTrayAsync,
+            StopCoreFromTrayAsync,
+            RequestExit,
+            RunOnUi);
 
         _core.StateChanged += OnCoreStateChanged;
         _core.LogAppended += OnCoreLogAppended;
@@ -120,6 +163,17 @@ internal sealed partial class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        UpdateDpiMetrics(DeviceDpi);
+        UpdateMaximizedBounds();
+        ApplyWindowChrome();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        UpdateDpiMetrics(e.DeviceDpiNew);
+        var workArea = Screen.FromHandle(Handle).WorkingArea;
+        MinimumSize = WindowLayoutHelper.CalculateMainWindowSizing(e.DeviceDpiNew, workArea.Size).MinimumSize;
         UpdateMaximizedBounds();
         ApplyWindowChrome();
     }
@@ -130,29 +184,43 @@ internal sealed partial class MainForm : Form
         if (_initialized) return;
         _initialized = true;
 
-        await _webView.InitializeAsync();
-        if (_settings.Current.StartCoreOnLaunch)
+        if (_startHidden)
         {
-            _ = _core.StartAsync();
+            _hiddenToTray = true;
+            Hide();
+            Opacity = 1;
         }
+        else
+        {
+            ApplyPendingMaximize();
+        }
+
+        await RunStartupAsync();
     }
 
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
         ApplyWindowChrome();
-        if (WindowState != FormWindowState.Minimized)
+        if (WindowState == FormWindowState.Minimized)
         {
-            _restoreWindowState = WindowState;
-            _webView.Resume();
-            _bridge.PushWindowState(WindowState == FormWindowState.Maximized);
+            _ = _webView.SuspendAsync();
+            return;
         }
+
+        RememberRestoreState();
+        _webView.Resume();
+        _bridge.PushWindowState(WindowState == FormWindowState.Maximized);
     }
 
     protected override void OnLocationChanged(EventArgs e)
     {
         base.OnLocationChanged(e);
         if (IsHandleCreated) UpdateMaximizedBounds();
+        if (WindowState == FormWindowState.Normal)
+        {
+            RememberRestoreState();
+        }
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -166,6 +234,13 @@ internal sealed partial class MainForm : Form
             return;
         }
 
+        if (!_exiting && e.CloseReason is CloseReason.UserClosing or CloseReason.None)
+        {
+            _exiting = true;
+        }
+
+        PersistWindowPlacement();
+        _tray.Hide();
         base.OnFormClosing(e);
     }
 
@@ -189,16 +264,25 @@ internal sealed partial class MainForm : Form
 
     public void ShowFromTray()
     {
-        RunOnUi(() =>
+        RunOnUi(async () =>
         {
+            if (_exiting || IsDisposed || Disposing) return;
             _hiddenToTray = false;
+            _startHidden = false;
+            if (Opacity < 1) Opacity = 1;
             ShowInTaskbar = true;
             if (!Visible) Show();
+            ApplyPendingMaximize();
             if (WindowState == FormWindowState.Minimized)
             {
                 WindowState = _restoreWindowState == FormWindowState.Maximized
                     ? FormWindowState.Maximized
                     : FormWindowState.Normal;
+            }
+
+            if (!_webView.IsInitialized)
+            {
+                await _webView.InitializeAsync();
             }
 
             _webView.Resume();
@@ -208,15 +292,183 @@ internal sealed partial class MainForm : Form
         });
     }
 
+    private async Task RunStartupAsync()
+    {
+        var shouldStartCore = _settings.Current.StartCoreOnLaunch || _launchOptions.StartCore;
+        if (shouldStartCore && !ElevationHandoff.IsRunningAsAdministrator())
+        {
+            var elevated = await RelaunchElevatedAsync(startCore: true, startMinimized: _launchOptions.StartMinimized);
+            if (elevated.Ok) return;
+
+            if (!_launchOptions.StartMinimized)
+            {
+                ShowFromTray();
+            }
+
+            if (!string.Equals(elevated.ErrorCode, "elevation_cancelled", StringComparison.Ordinal))
+            {
+                ShowElevationError(elevated.ErrorCode);
+            }
+        }
+        else
+        {
+            if (!_hiddenToTray)
+            {
+                await _webView.InitializeAsync();
+            }
+
+            if (shouldStartCore)
+            {
+                var (ok, _, _) = await _core.StartAsync();
+                if (!ok && _hiddenToTray)
+                {
+                    _tray.ShowBalloon(HostStrings.TrayCoreStartFailed, ToolTipIcon.Warning);
+                }
+            }
+        }
+
+        await ReconcileAutoStartAsync();
+    }
+
+    private async Task ReconcileAutoStartAsync()
+    {
+        if (!_settings.Current.AutoStart || _exiting) return;
+
+        var status = await Task.Run(AutostartManager.QueryStatus);
+        if (status.IsValid || _exiting) return;
+
+        HostLogger.Info("autostart", $"Reconciling autostart task: {status.Message}");
+        var (ok, code, _) = await SetAutoStartAsync(true);
+        if (!ok && !string.Equals(code, "autostart_elevation_cancelled", StringComparison.Ordinal))
+        {
+            _tray.ShowBalloon(HostStrings.TrayAutostartReconcileFailed, ToolTipIcon.Warning);
+        }
+    }
+
+    private async Task<(bool Ok, string? ErrorCode, string? Detail)> SetAutoStartAsync(bool enabled)
+    {
+        if (!await _autostartGate.WaitAsync(0))
+        {
+            return (false, "busy", null);
+        }
+
+        var previous = _settings.Current.AutoStart;
+        Volatile.Write(ref _autostartUpdating, true);
+        _bridge.PushState();
+
+        try
+        {
+            var result = await AutostartManager.SetEnabledAsync(enabled);
+            if (!result.Success)
+            {
+                return (false, result.ErrorCode, result.Detail);
+            }
+
+            try
+            {
+                _settings.Update(s => s with { AutoStart = enabled });
+                return (true, null, null);
+            }
+            catch (Exception ex)
+            {
+                HostLogger.Error("autostart", "Failed to save AutoStart setting; rolling back task.", ex);
+                var rollback = await AutostartManager.SetEnabledAsync(previous);
+                return rollback.Success
+                    ? (false, "autostart_not_saved", ex.Message)
+                    : (false, "autostart_rollback_failed", ex.Message);
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _autostartUpdating, false);
+            _autostartGate.Release();
+            _bridge.PushState();
+        }
+    }
+
+    private async Task<(bool Ok, string? ErrorCode, string? Detail)> RelaunchElevatedAsync(bool startCore, bool startMinimized)
+    {
+        if (_exiting) return (false, "closing", null);
+
+        await _autostartGate.WaitAsync();
+        try
+        {
+            if (_exiting) return (false, "closing", null);
+            var result = await ElevationHandoff.RelaunchElevatedAsync(
+                startCore,
+                startMinimized,
+                _launchOptions.DiagnosticLog,
+                _launchOptions.EnableDevTools);
+
+            if (!result.Ok)
+            {
+                HostLogger.Warn("elevation", $"Elevated relaunch did not complete ({result.ErrorCode}): {result.Detail}");
+                return result;
+            }
+
+            HostLogger.Info("elevation", "Elevated replacement confirmed same-user handoff; exiting current instance.");
+            _exiting = true;
+            RequestExit();
+            return (true, null, null);
+        }
+        finally
+        {
+            _autostartGate.Release();
+        }
+    }
+
+    private async Task RestartCoreFromTrayAsync()
+    {
+        var (ok, code, _) = await _core.RestartAsync();
+        if (!ok && string.Equals(code, "elevation_required", StringComparison.Ordinal))
+        {
+            var elevated = await RelaunchElevatedAsync(startCore: true, startMinimized: IsHiddenOrMinimized());
+            if (!elevated.Ok && !string.Equals(elevated.ErrorCode, "elevation_cancelled", StringComparison.Ordinal))
+            {
+                ShowElevationError(elevated.ErrorCode);
+            }
+
+            return;
+        }
+
+        _tray.ShowBalloon(
+            ok ? HostStrings.TrayCoreRestarted : HostStrings.TrayCoreActionFailed,
+            ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
+    }
+
+    private async Task StopCoreFromTrayAsync()
+    {
+        var (ok, _, _) = await _core.StopAsync();
+        _tray.ShowBalloon(
+            ok ? HostStrings.TrayCoreStopped : HostStrings.TrayCoreActionFailed,
+            ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
+    }
+
+    private void ShowElevationError(string? errorCode)
+    {
+        var body = string.Equals(errorCode, "elevation_account_mismatch", StringComparison.Ordinal)
+            ? HostStrings.ElevationAccountMismatchBody
+            : HostStrings.ElevationFailedBody;
+
+        RunOnUi(() =>
+        {
+            if (_hiddenToTray || !Visible)
+            {
+                _tray.ShowBalloon(body, ToolTipIcon.Warning);
+            }
+            else
+            {
+                MessageBox.Show(this, body, HostStrings.ElevationFailedTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        });
+    }
+
     private void HideToTray()
     {
         if (_hiddenToTray) return;
+        RememberRestoreState();
+        PersistWindowPlacement();
         _hiddenToTray = true;
-        if (WindowState != FormWindowState.Minimized)
-        {
-            _restoreWindowState = WindowState;
-        }
-
         Hide();
         ShowInTaskbar = false;
         _ = _webView.SuspendAsync();
@@ -226,9 +478,72 @@ internal sealed partial class MainForm : Form
     {
         RunOnUi(() =>
         {
+            _exiting = true;
             _allowClose = true;
             Close();
         });
+    }
+
+    private void ApplyPendingMaximize()
+    {
+        if (!_pendingInitialMaximize)
+        {
+            if (WindowState == FormWindowState.Normal) RememberRestoreState();
+            return;
+        }
+
+        _pendingInitialMaximize = false;
+        UpdateMaximizedBounds();
+        WindowState = FormWindowState.Maximized;
+    }
+
+    private void RememberRestoreState()
+    {
+        if (!Visible || WindowState == FormWindowState.Minimized) return;
+
+        _restoreWindowState = WindowState == FormWindowState.Maximized
+            ? FormWindowState.Maximized
+            : FormWindowState.Normal;
+
+        if (WindowState == FormWindowState.Normal && Bounds is { Width: > 0, Height: > 0 })
+        {
+            _trayRestoreBounds = Bounds;
+        }
+        else if (RestoreBounds is { Width: > 0, Height: > 0 })
+        {
+            _trayRestoreBounds = RestoreBounds;
+        }
+    }
+
+    private void PersistWindowPlacement()
+    {
+        try
+        {
+            var allWorkAreas = Screen.AllScreens.Select(s => s.WorkingArea).ToArray();
+            var placement = WindowLayoutHelper.CaptureWindowPlacement(
+                WindowState,
+                Visible && !_hiddenToTray,
+                Bounds,
+                RestoreBounds,
+                _trayRestoreBounds,
+                _restoreWindowState,
+                allWorkAreas);
+
+            if (placement is null || placement == _settings.Current.WindowPlacement) return;
+            _settings.Update(s => s with { WindowPlacement = placement });
+        }
+        catch (Exception ex)
+        {
+            HostLogger.Warn("shell", $"Failed to persist window placement: {ex.Message}");
+        }
+    }
+
+    private bool IsHiddenOrMinimized() => _hiddenToTray || !Visible || !ShowInTaskbar || WindowState == FormWindowState.Minimized;
+
+    private void UpdateDpiMetrics(int deviceDpi)
+    {
+        _resizeBorderThickness = WindowLayoutHelper.ScalePixels(WindowLayoutHelper.BaseResizeBorderThickness, deviceDpi);
+        _maximizedContentPadding = WindowLayoutHelper.ScalePixels(WindowLayoutHelper.BaseMaximizedContentPadding, deviceDpi);
     }
 
     private void HandleWindowCommand(string command, string? edge)
@@ -411,7 +726,7 @@ internal sealed partial class MainForm : Form
         _ = DwmExtendFrameIntoClientArea(Handle, &margins);
 
         _contentPanel.Padding = WindowState == FormWindowState.Maximized
-            ? new Padding(MaximizedContentPadding)
+            ? new Padding(_maximizedContentPadding)
             : Padding.Empty;
     }
 
@@ -419,10 +734,10 @@ internal sealed partial class MainForm : Form
     {
         if (WindowState != FormWindowState.Maximized)
         {
-            var left = point.X >= 0 && point.X < ResizeBorderThickness;
-            var right = point.X <= ClientSize.Width && point.X >= ClientSize.Width - ResizeBorderThickness;
-            var top = point.Y >= 0 && point.Y < ResizeBorderThickness;
-            var bottom = point.Y <= ClientSize.Height && point.Y >= ClientSize.Height - ResizeBorderThickness;
+            var left = point.X >= 0 && point.X < _resizeBorderThickness;
+            var right = point.X <= ClientSize.Width && point.X >= ClientSize.Width - _resizeBorderThickness;
+            var top = point.Y >= 0 && point.Y < _resizeBorderThickness;
+            var bottom = point.Y <= ClientSize.Height && point.Y >= ClientSize.Height - _resizeBorderThickness;
 
             if (top && left) return HtTopLeft;
             if (top && right) return HtTopRight;
@@ -475,6 +790,7 @@ internal sealed partial class MainForm : Form
             _webView.Dispose();
             _tray.Dispose();
             _appIcon.Dispose();
+            _autostartGate.Dispose();
         }
 
         base.Dispose(disposing);

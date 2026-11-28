@@ -12,6 +12,7 @@ export interface HostRuntimeState {
   mihomo: ManagedCoreProfile
   singBox: ManagedCoreProfile
   autoStart: boolean
+  autoStartUpdating: boolean
   startCoreOnLaunch: boolean
   closeToTray: boolean
   language: string
@@ -25,6 +26,7 @@ export interface HostRuntimeState {
   runtimeEpoch: number
   processId: number | null
   windowMaximized: boolean
+  isAdministrator: boolean
   logs: string
 }
 
@@ -67,6 +69,7 @@ export const hostState = reactive<HostRuntimeState>({
   mihomo: { exePath: '', configPath: '' },
   singBox: { exePath: '', configPath: '' },
   autoStart: false,
+  autoStartUpdating: false,
   startCoreOnLaunch: false,
   closeToTray: true,
   language: 'zh-CN',
@@ -80,6 +83,7 @@ export const hostState = reactive<HostRuntimeState>({
   runtimeEpoch: 0,
   processId: null,
   windowMaximized: false,
+  isAdministrator: false,
   logs: '',
 })
 
@@ -98,6 +102,7 @@ const applyState = (next: HostRuntimeState) => {
   hostState.mihomo = { ...next.mihomo }
   hostState.singBox = { ...next.singBox }
   hostState.autoStart = next.autoStart
+  hostState.autoStartUpdating = next.autoStartUpdating
   hostState.startCoreOnLaunch = next.startCoreOnLaunch
   hostState.closeToTray = next.closeToTray
   hostState.language = next.language
@@ -111,6 +116,7 @@ const applyState = (next: HostRuntimeState) => {
   hostState.runtimeEpoch = next.runtimeEpoch
   hostState.processId = next.processId ?? null
   hostState.windowMaximized = next.windowMaximized
+  hostState.isAdministrator = next.isAdministrator
   if (typeof next.logs === 'string' && next.logs.length > 0) {
     hostState.logs = next.logs
   } else if (next.coreStatus === 'stopped' && next.logs === '') {
@@ -181,6 +187,7 @@ export const initHostBridge = () => {
 export const sendHostCommand = (
   type: string,
   payload: Record<string, unknown> = {},
+  timeoutMs = 15_000,
 ): Promise<BridgeResponse> => {
   const webview = getWebView()
   const id = `req-${++requestSeq}`
@@ -193,7 +200,7 @@ export const sendHostCommand = (
     const timer = setTimeout(() => {
       pending.delete(id)
       resolve({ id, ok: false, errorCode: 'host_timeout' })
-    }, 15_000)
+    }, timeoutMs)
 
     pending.set(id, { resolve, timer })
     webview.postMessage({ id, type, ...payload })
@@ -210,14 +217,15 @@ export const saveCoreProfile = (core: ManagedCoreKind, exePath: string, configPa
 export const setDesktopOption = (
   option: 'startCoreOnLaunch' | 'closeToTray' | 'autoStart',
   value: boolean,
-) => sendHostCommand('setOption', { option, value })
+) => sendHostCommand('setOption', { option, value }, option === 'autoStart' ? 60_000 : 15_000)
 
 export const syncHostLanguage = (language: string) => sendHostCommand('setLanguage', { language })
 
-export const startManagedCore = () => sendHostCommand('startCore')
+export const startManagedCore = () => sendHostCommand('startCore', {}, 45_000)
 export const stopManagedCore = () => sendHostCommand('stopCore')
-export const restartManagedCore = () => sendHostCommand('restartCore')
-export const switchManagedCore = (core: ManagedCoreKind) => sendHostCommand('switchCore', { core })
+export const restartManagedCore = () => sendHostCommand('restartCore', {}, 45_000)
+export const switchManagedCore = (core: ManagedCoreKind) =>
+  sendHostCommand('switchCore', { core }, 45_000)
 export const clearManagedCoreLogs = async () => {
   hostState.logs = ''
   return sendHostCommand('clearCoreLogs')
