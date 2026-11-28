@@ -14,6 +14,7 @@ vi.mock('@/helper/backendSession', () => ({
   },
 }))
 vi.mock('@/helper/notification', () => ({ showNotification: calls.notify }))
+vi.mock('@/helper/hostNotice', () => ({ formatHostError: (error: unknown) => String(error) }))
 vi.mock('@/store/connections', async () => {
   const { ref, computed } = await import('vue')
   const { CONNECTION_TAB_TYPE } = await import('@/constant')

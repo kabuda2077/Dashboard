@@ -181,7 +181,14 @@ describe('production App desktop wiring', () => {
     expect(importSettings).not.toHaveBeenCalled()
   })
 
-  it('imports once per document, including concurrent App mounts', async () => {
+  it('skips startup URL import in desktop mode even when the toggle is enabled', async () => {
+    enabled.value = true
+    await mountApp()
+    expect(importSettings).not.toHaveBeenCalled()
+  })
+
+  it('imports once per document in browser mode, including concurrent App mounts', async () => {
+    Reflect.deleteProperty(window, 'chrome')
     enabled.value = true
     let complete!: (value: boolean) => void
     importSettings.mockReturnValue(
@@ -197,7 +204,8 @@ describe('production App desktop wiring', () => {
     await nextTick()
   })
 
-  it('reports startup import failures instead of leaving a rejected mount task', async () => {
+  it('reports startup import failures in browser mode instead of leaving a rejected mount task', async () => {
+    Reflect.deleteProperty(window, 'chrome')
     enabled.value = true
     importSettings.mockRejectedValue(new Error('import unavailable'))
     await mountApp()
