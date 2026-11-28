@@ -10,7 +10,7 @@ public sealed class AppUpdateCheckerTests
     [InlineData("v2.0.1-beta.1", "2.0.1")]
     public void NormalizesReleaseVersions(string value, string expected)
     {
-        Assert.Equal(expected, AppUpdateChecker.NormalizeVersion(value));
+        Assert.Equal(expected, DashboardVersion.NormalizeVersion(value));
     }
 
     [Theory]
@@ -19,7 +19,7 @@ public sealed class AppUpdateCheckerTests
     [InlineData("1.1.9", "1.2.0", -1)]
     public void ComparesSemanticVersions(string left, string right, int expectedSign)
     {
-        Assert.Equal(expectedSign, Math.Sign(AppUpdateChecker.CompareVersions(left, right)));
+        Assert.Equal(expectedSign, Math.Sign(DashboardVersion.CompareVersions(left, right)));
     }
 
     [Fact]

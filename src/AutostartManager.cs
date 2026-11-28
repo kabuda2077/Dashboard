@@ -293,7 +293,7 @@ internal static class AutostartManager
 
     private static async Task<AutostartOperationResult> RunElevatedOperationAsync(string operation)
     {
-        if (DashboardHost.IsRunningAsAdministrator())
+        if (WindowsIdentityHelper.IsRunningAsAdministrator())
         {
             return await Task.Run(() => operation == "install" ? InstallTask() : RemoveTask());
         }

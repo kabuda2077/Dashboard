@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
-
 namespace Dashboard;
 
 internal sealed record AppUpdateResult(
@@ -8,7 +5,7 @@ internal sealed record AppUpdateResult(
     string LatestVersion,
     bool UpdateAvailable);
 
-internal static partial class AppUpdateChecker
+internal static class AppUpdateChecker
 {
     internal const string LatestReleaseApiUrl = "https://api.github.com/repos/kabuda2077/Dashboard/releases/latest";
     internal const string ReleasesPageUrl = "https://github.com/kabuda2077/Dashboard/releases/latest";
@@ -24,8 +21,8 @@ internal static partial class AppUpdateChecker
         var tagName = document.RootElement.TryGetProperty("tag_name", out var tagProperty)
             ? tagProperty.GetString() ?? ""
             : "";
-        var latestVersion = NormalizeVersion(tagName);
-        var normalizedCurrent = NormalizeVersion(currentVersion);
+        var latestVersion = DashboardVersion.NormalizeVersion(tagName);
+        var normalizedCurrent = DashboardVersion.NormalizeVersion(currentVersion);
         if (string.IsNullOrWhiteSpace(latestVersion))
         {
             throw new InvalidDataException("GitHub Release 没有有效的版本号。");
@@ -39,35 +36,6 @@ internal static partial class AppUpdateChecker
         return new AppUpdateResult(
             normalizedCurrent,
             latestVersion,
-            CompareVersions(latestVersion, normalizedCurrent) > 0);
+            DashboardVersion.CompareVersions(latestVersion, normalizedCurrent) > 0);
     }
-
-    internal static string NormalizeVersion(string value)
-    {
-        var match = VersionPattern().Match(value.Trim());
-        if (!match.Success)
-        {
-            return "";
-        }
-
-        return $"{int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)}.{int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture)}.{int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture)}";
-    }
-
-    internal static int CompareVersions(string left, string right)
-    {
-        var leftVersion = ParseVersion(left);
-        var rightVersion = ParseVersion(right);
-        return leftVersion.CompareTo(rightVersion);
-    }
-
-    private static Version ParseVersion(string value)
-    {
-        var normalized = NormalizeVersion(value);
-        return Version.TryParse(normalized, out var version)
-            ? version
-            : throw new FormatException($"无效版本号：{value}");
-    }
-
-    [GeneratedRegex(@"^[vV]?(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$")]
-    private static partial Regex VersionPattern();
 }
