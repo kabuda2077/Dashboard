@@ -40,14 +40,14 @@ Make sure the following are installed before running Dashboard:
 
 - **Dual core profiles**: store two independent core configurations and start, stop, restart, or switch the active core at any time.
 - **TUN controls**: the TUN mode and allow-LAN switches stay in the main backend section; the TUN stack selector is located under the expanded **Settings → Connection settings → TUN settings** when supported (switching stacks may briefly interrupt connections). On connection, switch states wait for runtime configuration stability checks. Entering Core, restoring the window, and configuration writes synchronize state without continuous polling.
-- **System tray & lightweight mode**: supports tray residency, autostart, and close-to-tray. The tray icon follows Windows light or dark mode and updates when the mode changes while running. With lightweight mode enabled, hiding the window for one minute releases the WebView interface and restores it when reopened.
+- **System tray, window memory & lightweight mode**: supports tray residency, autostart, and close-to-tray. The tray icon follows Windows light or dark mode and updates when the mode changes while running. The main window and tray menu scale automatically for the display DPI at startup, and remember the last window position, size, and maximized state (falling back to a visible screen if a monitor is disconnected). With lightweight mode enabled, hiding the window for one minute releases the WebView interface and restores it when reopened.
 
 ### Proxies, Connections & Preferences
 
 - **Daily proxy workflow**: switch proxy groups and nodes, run latency tests, and inspect live connections, traffic, rules, and logs. All settings are consolidated on the Core page.
 - **Group icon caching**: automatically cache remote proxy group icons, including newly added groups and custom icons set in the interface. Reopening the interface prefers the local cache.
 - **Connection views & history**: switch between **Active** and **All** connections, and click **All** again to filter for **Closed only**. Connection history is a capacity-bounded aggregate trimmed and saved periodically even in the background; lower-traffic entries may be evicted and accumulate again if they reappear. Aggregation mode and table sorting are saved and exported with interface preferences (statistical data itself is not exported).
-- **Customization & source labels**: customize themes, background images, and source IP labels, and import/export interface preferences. Optional source-IP hostname resolution is available (disabled by default; manual labels take priority and unsupported lookups keep the original IP).
+- **Customization & source labels**: customize themes, background images (with glass blur), fonts (`MiSans` / `SystemUI`), and source IP labels, and import/export interface preferences via local JSON files (remote URL import is hidden in the desktop app). Optional source-IP hostname resolution is available (disabled by default; manual labels take priority and unsupported lookups keep the original IP).
 
 ### Overview & Network Diagnostics
 
@@ -87,7 +87,7 @@ Use the left-hand tabs to switch between **Latency** and **Routing**, while the 
 - **sing-box scope**: managed through the Clash API with a read-only desktop TUN stack; native API, Tools, and Terminal are not supported. Automatic TUN recovery after system sleep/wake has not been verified.
 - **Secret protection**: Secrets are encrypted for the current Windows user. If decryption fails after switching Windows accounts, re-enter and save the Secret on the Core page.
 - **Port & autostart**: the local UI uses port `33291` and cannot start if that port is occupied. Autostart scheduled tasks with conflicting ownership are not overwritten; check existing tasks in Windows Task Scheduler.
-- **Logs**: runtime logs are stored under `resources/logs`. Launch with `Dashboard.exe --diagnostic-log` for verbose diagnostic logging.
+- **Logs & debugging**: runtime logs are stored under `resources/logs` (unhandled UI exceptions also write `crash.log` and show its path). Launch with `Dashboard.exe --diagnostic-log` for verbose diagnostic logging. Release builds disable built-in browser DevTools and browser shortcut keys by default and trim browser-specific items from the context menu (keeping text editing actions); launch with `Dashboard.exe --enable-devtools` to temporarily enable DevTools for debugging.
 
 ---
 
