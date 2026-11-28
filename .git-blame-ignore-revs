@@ -1,0 +1,4 @@
+# Formatting-only commits ignored by `git blame` (configure via `git config blame.ignoreRevsFile .git-blame-ignore-revs`)
+
+# S4.1: format frontend sources with Prettier
+972f04716deb7248f2d632ba65a7bdf58f017fef
