@@ -3,9 +3,9 @@
     <div class="setting-item-label">
       {{ $t('customBackgroundURL') }}
     </div>
-    <div class="join">
+    <div class="join w-48 max-sm:w-full">
       <TextInput
-        class="join-item w-38"
+        class="join-item min-w-0 flex-1"
         v-model="customBackgroundURL"
         :clearable="true"
         @update:modelValue="handlerBackgroundURLChange"
@@ -17,13 +17,6 @@
         <ArrowUpTrayIcon class="h-4 w-4" />
       </button>
     </div>
-    <button
-      class="btn btn-circle btn-sm"
-      v-if="customBackgroundURL"
-      @click="displayBgProperty = !displayBgProperty"
-    >
-      <AdjustmentsHorizontalIcon class="h-4 w-4" />
-    </button>
     <input
       ref="inputFileRef"
       type="file"
@@ -32,8 +25,8 @@
       @change="handlerFileChange"
     />
   </SettingItem>
-  <SettingItem :when="!!customBackgroundURL && displayBgProperty">
-    <div class="setting-item-label">
+  <SettingItem :when="!!customBackgroundURL">
+    <div class="setting-item-label shrink-0">
       {{ $t('transparent') }}
     </div>
     <input
@@ -41,14 +34,14 @@
       min="0"
       max="100"
       v-model="dashboardTransparent"
-      class="range max-w-64"
+      class="range w-48 max-w-full min-w-0"
       @touchstart.passive.stop
       @touchmove.passive.stop
       @touchend.passive.stop
     />
   </SettingItem>
-  <SettingItem :when="!!customBackgroundURL && displayBgProperty">
-    <div class="setting-item-label">
+  <SettingItem :when="!!customBackgroundURL">
+    <div class="setting-item-label shrink-0">
       {{ $t('blurIntensity') }}
     </div>
     <input
@@ -56,7 +49,7 @@
       min="0"
       max="40"
       v-model="blurIntensity"
-      class="range max-w-64"
+      class="range w-48 max-w-full min-w-0"
       @touchstart.stop
       @touchmove.stop
       @touchend.stop
@@ -75,8 +68,8 @@ import {
   defaultTheme,
   theme,
 } from '@/store/settings'
-import { AdjustmentsHorizontalIcon, ArrowUpTrayIcon } from '@heroicons/vue/24/outline'
-import { onUnmounted, ref, watch } from 'vue'
+import { ArrowUpTrayIcon } from '@heroicons/vue/24/outline'
+import { onUnmounted, ref } from 'vue'
 import { notifyRequestError } from '@/helper/request-error'
 import { useI18n } from 'vue-i18n'
 import TextInput from '../../common/TextInput.vue'
@@ -85,7 +78,6 @@ type BackgroundToneTheme = 'light' | 'dark'
 
 const { t } = useI18n()
 
-const displayBgProperty = ref(false)
 const inputFileRef = ref<HTMLInputElement>()
 let mounted = true
 onUnmounted(() => {
@@ -94,12 +86,6 @@ onUnmounted(() => {
 const reportBackgroundError = (error: unknown) => {
   if (!(error instanceof DOMException && error.name === 'AbortError')) notifyRequestError(error)
 }
-
-watch(customBackgroundURL, (value) => {
-  if (value) {
-    displayBgProperty.value = true
-  }
-})
 
 const handlerClickUpload = () => {
   inputFileRef.value?.click()
