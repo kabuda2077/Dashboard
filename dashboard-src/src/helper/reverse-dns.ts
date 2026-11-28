@@ -21,7 +21,7 @@ const CACHE_CAP = 200
 const MAX_INFLIGHT = 8
 const memoryCache = new Map<string, HostnameEntry>()
 const inflight = new Map<string, AbortController>()
-export const reverseDNSRevision = ref(0)
+const reverseDNSRevision = ref(0)
 let generation = 0
 let unsupported = false
 

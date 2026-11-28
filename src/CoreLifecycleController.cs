@@ -426,12 +426,16 @@ internal sealed class CoreLifecycleController : IDisposable
 
     private void CancelProbe()
     {
+        CancellationTokenSource? probe;
         lock (_sync)
         {
-            try { _probe?.Cancel(); } catch (ObjectDisposedException) { }
+            probe = _probe;
             _probe = null;
             if (_apiStatus == HostApiStatus.Checking) _apiStatus = HostApiStatus.Unreachable;
         }
+        // Cancellation callbacks may re-enter lifecycle state or finish cleanup;
+        // never run them while holding _sync.
+        try { probe?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     private void Publish()

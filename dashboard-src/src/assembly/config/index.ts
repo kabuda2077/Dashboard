@@ -20,7 +20,6 @@ const newDefaultConfig = (): Config => ({
   ipv6: false,
   tun: { enable: false },
 })
-export const defaultConfig = newDefaultConfig()
 export const configs = ref<Config>(newDefaultConfig())
 export const configsLoaded = ref(false)
 export const configsLoadedBackendUuid = ref('')
@@ -38,7 +37,6 @@ let pending:
       promise: Promise<Config | undefined>
     }
   | undefined
-export const getConfigsGeneration = () => generation
 
 export const queryDNS = async (params: { name: string; type: string }, signal?: AbortSignal) =>
   (await queryDNSAPI(params, signal)).data

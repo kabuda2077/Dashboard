@@ -74,7 +74,7 @@ internal sealed class DashboardApplicationContext : ApplicationContext
             {
                 ShowMainWindow();
                 if (result.Status != HostCommandStatus.Completed)
-                    MessageBox.Show(_mainForm, result.Message ?? result.Code, "首次启动未完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(_mainForm, DescribeCommandFailure(result), "首次启动未完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             await _host.ReconcileAutostartAsync();
         }
@@ -102,7 +102,7 @@ internal sealed class DashboardApplicationContext : ApplicationContext
             await Task.Delay(100, token);
         token.ThrowIfCancellationRequested();
         if (!isRunning() || apiStatus() != HostApiStatus.Ready)
-            return CommandResult.Failed(HostResultCode.ApiNotReady, "内核 API 尚未就绪，请检查 API 地址和 Secret。");
+            return CommandResult.Failed(HostResultCode.ApiNotReady);
         return await complete();
     }
 
@@ -112,8 +112,17 @@ internal sealed class DashboardApplicationContext : ApplicationContext
             {
                 if (_exiting) return;
                 if (!_startMinimized || !_host.Settings.SetupCompleted) ShowMainWindow();
-                OnMessageRequested(this, new("内核启动失败", result.Message ?? result.Code, MessageBoxIcon.Warning));
+                OnMessageRequested(this, new("内核启动失败", DescribeCommandFailure(result), MessageBoxIcon.Warning));
             });
+
+    internal static string DescribeCommandFailure(CommandResult result) =>
+        string.IsNullOrWhiteSpace(result.Message)
+            ? result.Code switch
+            {
+                HostResultCode.ApiNotReady => "内核 API 尚未就绪，请检查 API 地址和 Secret。",
+                _ => result.Code
+            }
+            : result.Message;
 
     internal static async Task RunStartupOperationsAsync(
         bool shouldStartCore,

@@ -20,7 +20,7 @@ import {
 } from './backendSession'
 import { notifyRequestErrorForSession } from './request-error'
 
-export const resetBackendRuntime = () => {
+const resetBackendRuntime = () => {
   resetConnections()
   resetLogs()
   resetStatistics()

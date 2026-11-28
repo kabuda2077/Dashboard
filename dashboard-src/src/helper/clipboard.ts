@@ -1,7 +1,7 @@
 import { showNotification } from './notification'
 import { notifyRequestError } from './request-error'
 
-export const copyText = async (text: string) => {
+const copyText = async (text: string) => {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text)

@@ -45,4 +45,15 @@ public sealed class SetupResumeTests
             () => Task.FromResult(CommandResult.Failed("saveFailed")), CancellationToken.None);
         Assert.Equal("saveFailed", result.Code);
     }
+
+    [Fact]
+    public async Task UnavailableApiReturnsCodeWithoutHardcodedMessageAndFormatsForDialog()
+    {
+        var result = await DashboardApplicationContext.ResumeSetupCoreAsync(
+            () => Task.FromResult(CommandResult.Completed("processStarted")), () => true, () => "checking",
+            () => Task.FromResult(CommandResult.Completed()), CancellationToken.None, TimeSpan.Zero);
+        Assert.Equal(HostResultCode.ApiNotReady, result.Code);
+        Assert.Null(result.Message);
+        Assert.Contains("API", DashboardApplicationContext.DescribeCommandFailure(result), StringComparison.Ordinal);
+    }
 }
