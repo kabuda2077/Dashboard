@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import routingWire from '../../../.tmp/reports/bridge-fixtures-v2/routing.json'
+import routingWire from '../../../tests/fixtures/bridge-v2/routing.json'
 import { makeHostSnapshot, startMockHost } from './hostFixture'
 beforeEach(() => vi.resetModules())
 afterEach(() => {

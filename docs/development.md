@@ -86,7 +86,7 @@ API、宿主和外部错误、tooltip 按文本显示，富内容单独清洗。
 | 改动 | 项目检查条件 |
 | --- | --- |
 | 文档 | 已有 Documentation 检查；涉及登记时核对规则引用 |
-| 前端逻辑或接口 | 对应行为测试和类型检查；运行 wire 测试前由本次宿主测试生成 `.tmp/reports/bridge-fixtures-v2/`，不用旧 fixture |
+| 前端逻辑或接口 | 对应行为测试和类型检查；wire 测试读取入库的 `tests/fixtures/bridge-v2/`，改宿主序列化后用 `DASHBOARD_UPDATE_BRIDGE_FIXTURES=1` 更新并通过 `HostBridgeMessagesTests` 校验 |
 | 宿主桥接、会话或页面销毁/重建 | 对应宿主和 WebView 检查；修改闲置释放时核对生产 60 秒及重开取消，再加速测试计时器 |
 | 样式 | 核对实际页面；作前后比较时保持数据、字体、主题、语言与窗口尺寸一致。需要 CoreLayout 完整比较采集时可设 `DASHBOARD_UI_VISUAL_COMPARISON=1`；采集上游界面基线时用 `DASHBOARD_UPSTREAM_UI_RESOURCES` 指向上游构建产物目录并设 `DASHBOARD_UPSTREAM_UI_BASELINE=1`，证据写入 `.tmp/reports/upstream-ui/d0`（当前界面为 `d1`），只适用于本地界面的断言随之跳过。结束清除 |
 | 代理过滤、测速、虚拟滚动或折叠动画 | 对应 Chrome 脚本；不加入日常 Check/Release，修改脚本本身时验证相应入口 |
