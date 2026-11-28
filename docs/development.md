@@ -53,7 +53,7 @@ Core 的 profile/options 分区、紧凑表单、就近保存、独立模态草�
 <a id="shared-controls"></a>
 ### 共享控件
 
-修改共享控件或样式前确认使用页面，登记中的 watch 不能替代实际依赖查询。手势不得抢占编辑、拖动、横向表格或纵向滚动；浮层维持关闭、焦点返回及窗口变化后的定位。具体键盘行为由组件和既有测试维护。
+修改共享控件或样式前确认使用页面，不依赖静态列表替代实际依赖查询。手势不得抢占编辑、拖动、横向表格或纵向滚动；浮层维持关闭、焦点返回及窗口变化后的定位。具体键盘行为由组件和既有测试维护。
 
 <a id="notifications"></a>
 ## 外部内容与诊断
@@ -86,7 +86,7 @@ API、宿主和外部错误、tooltip 按文本显示，富内容单独清洗。
 
 | 改动 | 项目检查条件 |
 | --- | --- |
-| 文档 | 已有 Documentation 检查；涉及登记时核对规则引用 |
+| 文档 | 已有 Documentation 检查；涉及上游登记时通过维护脚本测试校验结构 |
 | 前端逻辑或接口 | 对应行为测试和类型检查；wire 测试读取入库的 `tests/fixtures/bridge-v2/`，改宿主序列化后用 `DASHBOARD_UPDATE_BRIDGE_FIXTURES=1` 更新并通过 `HostBridgeMessagesTests` 校验 |
 | 宿主桥接、会话或页面销毁/重建 | 对应宿主和 WebView 检查；修改闲置释放时核对生产 60 秒及重开取消，再加速测试计时器 |
 | 样式 | 核对实际页面；作前后比较时保持数据、字体、主题、语言与窗口尺寸一致。需要 CoreLayout 完整比较采集时可设 `DASHBOARD_UI_VISUAL_COMPARISON=1`；采集上游界面基线时用 `DASHBOARD_UPSTREAM_UI_RESOURCES` 指向上游构建产物目录并设 `DASHBOARD_UPSTREAM_UI_BASELINE=1`，证据写入 `.tmp/reports/upstream-ui/d0`（当前界面为 `d1`），只适用于本地界面的断言随之跳过。结束清除 |
@@ -139,7 +139,7 @@ pnpm test:proxy:bench --groups 150 --nodes 60 --cpu 10
 <a id="system-boundaries"></a>
 ## 系统验证边界
 
-按改动选择现场检查，使用授权的专用账户/VM 和隔离数据；不要由自动测试通过推断这些结果。仅需核对已有缺口时查 ownership 的 `knownGaps`。
+按改动选择现场检查，使用授权的专用账户/VM 和隔离数据；不要由自动测试通过推断这些结果。
 
 | 涉及改动 | 现场检查 |
 | --- | --- |
