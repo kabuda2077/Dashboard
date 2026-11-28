@@ -27,6 +27,7 @@ internal sealed class ProxyIconSessionCoordinator
     {
         var urls = command.IconUrls!.Select(url => new Uri(url).AbsoluteUri)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        CancellationTokenSource? previous;
         CancellationTokenSource request;
         long generation;
         bool scanExisting;
@@ -38,10 +39,12 @@ internal sealed class ProxyIconSessionCoordinator
             if (!scanExisting && _cancellation is not null) return CommandResult.Completed(HostResultCode.IconsQueued);
             _urls = urls;
             generation = Interlocked.Increment(ref _generation);
-            _cancellation?.Cancel();
+            previous = _cancellation;
             request = CancellationTokenSource.CreateLinkedTokenSource(_tasks.Token);
             _cancellation = request;
         }
+        // Never invoke cancellation callbacks while holding _sync.
+        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
         _ = _tasks.Run(async _ =>
         {
             using (request)
@@ -71,13 +74,16 @@ internal sealed class ProxyIconSessionCoordinator
 
     public void Reset()
     {
+        CancellationTokenSource? previous;
         lock (_sync)
         {
             Interlocked.Increment(ref _generation);
             _urls = null;
-            _cancellation?.Cancel();
+            previous = _cancellation;
             _cancellation = null;
         }
+        // Never invoke cancellation callbacks while holding _sync.
+        try { previous?.Cancel(); } catch (ObjectDisposedException) { }
         _icons.ClearPublishedMap();
     }
 }

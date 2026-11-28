@@ -51,7 +51,7 @@ const enumValues: Record<string, readonly string[]> = {
   ],
 }
 
-export const isValidPreferenceEnum = (key: string, value: unknown) =>
+const isValidPreferenceEnum = (key: string, value: unknown) =>
   !Object.hasOwn(enumValues, key) || (typeof value === 'string' && enumValues[key].includes(value))
 
 const record = (value: unknown): value is Record<string, unknown> =>
