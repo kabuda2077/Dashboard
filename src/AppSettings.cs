@@ -36,6 +36,15 @@ internal sealed record DesktopOptions
     [JsonRequired] public bool Autostart { get; init; }
 }
 
+internal sealed record WindowPlacement
+{
+    public int X { get; init; }
+    public int Y { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public bool IsMaximized { get; init; }
+}
+
 internal sealed record AppSettings
 {
     public const int CurrentSchemaVersion = 2;
@@ -48,6 +57,8 @@ internal sealed record AppSettings
     [JsonRequired]
     public IReadOnlyDictionary<string, string> DashboardPreferences { get; init; } =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WindowPlacement? WindowPlacement { get; init; }
 
     public CoreProfile Profile(CoreKind kind) => kind switch
     {

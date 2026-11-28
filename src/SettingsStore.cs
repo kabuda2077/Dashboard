@@ -41,7 +41,8 @@ internal sealed class SettingsStore : IDisposable
             _current = loaded.WithProfile(CoreKind.Mihomo, RestoreSecret(loaded.Profiles.Mihomo))
                 .WithProfile(CoreKind.SingBox, RestoreSecret(loaded.Profiles.SingBox)) with
             {
-                DashboardPreferences = Freeze(loaded.DashboardPreferences)
+                DashboardPreferences = Freeze(loaded.DashboardPreferences),
+                WindowPlacement = SanitizeWindowPlacement(loaded.WindowPlacement)
             };
         }
         catch (Exception error) { throw new AppSettingsLoadException(_path, error); }
@@ -103,6 +104,43 @@ internal sealed class SettingsStore : IDisposable
         var copy = Freeze(preferences);
         ValidatePreferences(copy);
         return UpdateAsync(current => current with { DashboardPreferences = copy, PreferencesRevision = checked(current.PreferencesRevision + 1) }, token);
+    }
+
+    public Task<AppSettings> SaveWindowPlacementAsync(WindowPlacement placement, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(placement);
+        var sanitized = SanitizeWindowPlacement(placement)
+            ?? throw new ArgumentException("Window placement must have positive dimensions.", nameof(placement));
+        if (Equals(Current.WindowPlacement, sanitized))
+        {
+            return Task.FromResult(Current);
+        }
+
+        return UpdateAsync(current => current with { WindowPlacement = sanitized }, token);
+    }
+
+    internal static WindowPlacement? SanitizeWindowPlacement(WindowPlacement? placement)
+    {
+        if (placement is null)
+        {
+            return null;
+        }
+
+        if (placement.Width <= 0 || placement.Height <= 0)
+        {
+            return null;
+        }
+
+        // Guard against extreme or overflow-prone coordinates (e.g. int.MinValue/MaxValue)
+        // when constructing Rectangle.Right/Bottom during placement resolution.
+        if (placement.X < -32768 || placement.X > 32768
+            || placement.Y < -32768 || placement.Y > 32768
+            || placement.Width > 32768 || placement.Height > 32768)
+        {
+            return null;
+        }
+
+        return placement;
     }
 
     private async Task<AppSettings> UpdateAsync(Func<AppSettings, AppSettings> update, CancellationToken token)
