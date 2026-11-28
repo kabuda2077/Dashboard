@@ -41,7 +41,7 @@ internal static class TestBrowser
                 browserProcessIds = processes.Keys.ToArray(),
                 error = error.ToString(),
                 action = "No process was forcibly terminated."
-            }, new JsonSerializerOptions { WriteIndented = true }));
+            }, TestDirectory.IndentedJson));
             throw new IOException("Test WebView shutdown failed. Details: " + report, error);
         }
         finally { foreach (var process in processes.Values) process.Dispose(); }

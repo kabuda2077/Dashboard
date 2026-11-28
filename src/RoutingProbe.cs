@@ -103,7 +103,7 @@ internal sealed class RoutingProbe
         return await Task.WhenAll(targets.Select(target => ProbeAsync(client, inbound, target, session.ProcessId, lifetime, token))).ConfigureAwait(false);
     }
 
-    private static IReadOnlyList<RoutingProbeResult> Unavailable(IReadOnlyList<RoutingProbeTarget> targets, string reason) =>
+    private static RoutingProbeResult[] Unavailable(IReadOnlyList<RoutingProbeTarget> targets, string reason) =>
         targets.Select(t => new RoutingProbeResult(t.Id, "unavailable", Reason: reason)).ToArray();
     private static async Task<RoutingProbeInbound?> DiscoverAsync(RoutingProbeSession session, HttpClient api, CancellationToken token)
     {
@@ -331,8 +331,8 @@ internal sealed class RoutingProbe
     }
     private static readonly HashSet<string> LeafTypes = new(StringComparer.OrdinalIgnoreCase)
     { "Direct", "Shadowsocks", "ShadowsocksR", "Socks5", "Http", "Vmess", "Vless", "Trojan", "Hysteria", "Hysteria2", "Tuic", "WireGuard", "SSH", "Snell", "Mieru", "AnyTLS" };
-    private static IEnumerable<JsonElement> Connections(JsonDocument document) => document.RootElement.TryGetProperty("connections", out var rows)
-        && rows.ValueKind == JsonValueKind.Array ? rows.EnumerateArray() : [];
+    private static JsonElement.ArrayEnumerator Connections(JsonDocument document) => document.RootElement.TryGetProperty("connections", out var rows)
+        && rows.ValueKind == JsonValueKind.Array ? rows.EnumerateArray() : default;
     private static async Task<JsonDocument> GetAsync(HttpClient api, string path, CancellationToken token)
     {
         using var response = await api.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);

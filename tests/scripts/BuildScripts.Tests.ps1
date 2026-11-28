@@ -10,12 +10,13 @@ function Test-FrontendFormat { $script:calls.Add('format') }
 function Test-FrontendLint { $script:calls.Add('lint') }
 function Test-FrontendTypes { $script:calls.Add('types') }
 function Build-Frontend { $script:calls.Add('ui') }
+function Test-HostFormat { $script:calls.Add('host-format') }
 function Test-Host { param($Configuration, $IncludeWebViewIntegration) $script:calls.Add("host:$Configuration") }
 function Test-Frontend { $script:calls.Add('frontend') }
 function Assert-True { param([bool]$Value, [string]$Message) if (-not $Value) { throw $Message } }
 
 Invoke-Verification -Configuration Release 6>$null
-Assert-True (($script:calls -join ',') -eq 'sources,install,format,lint,types,ui,host:Release,frontend') 'Verification order or step count changed.'
+Assert-True (($script:calls -join ',') -eq 'sources,install,format,lint,types,ui,host-format,host:Release,frontend') 'Verification order or step count changed.'
 $script:calls.Clear()
 function Test-FrontendTypes { $script:calls.Add('types'); throw 'expected type failure' }
 $failed = $false

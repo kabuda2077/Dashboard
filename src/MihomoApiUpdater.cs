@@ -23,8 +23,8 @@ internal static class MihomoApiUpdater
         string apiUrl,
         string secret,
         int processId,
-        CancellationToken cancellationToken = default,
-        Func<int, bool>? ownsProcess = null)
+        Func<int, bool>? ownsProcess = null,
+        CancellationToken cancellationToken = default)
     {
         using var connection = new CoreApiConnection(processId, ownsProcess);
         connection.Client.Timeout = UpgradeTimeout;

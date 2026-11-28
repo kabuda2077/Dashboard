@@ -147,7 +147,7 @@ public sealed class IconCachePressureTests : TemporaryDirectoryTest
         var publications = 0;
         cache.CacheChanged += (_, _) => publications++;
         using var cancellation = new CancellationTokenSource();
-        var first = cache.RefreshAsync(["https://example.test/slow.png"], cancellation.Token);
+        var first = cache.RefreshAsync(["https://example.test/slow.png"], cancellationToken: cancellation.Token);
         await body.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var nextUrl = retryCancelledUrl ? "https://example.test/slow.png" : "https://example.test/new.png";
         var second = cache.RefreshAsync([nextUrl]);

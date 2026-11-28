@@ -522,7 +522,7 @@ public sealed class CoreProcessManager : IDisposable
     {
         try
         {
-            return process.ExitCode.ToString();
+            return process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         catch
         {

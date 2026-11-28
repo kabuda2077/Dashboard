@@ -71,7 +71,7 @@ public sealed class LiveUpgradeIntegrationTests
                 isolated = true,
                 noTunOrProxyListeners = true,
                 scope = "Live release endpoint; mihomo replacement ownership before manual restart; API readiness, restart and stop. An alreadyLatest result is not evidence that a new release was downloaded."
-            }, new JsonSerializerOptions { WriteIndented = true }));
+            }, TestDirectory.IndentedJson));
         }
     }
 }

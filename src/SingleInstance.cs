@@ -163,7 +163,7 @@ public sealed class SingleInstance : IDisposable
                 AutoFlush = true
             };
             writer.WriteLine("activate");
-            var response = reader.ReadLineAsync(timeout.Token).GetAwaiter().GetResult();
+            var response = reader.ReadLineAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
             return string.Equals(response, "ok", StringComparison.Ordinal);
         }
         catch (Exception ex)

@@ -64,7 +64,9 @@ internal sealed class SyntheticClashApi : IAsyncDisposable
                 Requests.AddOrUpdate(path, 1, (_, count) => count + 1);
                 if (headers.TryGetValue("Sec-WebSocket-Key", out var key))
                 {
+#pragma warning disable CA5350 // RFC 6455 §1.3 mandates SHA-1 for Sec-WebSocket-Accept
                     var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+#pragma warning restore CA5350
                     await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"), _stop.Token);
                     using var socket = WebSocket.CreateFromStream(stream, true, null, TimeSpan.FromSeconds(10));
                     Interlocked.Increment(ref _sockets);
@@ -111,7 +113,7 @@ internal sealed class SyntheticClashApi : IAsyncDisposable
         "/connections" => new { uploadTotal = tick * 1024L * Rows, downloadTotal = tick * 2048L * Rows, memory = 32 * 1024 * 1024, connections = ConnectionsResponse?.Invoke(tick) ?? Connections(tick) },
         _ => new { }
     };
-    private Dictionary<string, object> Proxies()
+    private static Dictionary<string, object> Proxies()
     {
         var names = Enumerable.Range(0, 128).Select(i => "Node-" + i).ToArray();
         var proxies = names.ToDictionary(name => name, name => (object)new { name, type = "Shadowsocks", udp = true, history = new[] { new { time = "2026-09-01T00:00:00Z", delay = 42 } } });

@@ -337,7 +337,7 @@ internal sealed class DashboardHost : IDisposable
             try
             {
                 // The OS operation completed: persist its verified result even during shutdown.
-                await _settings.SetOptionAsync("autostart", value).ConfigureAwait(false);
+                await _settings.SetOptionAsync("autostart", value, CancellationToken.None).ConfigureAwait(false);
                 return CommandResult.Completed("optionSaved", saved: true);
             }
             catch (Exception error)
@@ -485,7 +485,7 @@ internal sealed class DashboardHost : IDisposable
             IsCoreUpdateChecking = false;
             _coreUpdateGate.Release();
             PublishState();
-            if (Interlocked.Exchange(ref _coreUpdatePending, 0) != 0 && !_tasks.IsClosing) _ = CheckForCoreUpdateAsync();
+            if (Interlocked.Exchange(ref _coreUpdatePending, 0) != 0 && !_tasks.IsClosing) _ = CheckForCoreUpdateAsync(CancellationToken.None);
         }
     });
 
@@ -555,8 +555,8 @@ internal sealed class DashboardHost : IDisposable
                     && generation == Interlocked.Read(ref _iconGeneration);
                 try
                 {
-                    if (scanExisting) await _icons.LoadExistingAsync(urls, request.Token, Current).ConfigureAwait(false);
-                    await _icons.RefreshAsync(urls, request.Token, Current).ConfigureAwait(false);
+                    if (scanExisting) await _icons.LoadExistingAsync(urls, Current, request.Token).ConfigureAwait(false);
+                    await _icons.RefreshAsync(urls, Current, request.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
@@ -644,7 +644,8 @@ internal sealed class DashboardHost : IDisposable
         if (!core.Result || !background.Result) HostOperationLogger.Error("shutdown", "Shutdown budget expired; unfinished resources are not disposed under active work.", new TimeoutException());
         Detach();
         if (core.Result) { _lifecycle.Dispose(); _core.Dispose(); }
-        if (background.Result) _tasks.Dispose();
+        if (background.Result) { _tasks.Dispose(); _icons.Dispose(); }
+        if (core.Result && background.Result) _settings.Dispose();
         return core.Result;
     }
 

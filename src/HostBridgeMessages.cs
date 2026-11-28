@@ -47,15 +47,15 @@ internal sealed record CommandResult(string Status, string Code, string? Message
 
 internal sealed record HostReply(string RequestId, CommandResult Result, DashboardState State)
 {
-    public string Type => "commandResult";
-    public int ProtocolVersion => HostBridgeJson.ProtocolVersion;
+    public string Type { get; } = "commandResult";
+    public int ProtocolVersion { get; } = HostBridgeJson.ProtocolVersion;
 }
 
 internal sealed record BootstrapReply(string RequestId, DashboardState State,
     IReadOnlyDictionary<string, string> Preferences)
 {
-    public string Type => "bootstrap";
-    public int ProtocolVersion => HostBridgeJson.ProtocolVersion;
+    public string Type { get; } = "bootstrap";
+    public int ProtocolVersion { get; } = HostBridgeJson.ProtocolVersion;
 }
 
 internal sealed record CoreProfileState(long Revision, string ExePath, string ConfigPath,

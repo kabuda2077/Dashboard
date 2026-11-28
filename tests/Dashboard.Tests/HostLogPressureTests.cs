@@ -17,7 +17,7 @@ public sealed class HostLogPressureTests : TemporaryDirectoryTest
         {
             await Task.Run(() =>
             {
-                for (var i = 0; i < 10000; i++) queue.Enqueue("test", i.ToString(), false);
+                for (var i = 0; i < 10000; i++) queue.Enqueue("test", i.ToString(System.Globalization.CultureInfo.InvariantCulture), false);
                 for (var i = 0; i < 10000; i++) queue.Enqueue("error", "important-" + i, true);
                 queue.Enqueue("test", new string('x', 100000), false);
             }).WaitAsync(TimeSpan.FromSeconds(5));

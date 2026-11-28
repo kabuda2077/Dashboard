@@ -87,6 +87,18 @@ function Test-StartupBundle {
     Write-Host 'Startup bundle contains no eager chart dependency.'
 }
 
+function Test-HostFormat {
+    Push-Location $script:RepositoryRoot
+    try {
+        Invoke-Checked '.NET format' {
+            dotnet format Dashboard.csproj --verify-no-changes
+            if ($LASTEXITCODE -ne 0) { return }
+            dotnet format tests/Dashboard.Tests/Dashboard.Tests.csproj --verify-no-changes
+        }
+    }
+    finally { Pop-Location }
+}
+
 function Test-Host {
     param([string]$Configuration, [bool]$IncludeWebViewIntegration, [bool]$IncludeRealCoreIntegration, [bool]$IncludePerformanceIntegration)
     Push-Location $script:RepositoryRoot
@@ -134,6 +146,7 @@ function Invoke-Verification {
     Test-FrontendLint
     Test-FrontendTypes
     Build-Frontend
+    Test-HostFormat
     Test-Host -Configuration $Configuration -IncludeWebViewIntegration $IncludeWebViewIntegration -IncludeRealCoreIntegration $IncludeRealCoreIntegration -IncludePerformanceIntegration $IncludePerformanceIntegration
     Test-Frontend
     Write-Host "Automated verification passed ($Configuration). WebView: $IncludeWebViewIntegration; isolated real-core tests: $IncludeRealCoreIntegration; performance workload: $IncludePerformanceIntegration. Manual system acceptance is separate." -ForegroundColor Green
