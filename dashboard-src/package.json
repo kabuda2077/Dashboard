@@ -6,12 +6,6 @@
   "type": "module",
   "scripts": {
     "build": "vite build",
-    "build:cdn-fonts": "FONT=cdn vite build",
-    "build:firasans-only": "FONT=firasans vite build",
-    "build:misans-only": "FONT=misans vite build",
-    "build:no-fonts": "FONT=none vite build",
-    "build:pingfang-only": "FONT=pingfang vite build",
-    "build:sarasa-only": "FONT=sarasa vite build",
     "dev": "vite",
     "format": "prettier --write src/",
     "lint": "eslint . --fix",
@@ -23,7 +17,6 @@
     "type-check": "vue-tsc --build --force"
   },
   "dependencies": {
-    "@fontsource/fira-sans": "^5.3.0",
     "@heroicons/vue": "^2.2.0",
     "@tanstack/vue-table": "^8.21.3",
     "@tanstack/vue-virtual": "^3.13.35",
