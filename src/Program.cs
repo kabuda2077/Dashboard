@@ -4,6 +4,8 @@ namespace Dashboard;
 
 internal static class Program
 {
+    private static int _uiCrashNotified;
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -12,7 +14,7 @@ internal static class Program
             string.Equals(arg, LaunchArguments.DiagnosticLog, StringComparison.OrdinalIgnoreCase));
         HostOperationLogger.Configure(diagnosticLogging);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException += (_, e) => ReportCrash(e.Exception);
+        Application.ThreadException += (_, e) => HandleUiThreadException(e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             if (e.ExceptionObject is Exception exception)
@@ -134,6 +136,46 @@ internal static class Program
     // the exception stays unobserved and nothing else about the task changes.
     internal static void LogUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e) =>
         HostOperationLogger.Error("host", "Unobserved background task exception.", e.Exception);
+
+    internal static string CrashLogPath => Path.Combine(AppSettings.LogDirectory, "crash.log");
+
+    internal static void HandleUiThreadException(Exception exception) =>
+        HandleUiThreadException(exception, ref _uiCrashNotified, ShowUiCrashDialog);
+
+    internal static bool HandleUiThreadException(
+        Exception exception,
+        ref int notifiedFlag,
+        Action<string, string>? notify)
+    {
+        ReportCrash(exception);
+        if (Interlocked.Exchange(ref notifiedFlag, 1) != 0)
+        {
+            return false;
+        }
+
+        if (notify is null || !Environment.UserInteractive)
+        {
+            return false;
+        }
+
+        try
+        {
+            notify(BuildUiCrashNoticeText(CrashLogPath), "Dashboard 发生未处理异常");
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static string BuildUiCrashNoticeText(string crashLogPath) =>
+        "Dashboard 界面线程发生未处理异常，详细信息已写入崩溃日志：\n\n"
+            + crashLogPath
+            + "\n\n程序将继续运行；如界面异常，请重启 Dashboard。后续同类异常将只写入日志，不再重复弹窗。";
+
+    private static void ShowUiCrashDialog(string text, string caption) =>
+        MessageBox.Show(text, caption, MessageBoxButtons.OK, MessageBoxIcon.Error);
 
     private static void ReportCrash(Exception exception) =>
         HostOperationLogger.Critical("crash", "Unhandled application exception.", exception);
