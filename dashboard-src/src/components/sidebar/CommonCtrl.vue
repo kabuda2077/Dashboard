@@ -1,7 +1,10 @@
 <template>
   <div class="flex flex-col gap-2 p-2 text-sm">
     <SidebarStatistics />
-    <BackendSwitch v-if="!hasHostBridge" :disable-edit-backend="true" />
+    <BackendSwitch
+      v-if="!hasHostBridge"
+      :disable-edit-backend="true"
+    />
     <div class="flex gap-2">
       <SidebarButtons />
     </div>

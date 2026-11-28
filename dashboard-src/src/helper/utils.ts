@@ -3,8 +3,8 @@ import type { Backend } from '@/types'
 import { useMediaQuery } from '@vueuse/core'
 import dayjs from 'dayjs'
 import prettyBytes, { type Options } from 'pretty-bytes'
-import { markPreferenceStorageFailed, notifyDashboardSettingsChanged } from './settingsChanges'
 import { validatePreferenceValues } from './preferenceValues'
+import { markPreferenceStorageFailed, notifyDashboardSettingsChanged } from './settingsChanges'
 
 export const isPreferredDark = useMediaQuery('(prefers-color-scheme: dark)')
 export const isMiddleScreen = useMediaQuery('(max-width: 768px)')

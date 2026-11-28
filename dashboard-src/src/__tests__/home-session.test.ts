@@ -33,8 +33,12 @@ vi.mock('@/assembly/proxies', async () => {
 vi.mock('@/assembly/rules', async () => {
   const { ref } = await import('vue')
   return {
-    fetchRules: calls.rules, resetRules: calls.reset,
-    rules: ref([]), renderRules: ref([]), renderRulesProvider: ref([]), rulesTabShow: ref('rules'),
+    fetchRules: calls.rules,
+    resetRules: calls.reset,
+    rules: ref([]),
+    renderRules: ref([]),
+    renderRulesProvider: ref([]),
+    rulesTabShow: ref('rules'),
   }
 })
 vi.mock('@/components/controls/RulesCtrl', () => ({ default: { render: () => null } }))
@@ -65,7 +69,10 @@ const scopes: ReturnType<typeof effectScope>[] = []
 const mountedPages: { app: App; element: HTMLElement }[] = []
 afterEach(() => {
   scopes.splice(0).forEach((scope) => scope.stop())
-  mountedPages.splice(0).forEach(({ app, element }) => { app.unmount(); element.remove() })
+  mountedPages.splice(0).forEach(({ app, element }) => {
+    app.unmount()
+    element.remove()
+  })
   window.dispatchEvent(new Event('pagehide'))
   Reflect.deleteProperty(window, 'chrome')
   vi.restoreAllMocks()
@@ -123,41 +130,44 @@ const mountRuntime = async (ready = true) => {
   }
 }
 
-it.each(['Core entry', 'visibility recovery', 'window focus'])('refreshes config on %s only while the session is ready and the owner is active', async (trigger) => {
-  const { start, host, route, scope } = await mountRuntime(false)
-  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-  const refresh = async () => {
-    if (trigger === 'Core entry') {
-      route.value = 'logs'
+it.each(['Core entry', 'visibility recovery', 'window focus'])(
+  'refreshes config on %s only while the session is ready and the owner is active',
+  async (trigger) => {
+    const { start, host, route, scope } = await mountRuntime(false)
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const refresh = async () => {
+      if (trigger === 'Core entry') {
+        route.value = 'logs'
+        await settle()
+        route.value = 'core'
+      } else if (trigger === 'window focus') window.dispatchEvent(new Event('focus'))
+      else document.dispatchEvent(new Event('visibilitychange'))
       await settle()
-      route.value = 'core'
-    } else if (trigger === 'window focus') window.dispatchEvent(new Event('focus'))
-    else document.dispatchEvent(new Event('visibilitychange'))
+    }
+    start()
+    await refresh()
+    expect(calls.configRefresh).not.toHaveBeenCalled()
+    host.runtime({ isRunning: true, apiStatus: 'ready' })
     await settle()
-  }
-  start()
-  await refresh()
-  expect(calls.configRefresh).not.toHaveBeenCalled()
-  host.runtime({ isRunning: true, apiStatus: 'ready' })
-  await settle()
-  expect(calls.config).toHaveBeenCalledOnce()
-  // A rejected refresh must not prevent a later recovery attempt.
-  calls.configRefresh.mockRejectedValueOnce(new Error('temporary read failure'))
-  await refresh()
-  expect(calls.configRefresh).toHaveBeenCalledTimes(1)
-  if (trigger !== 'Core entry') {
-    visibility.mockReturnValue('hidden')
+    expect(calls.config).toHaveBeenCalledOnce()
+    // A rejected refresh must not prevent a later recovery attempt.
+    calls.configRefresh.mockRejectedValueOnce(new Error('temporary read failure'))
     await refresh()
     expect(calls.configRefresh).toHaveBeenCalledTimes(1)
-    visibility.mockReturnValue('visible')
-  }
-  await refresh()
-  expect(calls.configRefresh).toHaveBeenCalledTimes(2)
-  expect(calls.config).toHaveBeenCalledOnce()
-  scope.stop()
-  await refresh()
-  expect(calls.configRefresh).toHaveBeenCalledTimes(2)
-})
+    if (trigger !== 'Core entry') {
+      visibility.mockReturnValue('hidden')
+      await refresh()
+      expect(calls.configRefresh).toHaveBeenCalledTimes(1)
+      visibility.mockReturnValue('visible')
+    }
+    await refresh()
+    expect(calls.configRefresh).toHaveBeenCalledTimes(2)
+    expect(calls.config).toHaveBeenCalledOnce()
+    scope.stop()
+    await refresh()
+    expect(calls.configRefresh).toHaveBeenCalledTimes(2)
+  },
+)
 
 it('loads config once after host readiness and does not poll while Core remains visible', async () => {
   vi.useFakeTimers()
@@ -306,9 +316,12 @@ it('shows an initial rules error and retries on Rules entry without restarting s
   calls.rules.mockRejectedValueOnce(new Error('rules unavailable'))
   start()
   await settle()
-  expect(calls.notify).toHaveBeenCalledWith(expect.objectContaining({
-    content: 'rules unavailable', type: 'alert-error',
-  }))
+  expect(calls.notify).toHaveBeenCalledWith(
+    expect.objectContaining({
+      content: 'rules unavailable',
+      type: 'alert-error',
+    }),
+  )
   route.value = 'rules'
   await settle()
   expect(calls.rules).toHaveBeenCalledTimes(2)
@@ -320,33 +333,45 @@ it('shows an initial rules error and retries on Rules entry without restarting s
   expect(calls.connections).toHaveBeenCalledOnce()
 })
 
-it.each(['Rules entry', 'visibility recovery'])('retries during a pending rules diagnosis on %s', async (trigger) => {
-  const { start, route } = await mountRuntime()
-  route.value = 'core'
-  const requestErrors = await import('@/helper/request-error')
-  let finishDiagnosis!: () => void
-  const diagnosis = new Promise<void>((resolve) => { finishDiagnosis = resolve })
-  const notify = vi.spyOn(requestErrors, 'notifyRequestErrorForSession').mockReturnValueOnce(diagnosis)
-  calls.rules.mockRejectedValueOnce(new Error('network error'))
-  start()
-  await settle()
-  expect(notify).toHaveBeenCalledOnce()
-  const failedAttempt = notify.mock.calls[0][1]
-  expect(failedAttempt.isCurrent()).toBe(true)
-  if (trigger === 'Rules entry') route.value = 'rules'
-  else document.dispatchEvent(new Event('visibilitychange'))
-  await settle()
-  expect(calls.rules).toHaveBeenCalledTimes(2)
-  expect(failedAttempt.isCurrent()).toBe(false)
-  finishDiagnosis()
-  await settle()
-  expect(calls.rules).toHaveBeenCalledTimes(2)
-})
+it.each(['Rules entry', 'visibility recovery'])(
+  'retries during a pending rules diagnosis on %s',
+  async (trigger) => {
+    const { start, route } = await mountRuntime()
+    route.value = 'core'
+    const requestErrors = await import('@/helper/request-error')
+    let finishDiagnosis!: () => void
+    const diagnosis = new Promise<void>((resolve) => {
+      finishDiagnosis = resolve
+    })
+    const notify = vi
+      .spyOn(requestErrors, 'notifyRequestErrorForSession')
+      .mockReturnValueOnce(diagnosis)
+    calls.rules.mockRejectedValueOnce(new Error('network error'))
+    start()
+    await settle()
+    expect(notify).toHaveBeenCalledOnce()
+    const failedAttempt = notify.mock.calls[0][1]
+    expect(failedAttempt.isCurrent()).toBe(true)
+    if (trigger === 'Rules entry') route.value = 'rules'
+    else document.dispatchEvent(new Event('visibilitychange'))
+    await settle()
+    expect(calls.rules).toHaveBeenCalledTimes(2)
+    expect(failedAttempt.isCurrent()).toBe(false)
+    finishDiagnosis()
+    await settle()
+    expect(calls.rules).toHaveBeenCalledTimes(2)
+  },
+)
 
 it('does not report a stale rules failure or retry successful rules in the new session', async () => {
   const { start, host, route } = await mountRuntime()
   let fail!: (error: Error) => void
-  calls.rules.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject }))
+  calls.rules.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject
+      }),
+  )
   start()
   await settle()
   host.runtime({ runtimeEpoch: 2 })
@@ -360,7 +385,8 @@ it('does not report a stale rules failure or retry successful rules in the new s
 })
 
 it.each(['connections', 'rules', 'proxies', 'statistics', 'logs'] as const)(
-  'retries failed %s on visibility recovery without restarting successful data', async (key) => {
+  'retries failed %s on visibility recovery without restarting successful data',
+  async (key) => {
     const { start, route } = await mountRuntime()
     route.value = 'core'
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
@@ -379,23 +405,28 @@ it.each(['connections', 'rules', 'proxies', 'statistics', 'logs'] as const)(
   },
 )
 
-it.each(['session stop', 'scope disposal'])(
-  'cancels queued startup work on %s', async (reason) => {
-    const { start, host, scope } = await mountRuntime()
-    start()
-    if (reason === 'session stop') host.runtime({ isRunning: false, apiStatus: 'idle' })
-    else scope.stop()
-    await settle()
-    for (const call of [calls.connections, calls.rules, calls.proxies, calls.statistics, calls.logs])
-      expect(call).not.toHaveBeenCalled()
-  },
-)
+it.each(['session stop', 'scope disposal'])('cancels queued startup work on %s', async (reason) => {
+  const { start, host, scope } = await mountRuntime()
+  start()
+  if (reason === 'session stop') host.runtime({ isRunning: false, apiStatus: 'idle' })
+  else scope.stop()
+  await settle()
+  for (const call of [calls.connections, calls.rules, calls.proxies, calls.statistics, calls.logs])
+    expect(call).not.toHaveBeenCalled()
+})
 
 it('does not load while stopped and an obsolete request cannot block the new session', async () => {
   const { start, host, route } = await mountRuntime(false)
   start()
   await settle()
-  for (const call of [calls.config, calls.connections, calls.rules, calls.proxies, calls.statistics, calls.logs])
+  for (const call of [
+    calls.config,
+    calls.connections,
+    calls.rules,
+    calls.proxies,
+    calls.statistics,
+    calls.logs,
+  ])
     expect(call).not.toHaveBeenCalled()
   route.value = 'core'
   await settle()

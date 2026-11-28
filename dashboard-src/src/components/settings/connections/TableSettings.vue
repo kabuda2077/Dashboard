@@ -88,9 +88,7 @@ import { ref } from 'vue'
 import Draggable from 'vuedraggable'
 
 const restOfColumns = ref(
-  connectionFieldOptions.filter(
-    (key) => !connectionTableColumns.value.includes(key),
-  ),
+  connectionFieldOptions.filter((key) => !connectionTableColumns.value.includes(key)),
 )
 
 const addColumn = (key: CONNECTIONS_TABLE_ACCESSOR_KEY) => {

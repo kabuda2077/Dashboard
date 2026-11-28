@@ -14,7 +14,9 @@ it('rejects invalid source regex imports before replacing any stored preferences
   expect(() => parseSettingsDocument({ schemaVersion: 2, preferences: invalid })).toThrow(
     'config/source-ip-label-list',
   )
-  expect(() => applyDashboardSettingsToStorage(invalid, true)).toThrow('config/source-ip-label-list')
+  expect(() => applyDashboardSettingsToStorage(invalid, true)).toThrow(
+    'config/source-ip-label-list',
+  )
   expect(localStorage.getItem('config/theme')).toBe('light')
   expect(localStorage.getItem('config/source-ip-label-list')).toBeNull()
   const valid = {
@@ -25,13 +27,22 @@ it('rejects invalid source regex imports before replacing any stored preferences
   }
   expect(parseSettingsDocument({ schemaVersion: 2, preferences: valid })).toEqual(valid)
   applyDashboardSettingsToStorage(valid)
-  expect(localStorage.getItem('config/source-ip-label-list')).toBe(valid['config/source-ip-label-list'])
+  expect(localStorage.getItem('config/source-ip-label-list')).toBe(
+    valid['config/source-ip-label-list'],
+  )
 })
 
 it('deletes exclusive labels with a removed browser backend and retains shared and global labels', () => {
   backendList.value = []
   for (const host of ['a.example', 'b.example']) {
-    addBackend({ type: 'clash', protocol: 'http', host, port: '9090', secondaryPath: '', password: '' })
+    addBackend({
+      type: 'clash',
+      protocol: 'http',
+      host,
+      port: '9090',
+      secondaryPath: '',
+      password: '',
+    })
   }
   const [a, b] = backendList.value.map((backend) => backend.uuid)
   sourceIPLabelList.value = [

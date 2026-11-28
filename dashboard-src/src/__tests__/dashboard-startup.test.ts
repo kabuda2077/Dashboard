@@ -83,7 +83,10 @@ it('commits valid legacy history preferences before loading stores or deleting c
     'config/connection-history-aggregation-type': 'destination',
     'config/connection-history-sorting': sorting,
   }
-  expect(host.post.mock.lastCall?.[0]).toMatchObject({ type: 'saveDashboardPreferences', preferences })
+  expect(host.post.mock.lastCall?.[0]).toMatchObject({
+    type: 'saveDashboardPreferences',
+    preferences,
+  })
   expect(load).not.toHaveBeenCalled()
   expect(localStorage.getItem('cache/connection-history-aggregation-type')).toBe('destination')
   host.ack('wrong-save-id')
@@ -99,33 +102,39 @@ it('commits valid legacy history preferences before loading stores or deleting c
   expect(getDashboardSettingsFromStorage()).toEqual(preferences)
   expect((await import('@/helper/dashboardStartup')).restoredPreferences).toEqual(preferences)
 })
-it.each(['failed', 'timeout'])('preserves legacy history values after a %s save and retries startup', async (failure) => {
-  const host = installHostMock()
-  const { restoreDashboardSettings } = await import('@/helper/dashboardStartup')
-  localStorage.setItem('cache/connection-history-aggregation-type', 'process')
-  localStorage.setItem('config/font', 'SystemUI')
-  const boot = restoreDashboardSettings().catch((error) => error)
-  host.bootstrap()
-  await vi.advanceTimersByTimeAsync(0)
-  if (failure === 'timeout') await vi.advanceTimersByTimeAsync(30001)
-  else host.ack(undefined, false)
-  expect(await boot).toBeInstanceOf(Error)
-  expect(localStorage.getItem('cache/connection-history-aggregation-type')).toBe('process')
-  expect(localStorage.getItem('config/connection-history-aggregation-type')).toBeNull()
-  expect(localStorage.getItem('config/font')).toBe('SystemUI')
-  const retry = restoreDashboardSettings()
-  host.bootstrap()
-  await vi.advanceTimersByTimeAsync(0)
-  host.ack()
-  await retry
-  expect(localStorage.getItem('config/connection-history-aggregation-type')).toBe('process')
-  expect(localStorage.getItem('cache/connection-history-aggregation-type')).toBeNull()
-})
+it.each(['failed', 'timeout'])(
+  'preserves legacy history values after a %s save and retries startup',
+  async (failure) => {
+    const host = installHostMock()
+    const { restoreDashboardSettings } = await import('@/helper/dashboardStartup')
+    localStorage.setItem('cache/connection-history-aggregation-type', 'process')
+    localStorage.setItem('config/font', 'SystemUI')
+    const boot = restoreDashboardSettings().catch((error) => error)
+    host.bootstrap()
+    await vi.advanceTimersByTimeAsync(0)
+    if (failure === 'timeout') await vi.advanceTimersByTimeAsync(30001)
+    else host.ack(undefined, false)
+    expect(await boot).toBeInstanceOf(Error)
+    expect(localStorage.getItem('cache/connection-history-aggregation-type')).toBe('process')
+    expect(localStorage.getItem('config/connection-history-aggregation-type')).toBeNull()
+    expect(localStorage.getItem('config/font')).toBe('SystemUI')
+    const retry = restoreDashboardSettings()
+    host.bootstrap()
+    await vi.advanceTimersByTimeAsync(0)
+    host.ack()
+    await retry
+    expect(localStorage.getItem('config/connection-history-aggregation-type')).toBe('process')
+    expect(localStorage.getItem('cache/connection-history-aggregation-type')).toBeNull()
+  },
+)
 it('prefers saved history preferences over old cache values without another host save', async () => {
   const host = installHostMock()
   const { restoreDashboardSettings } = await import('@/helper/dashboardStartup')
   localStorage.setItem('cache/connection-history-aggregation-type', 'destination')
-  localStorage.setItem('cache/connection-history-sorting', JSON.stringify([{ id: 'upload', desc: true }]))
+  localStorage.setItem(
+    'cache/connection-history-sorting',
+    JSON.stringify([{ id: 'upload', desc: true }]),
+  )
   const preferences = {
     'config/connection-history-aggregation-type': 'outbound',
     'config/connection-history-sorting': '[]',
@@ -147,7 +156,10 @@ it('migrates only the missing history key and does not promote stale local confi
   localStorage.setItem('cache/connection-history-aggregation-type', 'destination')
   localStorage.setItem('cache/connection-history-sorting', '[]')
   const boot = restoreDashboardSettings()
-  host.bootstrap(undefined, { 'config/connection-history-aggregation-type': 'outbound', 'config/unknown-future-option': 'kept' })
+  host.bootstrap(undefined, {
+    'config/connection-history-aggregation-type': 'outbound',
+    'config/unknown-future-option': 'kept',
+  })
   await vi.advanceTimersByTimeAsync(0)
   expect(host.post.mock.lastCall?.[0].preferences).toEqual({
     'config/connection-history-aggregation-type': 'outbound',
@@ -167,7 +179,9 @@ it('recovers from a local mirror failure using the committed host snapshot witho
   host.bootstrap()
   await vi.advanceTimersByTimeAsync(0)
   const persisted = { ...host.post.mock.lastCall?.[0].preferences }
-  const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => { throw new Error('Storage full') })
+  const write = vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+    throw new Error('Storage full')
+  })
   host.ack()
   await boot
   write.mockRestore()
@@ -177,7 +191,9 @@ it('recovers from a local mirror failure using the committed host snapshot witho
   host.bootstrap(undefined, persisted)
   await retry
   expect(load).toHaveBeenCalledOnce()
-  expect(host.post.mock.calls.filter(([message]) => message.type === 'saveDashboardPreferences')).toHaveLength(1)
+  expect(
+    host.post.mock.calls.filter(([message]) => message.type === 'saveDashboardPreferences'),
+  ).toHaveLength(1)
   expect(localStorage.getItem('cache/connection-history-aggregation-type')).toBeNull()
 })
 it('does not treat a completed command without saved confirmation as durable migration', async () => {
@@ -187,7 +203,12 @@ it('does not treat a completed command without saved confirmation as durable mig
   const boot = restoreDashboardSettings().catch((error) => error)
   host.bootstrap()
   await vi.advanceTimersByTimeAsync(0)
-  host.emit({ type: 'commandResult', requestId: host.post.mock.lastCall?.[0].requestId, state: makeHostSnapshot(), result: { status: 'completed', code: 'notSaved' } })
+  host.emit({
+    type: 'commandResult',
+    requestId: host.post.mock.lastCall?.[0].requestId,
+    state: makeHostSnapshot(),
+    result: { status: 'completed', code: 'notSaved' },
+  })
   expect(await boot).toBeInstanceOf(Error)
   expect(localStorage.getItem('cache/connection-history-aggregation-type')).toBe('destination')
   expect(localStorage.getItem('config/connection-history-aggregation-type')).toBeNull()

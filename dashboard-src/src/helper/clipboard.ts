@@ -7,7 +7,9 @@ export const copyText = async (text: string) => {
       await navigator.clipboard.writeText(text)
       return
     }
-  } catch { /* Try the browser's legacy copy mechanism, but check its result. */ }
+  } catch {
+    /* Try the browser's legacy copy mechanism, but check its result. */
+  }
   const previous = document.activeElement
   const area = document.createElement('textarea')
   area.value = text

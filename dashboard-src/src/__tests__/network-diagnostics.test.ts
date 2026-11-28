@@ -30,7 +30,9 @@ vi.mock('@/assembly/config', async () => {
   }
 })
 vi.mock('@/assembly/proxies', async () => ({ proxyMap: (await import('vue')).ref({}) }))
-vi.mock('@/assembly/rules', async () => ({ rules: (await import('vue')).ref([{ proxy: 'Select' }]) }))
+vi.mock('@/assembly/rules', async () => ({
+  rules: (await import('vue')).ref([{ proxy: 'Select' }]),
+}))
 vi.mock('@/store/setup', async () => ({ activeUuid: (await import('vue')).ref('fixture') }))
 vi.mock('@/store/settings', async () => ({ autoConnectionCheck: (await import('vue')).ref(true) }))
 vi.mock('@/helper/backendSession', async () => {
@@ -266,7 +268,11 @@ it('does not retest expired latency on path changes until the latency page is en
 
 it('ignores unused groups but observes the selected chain of a rule-referenced group', async () => {
   readyContext()
-  proxyMap.value.Unused = { name: 'Unused', type: 'Selector', now: 'Other' } as (typeof proxyMap.value)[string]
+  proxyMap.value.Unused = {
+    name: 'Unused',
+    type: 'Selector',
+    now: 'Other',
+  } as (typeof proxyMap.value)[string]
   mount()
   await advance()
   const exit = networkExitRevision.value
@@ -287,7 +293,11 @@ it('ignores unused groups but observes the selected chain of a rule-referenced g
 
 it('does not treat rule-list readback as another path mutation or an exit change', async () => {
   readyContext()
-  proxyMap.value.Other = { name: 'Other', type: 'Selector', now: 'Other exit' } as (typeof proxyMap.value)[string]
+  proxyMap.value.Other = {
+    name: 'Other',
+    type: 'Selector',
+    now: 'Other exit',
+  } as (typeof proxyMap.value)[string]
   rules.value = []
   mount()
   await advance()
@@ -400,7 +410,11 @@ it('merges untouched cache rows and preserves fallback history when a manual tas
 
 it('starts checks after the short debounce even if host history is still pending', async () => {
   let reply!: (result: CommandResult) => void
-  host.mockReturnValueOnce(new Promise((resolve) => { reply = resolve }))
+  host.mockReturnValueOnce(
+    new Promise((resolve) => {
+      reply = resolve
+    }),
+  )
   const stored = cache()
   readyContext()
   mount()

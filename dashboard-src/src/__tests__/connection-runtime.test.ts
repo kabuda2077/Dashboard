@@ -46,7 +46,12 @@ describe('connection runtime', () => {
     expect(store.showClosedOnly.value).toBe(true)
     expect(store.connections.value.map(({ id }) => id)).toEqual(['closed'])
     await nextTick()
-    const { getDashboardSettingsFromStorage, parseSettingsDocument, applyDashboardSettingsToStorage, clearDashboardSettingsFromStorage } = await import('@/helper/utils')
+    const {
+      getDashboardSettingsFromStorage,
+      parseSettingsDocument,
+      applyDashboardSettingsToStorage,
+      clearDashboardSettingsFromStorage,
+    } = await import('@/helper/utils')
     const saved = getDashboardSettingsFromStorage()
     expect(saved['config/connection-show-closed-only']).toBe('true')
     expect((await import('@/store/settings')).showClosedOnly).toBe(store.showClosedOnly)

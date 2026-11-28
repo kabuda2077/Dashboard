@@ -25,21 +25,28 @@ vi.mock('@/api/geoip', () => ({
   getGeoIPInfoSync: () => ({ country: '', organization: '' }),
 }))
 
-const connection = (id: string, process: string, sourceIP: string) => ({
-  id,
-  chains: ['Proxy'],
-  rule: 'Match',
-  rulePayload: '',
-  start: '2026-10-01T00:00:00Z',
-  download: 100,
-  upload: 50,
-  downloadSpeed: 0,
-  uploadSpeed: 0,
-  metadata: {
-    type: 'HTTP', network: 'tcp', host: `${id}.test`, process, sourceIP,
-    sourcePort: '12345', destinationIP: '203.0.113.1', destinationPort: '443',
-  },
-}) as Connection
+const connection = (id: string, process: string, sourceIP: string) =>
+  ({
+    id,
+    chains: ['Proxy'],
+    rule: 'Match',
+    rulePayload: '',
+    start: '2026-10-01T00:00:00Z',
+    download: 100,
+    upload: 50,
+    downloadSpeed: 0,
+    uploadSpeed: 0,
+    metadata: {
+      type: 'HTTP',
+      network: 'tcp',
+      host: `${id}.test`,
+      process,
+      sourceIP,
+      sourcePort: '12345',
+      destinationIP: '203.0.113.1',
+      destinationPort: '443',
+    },
+  }) as Connection
 
 const visibleIds = () => renderConnections.value.map(({ id }) => id)
 

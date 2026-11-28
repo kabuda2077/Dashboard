@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
 import { parseAnsiText, stripAnsi } from '@/helper/ansi'
+import { describe, expect, it } from 'vitest'
 
 describe('ANSI log colors', () => {
   it('keeps ANSI control sequences out of rendered text', () => {

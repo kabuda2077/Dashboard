@@ -34,11 +34,9 @@ const fontClassName = computed(
     FONT_CLASS_MAP[emoji.value]?.[font.value] || FONT_CLASS_MAP[EMOJIS.TWEMOJI][FONTS.SYSTEM_UI],
 )
 
-watch(
-  theme,
-  () => document.documentElement.setAttribute('data-theme', theme.value),
-  { immediate: true },
-)
+watch(theme, () => document.documentElement.setAttribute('data-theme', theme.value), {
+  immediate: true,
+})
 
 onMounted(() => {
   void importStartupSettings()

@@ -39,17 +39,27 @@ const batch = (count: number) =>
     (_, id) => ({ id: String(id), download: 1, upload: 1 }) as Connection,
   )
 
-const fixture = async (options: {
-  initialize?: boolean
-  failRead?: boolean
-  holdRead?: boolean
-  initialCount?: number
-} = {}) => {
+const fixture = async (
+  options: {
+    initialize?: boolean
+    failRead?: boolean
+    holdRead?: boolean
+    initialCount?: number
+  } = {},
+) => {
   const disk = new Map<string, string>()
   if (options.initialCount) {
-    disk.set('connection-history:A-sourceIP', JSON.stringify([
-      { key: '192.0.2.1', download: options.initialCount, upload: options.initialCount, count: options.initialCount },
-    ]))
+    disk.set(
+      'connection-history:A-sourceIP',
+      JSON.stringify([
+        {
+          key: '192.0.2.1',
+          download: options.initialCount,
+          upload: options.initialCount,
+          count: options.initialCount,
+        },
+      ]),
+    )
   }
   let failRead = options.failRead ?? false
   let failClear = false
@@ -83,13 +93,18 @@ const fixture = async (options: {
                   return
                 }
                 const entry = entries[index++]
-                cursor.result = entry ? {
-                  key: entry[0].slice(`${name}:`.length),
-                  value: { value: entry[1] },
-                  continue: () => queueMicrotask(next),
-                } : null
+                cursor.result = entry
+                  ? {
+                      key: entry[0].slice(`${name}:`.length),
+                      value: { value: entry[1] },
+                      continue: () => queueMicrotask(next),
+                    }
+                  : null
                 cursor.onsuccess?.({ target: cursor } as unknown as Event)
-                if (!entry) queueMicrotask(() => transaction.oncomplete?.call(transaction, new Event('complete')))
+                if (!entry)
+                  queueMicrotask(() =>
+                    transaction.oncomplete?.call(transaction, new Event('complete')),
+                  )
               }
               if (name === 'connection-history' && holdRead) {
                 holdRead = false
@@ -157,8 +172,12 @@ const fixture = async (options: {
     history,
     ConnectionHistoryType,
     flushLocalPersistence,
-    failRead: (value: boolean) => { failRead = value },
-    failClear: (value: boolean) => { failClear = value },
+    failRead: (value: boolean) => {
+      failRead = value
+    },
+    failClear: (value: boolean) => {
+      failClear = value
+    },
     isReadHeld: () => !!releaseRead,
     releaseRead: () => {
       expect(releaseRead).toBeDefined()
@@ -278,7 +297,9 @@ it('the closing barrier waits for an in-flight initialization and saves its queu
   const initialization = context.history.initAggregatedDataMap()
   context.history.saveConnectionHistory(batch(100))
   let flushed = false
-  const closing = context.flushLocalPersistence().then(() => { flushed = true })
+  const closing = context.flushLocalPersistence().then(() => {
+    flushed = true
+  })
   await vi.waitFor(() => expect(context.isReadHeld()).toBe(true))
   expect(flushed).toBe(false)
   expect(context.count()).toBeUndefined()
@@ -361,17 +382,26 @@ it('bounds each initialized hidden batch and treats a discarded key as new when 
   await context.switchTo('A')
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
   document.dispatchEvent(new Event('visibilitychange'))
-  const connections = batch(2001).map((connection, index) => ({
-    ...connection,
-    download: index + 1,
-    metadata: { sourceIP: `source-${index}` },
-  } as Connection))
+  const connections = batch(2001).map(
+    (connection, index) =>
+      ({
+        ...connection,
+        download: index + 1,
+        metadata: { sourceIP: `source-${index}` },
+      }) as Connection,
+  )
   context.history.saveConnectionHistory(connections.slice(0, 2000))
   context.history.saveConnectionHistory(connections.slice(2000))
-  context.history.saveConnectionHistory([{
-    ...connections[0], download: 10_000, upload: 7,
-  } as Connection])
-  expect(context.history.aggregatedDataMap.value[context.ConnectionHistoryType.SourceIP]).toEqual([])
+  context.history.saveConnectionHistory([
+    {
+      ...connections[0],
+      download: 10_000,
+      upload: 7,
+    } as Connection,
+  ])
+  expect(context.history.aggregatedDataMap.value[context.ConnectionHistoryType.SourceIP]).toEqual(
+    [],
+  )
   expect(context.count()).toBeUndefined()
 
   hidden.mockReturnValue(false)
@@ -379,12 +409,17 @@ it('bounds each initialized hidden batch and treats a discarded key as new when 
   const records = context.history.aggregatedDataMap.value[context.ConnectionHistoryType.SourceIP]
   expect(records).toHaveLength(1501)
   expect(records.find((item) => item.key === 'source-0')).toEqual({
-    key: 'source-0', download: 10_000, upload: 7, count: 1,
+    key: 'source-0',
+    download: 10_000,
+    upload: 7,
+    count: 1,
   })
   expect(records.some((item) => item.key === 'source-500')).toBe(false)
   expect(records.find((item) => item.key === 'source-501')?.download).toBe(502)
   expect(records.find((item) => item.key === 'source-2000')?.download).toBe(2001)
-  expect(context.history.aggregatedDataMap.value[context.ConnectionHistoryType.Process][0].count).toBe(2002)
+  expect(
+    context.history.aggregatedDataMap.value[context.ConnectionHistoryType.Process][0].count,
+  ).toBe(2002)
 })
 
 it('saves hidden dirty history every 30 seconds, retries a failed save, and refreshes immediately on return', async () => {
@@ -398,7 +433,8 @@ it('saves hidden dirty history every 30 seconds, retries a failed save, and refr
   expect(context.count()).toBeUndefined()
   await vi.advanceTimersByTimeAsync(1)
   expect(console.error).toHaveBeenCalledWith(
-    expect.stringContaining('Failed to save connection history'), expect.anything(),
+    expect.stringContaining('Failed to save connection history'),
+    expect.anything(),
   )
   expect(context.count()).toBeUndefined()
   context.fail(false)
@@ -417,15 +453,22 @@ it('saves hidden dirty history every 30 seconds, retries a failed save, and refr
 it('uses the existing aggregation limit for records queued during failed initialization', async () => {
   const context = await fixture({ initialize: false, failRead: true })
   await context.history.initAggregatedDataMap()
-  context.history.saveConnectionHistory(batch(2100).map((connection, index) => ({
-    ...connection,
-    metadata: { sourceIP: `source-${index}` },
-  } as Connection)))
+  context.history.saveConnectionHistory(
+    batch(2100).map(
+      (connection, index) =>
+        ({
+          ...connection,
+          metadata: { sourceIP: `source-${index}` },
+        }) as Connection,
+    ),
+  )
   context.failRead(false)
   await context.flushLocalPersistence()
   const records = context.history.aggregatedDataMap.value[context.ConnectionHistoryType.SourceIP]
   expect(records).toHaveLength(1500)
   expect(records.reduce((sum, item) => sum + item.count, 0)).toBe(1500)
   // Other dimensions still aggregate every connection under their shared key.
-  expect(context.history.aggregatedDataMap.value[context.ConnectionHistoryType.Process][0].count).toBe(2100)
+  expect(
+    context.history.aggregatedDataMap.value[context.ConnectionHistoryType.Process][0].count,
+  ).toBe(2100)
 })

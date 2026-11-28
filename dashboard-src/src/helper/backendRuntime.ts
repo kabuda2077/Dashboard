@@ -1,4 +1,9 @@
-import { fetchConfigs, resetConfigs, startConfigRuntime, stopConfigRuntime } from '@/assembly/config'
+import {
+  fetchConfigs,
+  resetConfigs,
+  startConfigRuntime,
+  stopConfigRuntime,
+} from '@/assembly/config'
 import { initLogs, resetLogs, stopLogs } from '@/assembly/logs'
 import { fetchProxies, proxyGroupList, proxyMap, resetProxies } from '@/assembly/proxies'
 import { fetchRules, resetRules } from '@/assembly/rules'

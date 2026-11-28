@@ -57,8 +57,9 @@
               {{ (showPrivacy ? entry.data.ipWithPrivacy[1] : entry.data.ip[1]) || '—' }}
               <span
                 v-if="entry.data.stale"
-                class="ml-2 text-xs text-base-content/45"
-              >{{ $t('networkIPPreviousResult') }}</span>
+                class="text-base-content/45 ml-2 text-xs"
+                >{{ $t('networkIPPreviousResult') }}</span
+              >
             </template>
             <template v-else>
               {{ $t(stateLabels[entry.data.state]) }}

@@ -208,7 +208,9 @@
     opacity 0.15s ease-out;
 }
 .nav-item {
-  transition: color 0.24s ease, background-color 0.24s ease;
+  transition:
+    color 0.24s ease,
+    background-color 0.24s ease;
 }
 @media (prefers-reduced-motion: reduce) {
   .nav-indicator-ready,

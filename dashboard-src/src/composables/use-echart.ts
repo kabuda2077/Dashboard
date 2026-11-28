@@ -10,14 +10,7 @@ import { debounce } from 'lodash'
 import type { ComputedRef, Ref } from 'vue'
 import { nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 
-echarts.use([
-  BarChart,
-  LineChart,
-  SankeyChart,
-  GridComponent,
-  TooltipComponent,
-  CanvasRenderer,
-])
+echarts.use([BarChart, LineChart, SankeyChart, GridComponent, TooltipComponent, CanvasRenderer])
 
 export type EChart = echarts.ECharts
 export type EChartOption = echarts.EChartsCoreOption
@@ -271,7 +264,8 @@ export const useEChart = (
     render,
     resize: () => {
       resize.cancel()
-      if (document.visibilityState !== 'hidden' && chartRef.value?.isConnected) chart.value?.resize()
+      if (document.visibilityState !== 'hidden' && chartRef.value?.isConnected)
+        chart.value?.resize()
     },
   }
 }

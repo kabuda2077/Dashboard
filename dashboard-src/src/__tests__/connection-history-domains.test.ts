@@ -12,16 +12,34 @@ vi.mock('@/helper', () => ({
   getConnectionSourceIP: () => '192.0.2.1',
   getProcessFromConnection: () => 'test.exe',
 }))
-beforeEach(() => { vi.resetModules(); vi.useFakeTimers() })
-afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
+beforeEach(() => {
+  vi.resetModules()
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
+})
 
 it('aggregates subdomains without merging unrelated public or private suffix domains', async () => {
   const { aggregateConnections } = await import('@/store/conn-history')
   const { ConnectionHistoryType } = await import('@/helper/indexeddb')
-  const hosts = ['www.bbc.co.uk', 'news.bbc.co.uk', 'www.amazon.co.uk', 'a.github.io', 'b.github.io']
-  const connections = hosts.map((host, index) => ({
-    id: String(index), metadata: { host }, download: 10, upload: 1,
-  }) as Connection)
+  const hosts = [
+    'www.bbc.co.uk',
+    'news.bbc.co.uk',
+    'www.amazon.co.uk',
+    'a.github.io',
+    'b.github.io',
+  ]
+  const connections = hosts.map(
+    (host, index) =>
+      ({
+        id: String(index),
+        metadata: { host },
+        download: 10,
+        upload: 1,
+      }) as Connection,
+  )
   expect(aggregateConnections(connections, ConnectionHistoryType.Destination)).toEqual([
     { key: 'bbc.co.uk', download: 20, upload: 2, count: 2 },
     { key: 'amazon.co.uk', download: 10, upload: 1, count: 1 },

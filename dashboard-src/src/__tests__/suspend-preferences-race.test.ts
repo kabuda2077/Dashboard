@@ -30,7 +30,10 @@ it('includes preference edits made after a native flush has started but before i
   host.ack(second.requestId)
   await vi.advanceTimersByTimeAsync(0)
   expect(host.post.mock.lastCall![0]).toMatchObject({
-    protocolVersion: 2, type: 'preferencesFlushed', requestId: 'native-race', value: true,
+    protocolVersion: 2,
+    type: 'preferencesFlushed',
+    requestId: 'native-race',
+    value: true,
   })
 })
 
@@ -54,7 +57,11 @@ it('refuses native release when the v2 persistence acknowledgement times out', a
   localStorage.setItem('config/theme', 'pending')
   host.emit({ type: 'flushPreferences', requestId: 'timed-out' })
   await vi.advanceTimersByTimeAsync(30001)
-  await vi.waitFor(() => expect(host.post.mock.lastCall![0]).toMatchObject({
-    type: 'preferencesFlushed', requestId: 'timed-out', value: false,
-  }))
+  await vi.waitFor(() =>
+    expect(host.post.mock.lastCall![0]).toMatchObject({
+      type: 'preferencesFlushed',
+      requestId: 'timed-out',
+      value: false,
+    }),
+  )
 })

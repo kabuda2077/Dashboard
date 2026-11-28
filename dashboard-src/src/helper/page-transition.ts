@@ -17,7 +17,10 @@ export const pageTransitionMode = computed(() =>
   isMiddleScreen.value ? undefined : ('out-in' as const),
 )
 
-export const resolvePageTransition = (to: RouteLocationNormalized, from: RouteLocationNormalized) => {
+export const resolvePageTransition = (
+  to: RouteLocationNormalized,
+  from: RouteLocationNormalized,
+) => {
   const swipeDirection = pendingSwipeDirection
   pendingSwipeDirection = ''
   const routes = renderRoutes.value
@@ -28,8 +31,13 @@ export const resolvePageTransition = (to: RouteLocationNormalized, from: RouteLo
     return
   }
   const lastIndex = routes.length - 1
-  slideDirection.value = swipeDirection ||
-    (toIndex === 0 && fromIndex === lastIndex ? 'slide-left' :
-      toIndex === lastIndex && fromIndex === 0 ? 'slide-right' :
-        toIndex < fromIndex ? 'slide-right' : 'slide-left')
+  slideDirection.value =
+    swipeDirection ||
+    (toIndex === 0 && fromIndex === lastIndex
+      ? 'slide-left'
+      : toIndex === lastIndex && fromIndex === 0
+        ? 'slide-right'
+        : toIndex < fromIndex
+          ? 'slide-right'
+          : 'slide-left')
 }

@@ -149,7 +149,6 @@ const backdropSwipeStyle = computed<CSSProperties | undefined>(() => {
   }
 })
 
-
 /*
  * .modal-open 只在弹窗「在场」期间挂着：打开时立刻加上，离场动画跑完才摘掉。
  *

@@ -129,7 +129,10 @@ it.each([
       expect(upgrade.hasAttribute('title')).toBe(false)
       expect(upgrade.getAttribute('aria-description')).toBe(t('desktop.manualCoreUpdateHint'))
       upgrade.parentElement!.dispatchEvent(new MouseEvent('mouseenter'))
-      expect(showTip).toHaveBeenLastCalledWith(expect.any(MouseEvent), t('desktop.manualCoreUpdateHint'))
+      expect(showTip).toHaveBeenLastCalledWith(
+        expect.any(MouseEvent),
+        t('desktop.manualCoreUpdateHint'),
+      )
       upgrade.parentElement!.dispatchEvent(new MouseEvent('mouseleave'))
       expect(hideTip).toHaveBeenCalledOnce()
       upgradeCore.mockClear()
@@ -143,7 +146,10 @@ it.each([
       expect(upgrade.disabled).toBe(true)
       expect(upgrade.getAttribute('aria-description')).toBe(t('desktop.unknownCoreSourceHint'))
       upgrade.parentElement!.dispatchEvent(new MouseEvent('mouseenter'))
-      expect(showTip).toHaveBeenLastCalledWith(expect.any(MouseEvent), t('desktop.unknownCoreSourceHint'))
+      expect(showTip).toHaveBeenLastCalledWith(
+        expect.any(MouseEvent),
+        t('desktop.unknownCoreSourceHint'),
+      )
       vi.mocked(postHostMessage).mockClear()
       upgrade.click()
       expect(postHostMessage).not.toHaveBeenCalled()

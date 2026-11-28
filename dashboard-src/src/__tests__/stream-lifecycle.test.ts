@@ -1,8 +1,8 @@
-import { nextTick, ref, shallowRef, type ShallowRef } from 'vue'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ConnectionsSnapshot } from '@/assembly/connections'
 import { LOG_LEVEL } from '@/constant'
 import type { Connection, Log } from '@/types'
-import type { ConnectionsSnapshot } from '@/assembly/connections'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref, shallowRef, type ShallowRef } from 'vue'
 
 describe('stream lifecycle', () => {
   afterEach(() => {
@@ -81,7 +81,9 @@ describe('stream lifecycle', () => {
       vi.advanceTimersByTime(500)
       expect(logs.value.map((log) => log.payload)).toEqual(['replacement'])
       expect(subscriptions[1]!.close).toHaveBeenCalledOnce()
-      expect(removeListener.mock.calls.filter(([name]) => name === 'visibilitychange')).toHaveLength(2)
+      expect(
+        removeListener.mock.calls.filter(([name]) => name === 'visibilitychange'),
+      ).toHaveLength(2)
       expect(vi.getTimerCount()).toBe(0)
     } finally {
       stopLogs()
@@ -90,7 +92,10 @@ describe('stream lifecycle', () => {
   it('retains paused and hidden closures, aggregates all entries, and discards old-session buffers', async () => {
     vi.resetModules()
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-    const subscriptions: { data: ShallowRef<ConnectionsSnapshot | undefined>; close: ReturnType<typeof vi.fn> }[] = []
+    const subscriptions: {
+      data: ShallowRef<ConnectionsSnapshot | undefined>
+      close: ReturnType<typeof vi.fn>
+    }[] = []
     const saveHistory = vi.fn()
     let generation = 1
     vi.doMock('@/assembly/version', () => ({ isSingBoxCore: ref(false) }))
@@ -111,12 +116,23 @@ describe('stream lifecycle', () => {
       disconnectByIdAPI: vi.fn(),
     }))
     vi.doMock('@/store/conn-history', () => ({
-      initAggregatedDataMap: vi.fn(), saveConnectionHistory: saveHistory,
+      initAggregatedDataMap: vi.fn(),
+      saveConnectionHistory: saveHistory,
     }))
-    const { initConnections, stopConnections, resetConnections, activeConnections, closedConnections, isPaused } =
-      await import('@/store/connections')
+    const {
+      initConnections,
+      stopConnections,
+      resetConnections,
+      activeConnections,
+      closedConnections,
+      isPaused,
+    } = await import('@/store/connections')
     const conn = (id: string) => ({ id }) as Connection
-    const send = async (closed: Connection[], active: Connection[] = [], index = subscriptions.length - 1) => {
+    const send = async (
+      closed: Connection[],
+      active: Connection[] = [],
+      index = subscriptions.length - 1,
+    ) => {
       subscriptions[index]!.data.value = { active, closed } as ConnectionsSnapshot
       await nextTick()
     }
@@ -153,8 +169,9 @@ describe('stream lifecycle', () => {
       await send([conn('new-visible')], [conn('new-active')])
       expect(closedConnections.value.map(({ id }) => id)).toEqual(['new-buffer', 'new-visible'])
       expect(activeConnections.value.map(({ id }) => id)).toEqual(['new-active'])
-      expect(saveHistory.mock.calls.flatMap(([batch]) => batch.map(({ id }: Connection) => id)))
-        .not.toContain('late-old-message')
+      expect(
+        saveHistory.mock.calls.flatMap(([batch]) => batch.map(({ id }: Connection) => id)),
+      ).not.toContain('late-old-message')
       isPaused.value = true
       await send([conn('stopped-buffer')])
       stopConnections()

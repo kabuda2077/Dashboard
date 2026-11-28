@@ -308,6 +308,6 @@
 }
 
 .ctrls-bar .btn.btn-circle.btn-sm {
-  @apply bg-base-100 shadow-xs hover:bg-base-200;
+  @apply bg-base-100 hover:bg-base-200 shadow-xs;
   width: 2.25rem;
 }

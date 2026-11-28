@@ -27,9 +27,7 @@
           @mouseenter="showVisibilityTip"
           @toggle="handlerGroupToggle"
         />
-        <ProxyGroupNow
-          :name="proxyGroup.name"
-        />
+        <ProxyGroupNow :name="proxyGroup.name" />
       </div>
       <div
         v-if="!twoColumnProxyGroup || displayContent"
