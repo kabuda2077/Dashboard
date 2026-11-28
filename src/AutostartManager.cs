@@ -9,7 +9,7 @@ namespace Dashboard;
 internal static class AutostartManager
 {
     internal const string TaskName = @"\Dashboard\Autostart";
-    internal const string ScheduledArguments = "--minimized --scheduled-start";
+    internal const string ScheduledArguments = LaunchArguments.Minimized + " " + LaunchArguments.ScheduledStart;
     private const int SuccessExitCode = 0;
     private const int FailureExitCode = 2;
 
@@ -17,7 +17,7 @@ internal static class AutostartManager
     {
         try
         {
-            if (expectedUserSid is not null && !string.Equals(expectedUserSid, GetCurrentUserSid(), StringComparison.Ordinal))
+            if (expectedUserSid is not null && !string.Equals(expectedUserSid, WindowsIdentityHelper.GetCurrentUserSid(), StringComparison.Ordinal))
             {
                 LogResult(operation, AutostartOperationResult.Failure("Elevation changed the Windows account; no autostart task was modified."));
                 return FailureExitCode;
@@ -43,7 +43,7 @@ internal static class AutostartManager
         return await Task.Run(async () =>
         {
             var before = ReadTaskDefinition();
-            var permission = CheckOwnership(before, Application.ExecutablePath, AppSettings.AppDirectory, GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
+            var permission = CheckOwnership(before, Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
             if (!permission.Success) return permission;
             if (!enabled && !before.Exists) return AutostartOperationResult.Ok("No current autostart task exists.");
             var result = await RunElevatedOperationAsync(enabled ? "install" : "remove").ConfigureAwait(false);
@@ -51,13 +51,13 @@ internal static class AutostartManager
             var after = ReadTaskDefinition();
             if (after.Error is not null) return AutostartOperationResult.Failure("Task operation completed but verification failed: " + after.Error);
             return FinalizeOperation(enabled, result,
-                enabled ? Status(after, Application.ExecutablePath, AppSettings.AppDirectory, GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name) : null,
+                enabled ? Status(after, Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name) : null,
                 !enabled && after.Exists);
         }).ConfigureAwait(false);
     }
 
     public static AutostartTaskStatus QueryStatus() =>
-        Status(ReadTaskDefinition(), Application.ExecutablePath, AppSettings.AppDirectory, GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
+        Status(ReadTaskDefinition(), Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
 
     private static AutostartTaskStatus Status(AutostartTaskDefinition task, string exe, string directory, string sid, string? account) =>
         task.Error is not null ? new(false, false, task.Error)
@@ -262,7 +262,7 @@ internal static class AutostartManager
         var tempPath = Path.Combine(Path.GetTempPath(), $"dashboard-autostart-{Guid.NewGuid():N}.xml");
         try
         {
-            var xml = BuildTaskXml(Application.ExecutablePath, AppSettings.AppDirectory, GetCurrentUserSid());
+            var xml = BuildTaskXml(Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid());
             File.WriteAllText(tempPath, xml, System.Text.Encoding.Unicode);
             return ChangeOwnedTask(true, ReadTaskDefinition, replaceOwned =>
             {
@@ -271,7 +271,7 @@ internal static class AutostartManager
                 if (replaceOwned) arguments.Add("/F");
                 var create = RunSchtasks(arguments);
                 return create.ExitCode == 0 ? AutostartOperationResult.Ok("Scheduled task installed.") : AutostartOperationResult.Failure(create.ErrorText);
-            }, Application.ExecutablePath, AppSettings.AppDirectory, GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
+            }, Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
         }
         finally
         {
@@ -289,7 +289,7 @@ internal static class AutostartManager
     {
         var remove = RunSchtasks(["/Delete", "/TN", TaskName, "/F"]);
         return remove.ExitCode == 0 ? AutostartOperationResult.Ok("Scheduled task removed.") : AutostartOperationResult.Failure(remove.ErrorText);
-    }, Application.ExecutablePath, AppSettings.AppDirectory, GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
+    }, Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
 
     private static async Task<AutostartOperationResult> RunElevatedOperationAsync(string operation)
     {
@@ -302,7 +302,7 @@ internal static class AutostartManager
         {
             using var process = Process.Start(new ProcessStartInfo(
                 Application.ExecutablePath,
-                $"--manage-autostart {operation} --expected-user-sid {GetCurrentUserSid()}")
+                $"{LaunchArguments.ManageAutostart} {operation} {LaunchArguments.ExpectedUserSid} {WindowsIdentityHelper.GetCurrentUserSid()}")
             {
                 WorkingDirectory = AppSettings.AppDirectory,
                 UseShellExecute = true,
@@ -369,12 +369,6 @@ internal static class AutostartManager
         {
             return new SchtasksResult(-1, "", ex.Message);
         }
-    }
-
-    private static string GetCurrentUserSid()
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        return identity.User?.Value ?? throw new InvalidOperationException("Unable to resolve the current user SID.");
     }
 
     private static string? GetValue(XElement root, XNamespace ns, params string[] path)

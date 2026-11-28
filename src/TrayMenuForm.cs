@@ -6,8 +6,6 @@ namespace Dashboard;
 public sealed class TrayMenuForm : Form
 {
     private const int CsDropShadow = 0x00020000;
-    private const int DwmWindowCornerPreference = 33;
-    private const int DwmCornerRound = 2;
     private const int CornerRadius = 14;
     private const int MenuWidth = 190;
     private const int OuterPadding = 5;
@@ -246,8 +244,8 @@ public sealed class TrayMenuForm : Form
             return;
         }
 
-        var preference = DwmCornerRound;
-        _ = DwmSetWindowAttribute(Handle, DwmWindowCornerPreference, ref preference, sizeof(int));
+        var preference = DesktopUiHelper.DwmwcpRound;
+        _ = DesktopUiHelper.DwmSetWindowAttribute(Handle, DesktopUiHelper.DwmwaWindowCornerPreference, ref preference, sizeof(int));
     }
 
     private static GraphicsPath RoundedRect(Rectangle bounds, int radius)
@@ -266,9 +264,6 @@ public sealed class TrayMenuForm : Form
         path.CloseFigure();
         return path;
     }
-
-    [DllImport("dwmapi.dll", PreserveSig = true)]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int attributeValue, int attributeSize);
 
     [DllImport("gdi32.dll")]
     private static extern bool DeleteObject(IntPtr hObject);

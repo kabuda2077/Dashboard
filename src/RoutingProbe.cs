@@ -18,17 +18,7 @@ internal sealed record RoutingProbeTarget(string Id, string Host, string Path, i
 // not to a browser request or a predicted rule/group selection.
 internal sealed class RoutingProbe
 {
-    internal static readonly RoutingProbeTarget[] Targets =
-    [
-        new("alibaba", "www.aliyun.com", "/robots.txt"),
-        new("youtube", "www.youtube.com", "/robots.txt"),
-        new("google", "www.google.com", "/robots.txt"),
-        new("telegram", "telegram.org", "/robots.txt"),
-        new("cloudflare", "www.cloudflare.com", "/cdn-cgi/trace"),
-        new("chatgpt", "chatgpt.com", "/robots.txt"),
-        new("bilibili", "www.bilibili.com", "/robots.txt"),
-        new("github", "github.com", "/robots.txt")
-    ];
+    internal static RoutingProbeTarget[] Targets => DiagnosticTargets.RoutingTargets;
     private readonly IReadOnlyList<RoutingProbeTarget> _targets;
     private readonly Func<string, SslClientAuthenticationOptions> _tls;
     private readonly TimeSpan _batchTimeout;
@@ -128,7 +118,7 @@ internal sealed class RoutingProbe
     // raw config (which can contain outbound passwords, private keys and users).
     internal static RoutingProbeInbound? CaptureSingBoxInbound(string json)
     {
-        using var document = JsonDocument.Parse(json, new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        using var document = SingBoxConfigParser.Parse(json);
         if (!document.RootElement.TryGetProperty("inbounds", out var inbounds) || inbounds.ValueKind != JsonValueKind.Array) return null;
         var candidates = new List<RoutingProbeInbound>();
         var declaredListeners = 0;

@@ -69,7 +69,7 @@ public sealed class SingleInstance : IDisposable
 
     internal static SingleInstanceNames GetNames(string? sid = null)
     {
-        sid ??= GetCurrentUserSid();
+        sid ??= WindowsIdentityHelper.GetCurrentUserSid();
         var suffix = sid.Replace('-', '.');
         return new SingleInstanceNames(
             $"Local\\Dashboard.SingleInstance.{suffix}",
@@ -211,15 +211,9 @@ public sealed class SingleInstance : IDisposable
 
     private static IEnumerable<SecurityIdentifier> GetAllowedSids()
     {
-        yield return new SecurityIdentifier(GetCurrentUserSid());
+        yield return new SecurityIdentifier(WindowsIdentityHelper.GetCurrentUserSid());
         yield return new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         yield return new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-    }
-
-    private static string GetCurrentUserSid()
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        return identity.User?.Value ?? throw new InvalidOperationException("Unable to resolve the current user SID.");
     }
 
     public void Dispose()

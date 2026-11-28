@@ -63,11 +63,6 @@ public sealed class MainForm : Form
     private const int HTBOTTOMRIGHT = 17;
 
     private const int CS_DROPSHADOW = 0x00020000;
-    private const int DWMWA_NCRENDERING_POLICY = 2;
-    private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
-    private const int DWMNCRP_ENABLED = 2;
-    private const int DWMWCP_DONOTROUND = 1;
-    private const int DWMWCP_ROUND = 2;
     private const int WS_CAPTION = 0x00C00000;
     private const int WS_THICKFRAME = 0x00040000;
     private const int WS_SYSMENU = 0x00080000;
@@ -112,7 +107,7 @@ public sealed class MainForm : Form
         Size = new Size(1360, 840);
         _trayRestoreBounds = Bounds;
         StartPosition = FormStartPosition.CenterScreen;
-        _appIcon = LoadAppIcon();
+        _appIcon = DesktopUiHelper.LoadAppIcon();
         Icon = _appIcon;
 
         BuildLayout();
@@ -689,35 +684,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private void RunOnUiThread(Action action)
-    {
-        if (IsDisposed)
-        {
-            return;
-        }
-
-        try
-        {
-            if (!IsHandleCreated)
-            {
-                return;
-            }
-
-            if (IsHandleCreated && InvokeRequired)
-            {
-                BeginInvoke(action);
-                return;
-            }
-
-            action();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-        catch (InvalidOperationException)
-        {
-        }
-    }
+    private void RunOnUiThread(Action action) => DesktopUiHelper.RunOnUiThread(this, action, requireHandle: true);
 
     private void RefreshStatus()
     {
@@ -1157,14 +1124,6 @@ public sealed class MainForm : Form
         base.Dispose(disposing);
     }
 
-    private static Icon LoadAppIcon()
-    {
-        var iconPath = Path.Combine(AppSettings.AppDirectory, "resources", "app.ico");
-        return File.Exists(iconPath)
-            ? new Icon(iconPath)
-            : Icon.ExtractAssociatedIcon(Application.ExecutablePath) ?? (Icon)SystemIcons.Application.Clone();
-    }
-
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -1179,18 +1138,18 @@ public sealed class MainForm : Form
             return;
         }
 
-        var renderingPolicy = DWMNCRP_ENABLED;
-        _ = DwmSetWindowAttribute(Handle, DWMWA_NCRENDERING_POLICY, ref renderingPolicy, sizeof(int));
+        var renderingPolicy = DesktopUiHelper.DwmncrpEnabled;
+        _ = DesktopUiHelper.DwmSetWindowAttribute(Handle, DesktopUiHelper.DwmwaNcRenderingPolicy, ref renderingPolicy, sizeof(int));
 
         var cornerPreference = WindowState == FormWindowState.Maximized
-            ? DWMWCP_DONOTROUND
-            : DWMWCP_ROUND;
-        _ = DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref cornerPreference, sizeof(int));
+            ? DesktopUiHelper.DwmwcpDoNotRound
+            : DesktopUiHelper.DwmwcpRound;
+        _ = DesktopUiHelper.DwmSetWindowAttribute(Handle, DesktopUiHelper.DwmwaWindowCornerPreference, ref cornerPreference, sizeof(int));
 
         var margins = WindowState == FormWindowState.Maximized
-            ? DwmMargins.Empty
-            : new DwmMargins(1);
-        _ = DwmExtendFrameIntoClientArea(Handle, ref margins);
+            ? DesktopUiHelper.DwmMargins.Empty
+            : new DesktopUiHelper.DwmMargins(1);
+        _ = DesktopUiHelper.DwmExtendFrameIntoClientArea(Handle, ref margins);
 
         _contentPanel.Padding = WindowState == FormWindowState.Maximized
             ? new Padding(MaximizedContentPadding)
@@ -1243,12 +1202,6 @@ public sealed class MainForm : Form
         return new Point(unchecked((short)(value & 0xffff)), unchecked((short)((value >> 16) & 0xffff)));
     }
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref DwmMargins margins);
-
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
 
@@ -1257,23 +1210,4 @@ public sealed class MainForm : Form
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DwmMargins
-    {
-        public int Left;
-        public int Right;
-        public int Top;
-        public int Bottom;
-
-        public DwmMargins(int width)
-        {
-            Left = width;
-            Right = width;
-            Top = width;
-            Bottom = width;
-        }
-
-        public static DwmMargins Empty => new();
-    }
 }
