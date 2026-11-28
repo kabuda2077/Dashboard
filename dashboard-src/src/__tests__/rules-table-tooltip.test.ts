@@ -41,7 +41,10 @@ vi.mock('@/helper/backendSession', () => ({
 }))
 vi.mock('@/helper/request-error', () => ({ notifyRequestErrorForSession: calls.notice }))
 vi.mock('@/helper/tooltip', () => ({ useTooltip: () => ({ showTip: calls.tip }) }))
-vi.mock('@/helper/utils', () => ({ fromNow: () => '' }))
+vi.mock('@/helper/utils', () => ({
+  fromNow: () => '',
+  PROXIES_PARENT_CLASS: 'proxies-scrollable-parent',
+}))
 vi.mock('@/composables/use-bounce-on-visible', () => ({ useBounceOnVisible: vi.fn() }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
@@ -50,6 +53,7 @@ vi.mock('vue-i18n', () => ({
   }),
 }))
 vi.mock('@/components/proxies/ProxyGroup.vue', () => ({ default: { render: () => null } }))
+vi.mock('@/components/proxies/ProxyGroupPanel.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/common/ProxyChainPath.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/common/HighlightText.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/common/DialogWrapper.vue', () => ({ default: { render: () => null } }))
