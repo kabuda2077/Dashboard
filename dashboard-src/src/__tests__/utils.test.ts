@@ -151,4 +151,25 @@ describe('dashboard settings storage', () => {
       },
     })
   })
+
+  it('exports dashboard settings using the dashboard-settings filename', async () => {
+    localStorage.setItem('config/default-theme', '"dark"')
+    const createObjectURL = vi.fn(() => 'blob:dashboard-settings')
+    const revokeObjectURL = vi.fn()
+    const click = vi.fn()
+    const anchor = { href: '', download: '', click } as unknown as HTMLAnchorElement
+    const createElement = vi.spyOn(document, 'createElement').mockReturnValue(anchor)
+    vi.stubGlobal('URL', { createObjectURL, revokeObjectURL })
+    try {
+      const { exportSettings } = await import('@/helper/utils')
+      exportSettings()
+      expect(anchor.download).toBe('dashboard-settings')
+      expect(anchor.href).toBe('blob:dashboard-settings')
+      expect(click).toHaveBeenCalledOnce()
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:dashboard-settings')
+    } finally {
+      createElement.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
 })

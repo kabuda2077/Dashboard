@@ -98,7 +98,7 @@ export const exportSettings = () => {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
-  a.download = 'zashboard-settings'
+  a.download = 'dashboard-settings'
   a.click()
   URL.revokeObjectURL(url)
 }

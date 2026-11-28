@@ -280,7 +280,7 @@ const en = {
   // Page controls and interaction
   independentLatencyTest: 'Independent latency test',
   independentLatencyTestTip:
-    "When enabled, the latency test will use URLs specified in the configuration file instead of zashboard's URL settings. Latency will be displayed independently based on the URLs set in policy groups.",
+    "When enabled, the latency test will use URLs specified in the configuration file instead of Dashboard's URL settings. Latency will be displayed independently based on the URLs set in policy groups.",
   search: 'Search',
   searchVisibleColumns: 'Search displayed columns',
   searchHiddenColumns: 'Search hidden columns too',
@@ -369,7 +369,7 @@ const en = {
   autoDisconnectIdleUDP: 'Auto-disconnect idle UDP connections',
   autoDisconnectIdleUDPTime: 'UDP idle time',
   autoDisconnectIdleUDPTip:
-    "When enabled, opening zashboard will close UDP connections that have been idle longer than the configured time. This can help with UDP connections that don't disconnect automatically.",
+    "When enabled, opening Dashboard will close UDP connections that have been idle longer than the configured time. This can help with UDP connections that don't disconnect automatically.",
   connectionTopology: 'Connection topology',
   applyConnectionFilter: 'Apply connection filters',
   topologyPause: 'Pause topology updates',
@@ -402,7 +402,7 @@ const en = {
   importFailed: 'Import failed, please check the URL: {url}',
   autoImportFromUrl: 'Auto-import',
   autoImportFromUrlTip:
-    'When enabled, settings will be automatically imported from the URL when opening zashboard. If the hash differs from the last imported hash, settings will be re-imported and the page will be refreshed.',
+    'When enabled, settings will be automatically imported from the URL when opening Dashboard. If the hash differs from the last imported hash, settings will be re-imported and the page will be refreshed.',
   getting: 'Getting...',
   mmdbSizeTip: 'If you are using MMDB-format GEO files, this number will be 0.',
   displayFinalOutbound: 'Show final outbound node',
