@@ -42,13 +42,11 @@ function Test-FrontendTypes {
 }
 
 function Build-Frontend {
-    $font = $env:FONT
     Push-Location (Join-Path $script:RepositoryRoot 'dashboard-src')
     try {
-        $env:FONT = 'misans'
         Invoke-Checked 'Desktop UI build' { Invoke-FrontendNode node_modules/vite/bin/vite.js build }
     }
-    finally { $env:FONT = $font; Pop-Location }
+    finally { Pop-Location }
     $target = Join-Path $script:RepositoryRoot 'resources\dashboard'
     if (Test-Path $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     New-Item -ItemType Directory -Force $target | Out-Null

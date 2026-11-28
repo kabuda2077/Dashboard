@@ -3,8 +3,6 @@ import vueJsx from '@vitejs/plugin-vue-jsx'
 import { fileURLToPath, URL } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
-const font = process.env.FONT || 'all'
-
 const fixMiSansVariableFontWeight = () => ({
   name: 'fix-misans-variable-font-weight',
   enforce: 'pre' as const,
@@ -29,9 +27,6 @@ const fixMiSansVariableFontWeight = () => ({
 
 // https://vite.dev/config/
 export default defineConfig({
-  define: {
-    __FONT__: JSON.stringify(font),
-  },
   base: './',
   plugins: [fixMiSansVariableFontWeight(), vue(), vueJsx()],
   resolve: {
