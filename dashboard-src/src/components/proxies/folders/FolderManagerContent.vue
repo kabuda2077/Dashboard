@@ -95,7 +95,7 @@ import {
 import { computed, ref, watch } from 'vue'
 import Draggable from 'vuedraggable'
 import FolderEditor from './FolderEditor.vue'
-import { displayFolderName } from './folderName'
+import { displayFolderName } from './folder-name'
 
 const editingId = ref<string | null>(null)
 const newName = ref('')

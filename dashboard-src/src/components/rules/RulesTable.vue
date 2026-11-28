@@ -6,7 +6,6 @@
     :columns="providerColumns"
     sorting-key="config/rule-providers-table-sorting"
     :estimate-size="36"
-    :get-row-key="(provider: RuleProvider) => provider.name"
   />
   <VirtualTable
     v-else
@@ -16,7 +15,6 @@
     :column-visibility="ruleColumnVisibility"
     sorting-key="config/rules-table-sorting"
     :estimate-size="36"
-    :get-row-key="ruleRowKey"
     :row-class="ruleRowClass"
     @row-click="handlerRuleClick"
   />
@@ -50,34 +48,25 @@
 </template>
 
 <script setup lang="ts">
-import { captureBackendSession } from '@/helper/backendSession'
-import { notifyRequestErrorForSession } from '@/helper/request-error'
-import { proxyGroupList } from '@/assembly/proxies'
-import {
-  fetchRules,
-  renderRules,
-  renderRulesProvider,
-  rules,
-  rulesFilter,
-  rulesTabShow,
-  updateRuleProviderAPI,
-} from '@/assembly/rules'
+import { renderRules, renderRulesProvider, rulesFilter, rulesTabShow } from '@/store/rules'
 import DialogWrapper from '@/components/common/DialogWrapper.vue'
 import HighlightText from '@/components/common/HighlightText.vue'
 import ProxyChainPath from '@/components/common/ProxyChainPath.vue'
 import VirtualTable from '@/components/common/VirtualTable.vue'
 import ProxyGroupPanel from '@/components/proxies/ProxyGroupPanel.vue'
+import { proxyGroupList } from '@/assembly/proxies'
+import { fetchRules, rules, updateRuleProvider } from '@/assembly/rules'
+import { useRuleHitTooltip } from '@/composables/use-rule-hit-tooltip'
 import {
   EMPTY_CELL,
   formatRuleHitCount,
-  formatRuleHitTime,
   getRuleSize,
   isRuleDisabled,
   isUpdateableRuleSet,
   toggleRuleDisabledWithSideEffects,
-  useRuleHitTooltip,
 } from '@/helper/rules'
 import { RULE_TAB_TYPE } from '@/constant'
+import { notifyRequestError } from '@/helper/request-error'
 import { fromNow, PROXIES_PARENT_CLASS } from '@/helper/utils'
 import { displayLatencyInRule, displayNowNodeInRule } from '@/store/settings'
 import type { Rule, RuleProvider } from '@/types'
@@ -89,34 +78,40 @@ import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
 const { showRuleHitTip } = useRuleHitTooltip()
-const ruleIndexMap = computed(() => new Map(rules.value.map((rule, index) => [rule, index + 1])))
+
+const ruleIndexMap = computed(() => {
+  const map = new Map<Rule, number>()
+
+  rules.value.forEach((rule, index) => map.set(rule, index + 1))
+
+  return map
+})
+
 const hasRuleExtra = computed(() => rules.value.some((rule) => rule.extra))
 const ruleColumnVisibility = computed(() => ({
-  hitCount: hasRuleExtra.value,
-  missCount: hasRuleExtra.value,
+  hitMiss: hasRuleExtra.value,
 }))
-const ruleRowKey = (rule: Rule) => rule.uuid || `${rule.type}:${rule.payload}:${rule.proxy}`
+
 const updatingProviders = ref<string[]>([])
 const togglingRules = ref<string[]>([])
+
+const isRuleSelectable = (rule: Rule) =>
+  proxyGroupList.value.includes(rule.proxy) && !isRuleDisabled(rule)
+
 const selectedRule = ref<Rule | null>(null)
 const selectedGroup = ref('')
 const groupDialogVisible = ref(false)
 const groupDialogTitle = computed(() => {
   const rule = selectedRule.value
 
-  return rule ? (rule.payload ? `${rule.type}: ${rule.payload}` : rule.type) : ''
+  if (!rule) {
+    return ''
+  }
+
+  return rule.payload ? `${rule.type}: ${rule.payload}` : rule.type
 })
 
-const isRuleSelectable = (rule: Rule) =>
-  proxyGroupList.value.includes(rule.proxy) && !isRuleDisabled(rule)
-const ruleRowClass = (rule: Rule) => {
-  const classes = []
-
-  if (isRuleDisabled(rule)) classes.push('opacity-50')
-  if (isRuleSelectable(rule)) classes.push('cursor-pointer')
-
-  return classes.join(' ') || undefined
-}
+const ruleRowClass = (rule: Rule) => (isRuleSelectable(rule) ? 'cursor-pointer' : undefined)
 
 const handlerRuleClick = (rule: Rule) => {
   if (!isRuleSelectable(rule)) return
@@ -130,12 +125,11 @@ const updateProviderHandler = async (name: string) => {
   if (updatingProviders.value.includes(name)) return
 
   updatingProviders.value.push(name)
-  const session = captureBackendSession()
   try {
-    await updateRuleProviderAPI(name)
-    if (session.isCurrent()) await fetchRules()
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
+    await updateRuleProvider(name)
+    await fetchRules()
+  } catch (e) {
+    notifyRequestError(e)
   } finally {
     updatingProviders.value = updatingProviders.value.filter((item) => item !== name)
   }
@@ -145,12 +139,12 @@ const toggleRuleHandler = async (rule: Rule) => {
   const key = `${rule.type}-${rule.payload}`
 
   if (togglingRules.value.includes(key)) return
+
   togglingRules.value.push(key)
-  const session = captureBackendSession()
   try {
     await toggleRuleDisabledWithSideEffects(rule)
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
+  } catch (e) {
+    notifyRequestError(e)
   } finally {
     togglingRules.value = togglingRules.value.filter((item) => item !== key)
   }
@@ -161,13 +155,12 @@ const updateButton = (name: string, onClick: () => void) =>
     'button',
     {
       class: `btn btn-circle btn-ghost btn-xs ${updatingProviders.value.includes(name) ? 'animate-spin' : ''}`,
-      disabled: updatingProviders.value.includes(name),
-      onClick: (event: MouseEvent) => {
-        event.stopPropagation()
+      onClick: (e: MouseEvent) => {
+        e.stopPropagation()
         onClick()
       },
     },
-    h(ArrowPathIcon, { class: 'h-3.5 w-3.5 opacity-60' }),
+    [h(ArrowPathIcon, { class: 'h-3.5 w-3.5 opacity-60' })],
   )
 
 const ruleColumns: ColumnDef<Rule>[] = [
@@ -176,7 +169,11 @@ const ruleColumns: ColumnDef<Rule>[] = [
     id: 'index',
     accessorFn: (rule) => ruleIndexMap.value.get(rule) ?? 0,
     cell: ({ row }) =>
-      h('span', { class: 'tabular-nums opacity-50' }, ruleIndexMap.value.get(row.original) ?? ''),
+      h(
+        'span',
+        { class: 'tabular-nums opacity-50' },
+        String(ruleIndexMap.value.get(row.original) ?? ''),
+      ),
     meta: { cellClass: 'w-12 text-right', headerClass: 'text-right' },
   },
   {
@@ -229,48 +226,34 @@ const ruleColumns: ColumnDef<Rule>[] = [
     meta: { cellClass: 'w-24 text-right', headerClass: 'text-right' },
   },
   {
-    header: () => t('hitCount'),
-    id: 'hitCount',
+    header: () => t('hitMissCount'),
+    id: 'hitMiss',
     accessorFn: (rule) => rule.extra?.hitCount ?? 0,
     cell: ({ row }) => {
-      const time = formatRuleHitTime(
-        row.original.extra?.hitCount,
-        row.original.extra?.hitAt,
-        'MM-DD HH:mm',
-      )
+      const extra = row.original.extra
 
       return h(
         'span',
         {
-          class: 'tabular-nums',
-          onMouseenter: (event: MouseEvent) => showRuleHitTip(event, row.original),
+          class: 'grid grid-cols-[1fr_auto_1fr] items-baseline tabular-nums',
+          onMouseenter: (e: MouseEvent) => showRuleHitTip(e, row.original),
         },
         [
           h(
             'span',
-            { class: row.original.extra?.hitCount ? '' : 'opacity-40' },
-            formatRuleHitCount(row.original.extra?.hitCount),
+            { class: extra?.hitCount ? 'text-right' : 'text-right opacity-40' },
+            formatRuleHitCount(extra?.hitCount),
           ),
-          time ? h('span', { class: 'ml-1 text-xs opacity-40' }, time) : null,
+          h('span', { class: 'mx-1 opacity-30' }, '/'),
+          h(
+            'span',
+            { class: extra?.missCount ? 'text-left opacity-60' : 'text-left opacity-40' },
+            formatRuleHitCount(extra?.missCount),
+          ),
         ],
       )
     },
-    meta: { cellClass: 'w-40 text-right', headerClass: 'text-right', noCellTitle: true },
-  },
-  {
-    header: () => t('missCount'),
-    id: 'missCount',
-    accessorFn: (rule) => rule.extra?.missCount ?? 0,
-    cell: ({ row }) =>
-      h(
-        'span',
-        {
-          class: row.original.extra?.missCount ? 'tabular-nums' : 'tabular-nums opacity-40',
-          onMouseenter: (event: MouseEvent) => showRuleHitTip(event, row.original),
-        },
-        formatRuleHitCount(row.original.extra?.missCount),
-      ),
-    meta: { cellClass: 'w-24 text-right', headerClass: 'text-right', noCellTitle: true },
+    meta: { cellClass: 'w-36', headerClass: 'text-center', noCellTitle: true },
   },
   {
     header: () => t('statusLabel'),
@@ -278,20 +261,17 @@ const ruleColumns: ColumnDef<Rule>[] = [
     enableSorting: false,
     cell: ({ row }) => {
       const rule = row.original
-      if (!rule.uuid && !rule.extra) return null
+
+      if (!rule.uuid && !rule.extra) {
+        return null
+      }
 
       return h('input', {
         type: 'checkbox',
         class: 'toggle toggle-sm',
         checked: !isRuleDisabled(rule),
-        disabled: togglingRules.value.includes(`${rule.type}-${rule.payload}`),
-        onClick: (event: MouseEvent) => event.stopPropagation(),
-        onChange: (event: Event) => {
-          // The browser toggles checked before change; wait for the backend value.
-          const input = event.currentTarget as HTMLInputElement
-          input.checked = !isRuleDisabled(rule)
-          void toggleRuleHandler(rule)
-        },
+        onClick: (e: MouseEvent) => e.stopPropagation(),
+        onChange: () => toggleRuleHandler(rule),
       })
     },
     meta: { cellClass: 'w-20' },

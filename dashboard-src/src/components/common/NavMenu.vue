@@ -18,13 +18,12 @@
       <li
         v-for="item in items"
         :key="item.key"
-        :data-sidebar-route="item.key"
         @mouseenter="(e) => mouseenterHandler(e, item)"
       >
         <component
           :is="item.to ? RouterLink : 'button'"
           v-bind="bindingOf(item)"
-          class="nav-item focus-visible:outline-primary w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2"
+          class="nav-item w-full text-left"
           :data-nav-key="item.key"
           :aria-label="item.label"
           @click="clickHandler(item)"
@@ -35,7 +34,6 @@
             :class="[motionOf(item.icon), { 'is-playing': playing.has(item.key) }]"
             aria-hidden="true"
             @animationend="playing.delete(item.key)"
-            @animationcancel="playing.delete(item.key)"
           />
           <span
             v-if="!collapsed"
@@ -50,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { useTooltip } from '@/helper/tooltip'
+import { useTooltip } from '@/composables/use-tooltip'
 import {
   ArrowsRightLeftIcon,
   Cog6ToothIcon,
@@ -63,7 +61,7 @@ import {
   SwatchIcon,
 } from '@heroicons/vue/24/outline'
 import { useResizeObserver } from '@vueuse/core'
-import { nextTick, onUnmounted, reactive, ref, watch, type Component } from 'vue'
+import { nextTick, reactive, ref, watch, type Component } from 'vue'
 import { RouterLink, type RouteLocationRaw } from 'vue-router'
 
 export type NavMenuItem = {
@@ -102,7 +100,6 @@ const playing = reactive(new Set<string>())
 const containerRef = ref<HTMLElement>()
 const menuRef = ref<HTMLUListElement>()
 const indicatorReady = ref(false)
-let readyFrame: number | undefined
 const indicatorStyle = ref({
   height: '0px',
   opacity: '0',
@@ -112,7 +109,7 @@ const indicatorStyle = ref({
 const { showTip } = useTooltip()
 
 const clickHandler = (item: NavMenuItem) => {
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) playing.add(item.key)
+  playing.add(item.key)
   if (!item.to) emit('select', item.key)
 }
 
@@ -128,18 +125,12 @@ const bindingOf = (item: NavMenuItem) =>
 
 const syncIndicator = () => {
   const container = containerRef.value
-  if (!container || !props.activeKey) {
-    indicatorStyle.value.opacity = '0'
-    return
-  }
+  if (!container || !props.activeKey) return
 
   const activeItem = container.querySelector<HTMLElement>(
     `[data-nav-key="${CSS.escape(props.activeKey)}"]`,
   )
-  if (!activeItem) {
-    indicatorStyle.value.opacity = '0'
-    return
-  }
+  if (!activeItem) return
 
   const containerRect = container.getBoundingClientRect()
   const itemRect = activeItem.getBoundingClientRect()
@@ -159,10 +150,8 @@ watch(
   async () => {
     await nextTick()
     syncIndicator()
-    if (readyFrame !== undefined) cancelAnimationFrame(readyFrame)
-    readyFrame = requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
       indicatorReady.value = true
-      readyFrame = undefined
     })
   },
   { immediate: true },
@@ -170,10 +159,6 @@ watch(
 
 useResizeObserver(menuRef, syncIndicator)
 useResizeObserver(containerRef, syncIndicator)
-
-onUnmounted(() => {
-  if (readyFrame !== undefined) cancelAnimationFrame(readyFrame)
-})
 
 defineExpose({ syncIndicator })
 </script>

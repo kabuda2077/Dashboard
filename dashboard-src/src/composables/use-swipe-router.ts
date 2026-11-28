@@ -1,17 +1,19 @@
-import { proxiesTabShow, proxyProviederList } from '@/assembly/proxies'
-import { ruleProviderList, rulesTabShow } from '@/assembly/rules'
+import { proxyProviederList } from '@/assembly/proxies'
+import { ruleProviderList } from '@/assembly/rules'
+import { useSettingsSection } from '@/composables/use-settings-section'
 import { CONNECTION_TAB_TYPE, PROXY_TAB_TYPE, ROUTE_NAME, RULE_TAB_TYPE } from '@/constant'
 import { renderRoutes } from '@/helper'
+import { openDialogCount } from '@/helper/dialog'
 import { setPendingSwipeDirection } from '@/helper/page-transition'
 import { isMiddleScreen } from '@/helper/utils'
 import { connectionTabShow } from '@/store/connections'
+import { proxiesTabShow } from '@/store/proxies'
+import { rulesTabShow } from '@/store/rules'
 import { swipeInPages, swipeInTabs } from '@/store/settings'
 import { useEventListener } from '@vueuse/core'
 import { flatten } from 'lodash'
-import { computed, nextTick, onScopeDispose, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-
-export const disableSwipe = ref(false)
 
 const DIRECTION_LOCK_DISTANCE = 10
 const HORIZONTAL_DOMINANCE_RATIO = 1.2
@@ -28,12 +30,6 @@ const SWIPE_CONFLICT_SELECTOR = [
   'select',
   '[contenteditable]:not([contenteditable="false"])',
   'canvas',
-  'button',
-  'a',
-  '[role="button"]',
-  '[role="combobox"]',
-  '.modal-open',
-  '.floating-menu-panel',
   '.drag-handle',
   '.folder-drag-handle',
   '[data-page-swipe-ignore]',
@@ -96,16 +92,7 @@ export const useSwipeRouter = () => {
   const pageRef = ref<HTMLElement | null>(null)
   const route = useRoute()
   const router = useRouter()
-  let disposed = false
-  const pendingAnimations = new Set<() => void>()
-  const pendingTimers = new Set<number>()
-  onScopeDispose(() => {
-    disposed = true
-    for (const finish of pendingAnimations) finish()
-    for (const timer of pendingTimers) clearTimeout(timer)
-    setPendingSwipeDirection('')
-    setOffset(0)
-  })
+  const { isSettingsSubPage, exitSection } = useSettingsSection()
 
   const swipeList = computed<SwipeEntry[]>(() => {
     return flatten(
@@ -162,6 +149,7 @@ export const useSwipeRouter = () => {
   }
 
   const canCommit = (direction: SwipeDirection) => {
+    if (isSettingsSubPage.value) return direction === 'right'
     return Boolean(resolveTarget(direction))
   }
 
@@ -169,9 +157,7 @@ export const useSwipeRouter = () => {
     return (
       isMiddleScreen.value &&
       swipeInPages.value &&
-      !disposed &&
-      !disableSwipe.value &&
-      !document.querySelector('dialog:modal, .modal-open, .floating-menu-panel') &&
+      openDialogCount.value === 0 &&
       !isTextEditingElement(document.activeElement) &&
       !hasTextSelection()
     )
@@ -197,14 +183,12 @@ export const useSwipeRouter = () => {
       const finish = () => {
         el.removeEventListener('transitionend', onEnd)
         clearTimeout(timer)
-        pendingAnimations.delete(finish)
         resolve()
       }
       const onEnd = (event: TransitionEvent) => {
         if (event.target === el && event.propertyName === 'transform') finish()
       }
 
-      pendingAnimations.add(finish)
       el.addEventListener('transitionend', onEnd)
       timer = window.setTimeout(finish, duration + 50)
       void el.offsetWidth
@@ -255,13 +239,20 @@ export const useSwipeRouter = () => {
     const width = el.clientWidth
     const exitOffset = direction === 'left' ? -width : width
 
+    if (isSettingsSubPage.value) {
+      await animateOffset(exitOffset, exitDuration(width))
+      await exitSection()
+      setOffset(0)
+      gestureState = 'idle'
+      return
+    }
+
     const target = resolveTarget(direction)
     if (!target) return settle()
 
     if (target.routeName === route.name) {
       await animateOffset(exitOffset, exitDuration(width))
-      if (disposed) return
-      await target.activate()
+      target.activate()
       await nextTick()
       setOffset(-exitOffset)
       await animateOffset(0, PAGE_DURATION)
@@ -281,12 +272,10 @@ export const useSwipeRouter = () => {
       return settle()
     }
 
-    const timer = window.setTimeout(() => {
-      pendingTimers.delete(timer)
+    window.setTimeout(() => {
       el.style.removeProperty('--swipe-offset')
       gestureState = 'idle'
     }, PAGE_DURATION)
-    pendingTimers.add(timer)
   }
 
   const onPageBeforeLeave = () => {
@@ -308,7 +297,6 @@ export const useSwipeRouter = () => {
     }
 
     const touch = event.touches[0]
-    if (!touch) return
     startX = touch.clientX
     startY = touch.clientY
     offset = 0
@@ -327,11 +315,6 @@ export const useSwipeRouter = () => {
     }
 
     const touch = event.touches[0]
-    if (!touch || !canSwipeNow()) {
-      if (gestureState === 'dragging') void settle()
-      else gestureState = 'rejected'
-      return
-    }
 
     if (gestureState === 'pending') {
       const distanceX = Math.abs(touch.clientX - startX)

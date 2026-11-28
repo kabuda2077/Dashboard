@@ -3,6 +3,10 @@ import { readonly, ref } from 'vue'
 export type ConfirmDialogOptions = {
   title?: string
   message: string
+  link?: {
+    text: string
+    url: string
+  }
   confirmText?: string
   cancelText?: string
   confirmButtonClass?: string
@@ -12,7 +16,10 @@ export type ConfirmDialogOptions = {
 export type ConfirmDialogResult = {
   confirmed: boolean
   checked: boolean
+  action: ConfirmDialogAction
 }
+
+export type ConfirmDialogAction = 'confirm' | 'cancel' | 'dismiss'
 
 type ConfirmDialogRequest = ConfirmDialogOptions & {
   resolve: (value: ConfirmDialogResult) => void
@@ -23,39 +30,27 @@ const confirmDialogQueue: ConfirmDialogRequest[] = []
 
 const showNextConfirmDialog = () => {
   if (activeConfirmDialog.value || confirmDialogQueue.length === 0) return
+
   activeConfirmDialog.value = confirmDialogQueue.shift()
 }
 
 export const confirmDialogState = readonly(activeConfirmDialog)
 
-export const showConfirmDialog = (options: ConfirmDialogOptions, signal?: AbortSignal) =>
-  new Promise<ConfirmDialogResult>((resolve) => {
-    if (signal?.aborted) {
-      resolve({ confirmed: false, checked: false })
-      return
-    }
-    const finish = (result: ConfirmDialogResult) => {
-      signal?.removeEventListener('abort', onAbort)
-      resolve(result)
-    }
-    const request = { ...options, resolve: finish }
-    const onAbort = () => {
-      const index = confirmDialogQueue.indexOf(request)
-      if (index >= 0) confirmDialogQueue.splice(index, 1)
-      if (activeConfirmDialog.value?.resolve === finish) activeConfirmDialog.value = undefined
-      finish({ confirmed: false, checked: false })
-      showNextConfirmDialog()
-    }
-    signal?.addEventListener('abort', onAbort, { once: true })
-    confirmDialogQueue.push(request)
+export const showConfirmDialog = (options: ConfirmDialogOptions) => {
+  return new Promise<ConfirmDialogResult>((resolve) => {
+    confirmDialogQueue.push({
+      ...options,
+      resolve,
+    })
     showNextConfirmDialog()
   })
+}
 
-export const resolveConfirmDialog = (confirmed: boolean, checked = false) => {
-  const current = activeConfirmDialog.value
-  if (!current) return
+export const resolveConfirmDialog = (action: ConfirmDialogAction, checked = false) => {
+  const currentConfirmDialog = activeConfirmDialog.value
+  if (!currentConfirmDialog) return
 
   activeConfirmDialog.value = undefined
-  current.resolve({ confirmed, checked })
+  currentConfirmDialog.resolve({ confirmed: action === 'confirm', checked, action })
   showNextConfirmDialog()
 }

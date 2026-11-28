@@ -1,8 +1,7 @@
 import { proxyGroupList, proxyMap } from '@/assembly/proxies'
-import { useDashboardStorage } from '@/composables/use-storage'
+import { useStorage } from '@/composables/use-storage'
 import { FOLDER_MODE, FOLDER_MODE_AUTO_THRESHOLD } from '@/constant'
 import { proxyFolderMode } from '@/store/settings'
-import { useStorage } from '@vueuse/core'
 import { v4 as uuid } from 'uuid'
 import { computed, watch } from 'vue'
 
@@ -38,7 +37,7 @@ const defaultState = (): FolderState => ({
   seeded: false,
 })
 
-export const folderState = useDashboardStorage<FolderState>(
+export const folderState = useStorage<FolderState>(
   'config/proxy-folders',
   defaultState(),
   localStorage,

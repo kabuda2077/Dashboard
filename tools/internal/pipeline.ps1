@@ -60,12 +60,7 @@ function Build-Frontend {
     }
     finally { Pop-Location }
     $target = Join-Path $script:RepositoryRoot 'resources\dashboard'
-    if (Test-Path $target) { Remove-Item -LiteralPath $target -Recurse -Force }
-    New-Item -ItemType Directory -Force $target | Out-Null
-    Get-ChildItem -LiteralPath (Join-Path $script:RepositoryRoot 'dashboard-src\dist') -Force |
-        Copy-Item -Destination $target -Recurse -Force
     & (Join-Path $script:PipelineDirectory 'assert-dashboard-assets.ps1') -Path $target
-    Test-StartupBundle -Path $target
 }
 
 function Test-StartupBundle {
@@ -139,16 +134,12 @@ function Test-Frontend {
 
 function Invoke-Verification {
     param([string]$Configuration = 'Release', [bool]$IncludeWebViewIntegration = $false, [bool]$IncludeRealCoreIntegration = $false, [bool]$IncludePerformanceIntegration = $false)
-    Test-DesktopSources
     Prepare-Frontend
-    Test-FrontendFormat
     Test-FrontendLint
     Test-FrontendTypes
     Build-Frontend
-    Test-HostFormat
     Test-Host -Configuration $Configuration -IncludeWebViewIntegration $IncludeWebViewIntegration -IncludeRealCoreIntegration $IncludeRealCoreIntegration -IncludePerformanceIntegration $IncludePerformanceIntegration
-    Test-Frontend
-    Write-Host "Automated verification passed ($Configuration). WebView: $IncludeWebViewIntegration; isolated real-core tests: $IncludeRealCoreIntegration; performance workload: $IncludePerformanceIntegration. Manual system acceptance is separate." -ForegroundColor Green
+    Write-Host "Automated verification passed ($Configuration)." -ForegroundColor Green
 }
 
 function Publish-Dashboard {

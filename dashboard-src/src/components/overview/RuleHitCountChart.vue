@@ -1,5 +1,8 @@
 <template>
-  <div class="relative h-48 w-full overflow-hidden xl:h-64">
+  <div
+    class="relative h-48 w-full overflow-hidden xl:h-64"
+    data-page-swipe-ignore
+  >
     <div
       ref="chartRef"
       class="h-full w-full"
@@ -11,10 +14,7 @@
       {{ t('noData') }}
     </div>
     <button
-      type="button"
       class="btn btn-ghost btn-xs absolute right-1 bottom-0"
-      :aria-label="t(type === 'hit' ? 'hitCount' : 'missCount')"
-      :aria-pressed="isPaused"
       @click="isPaused = !isPaused"
     >
       <component
@@ -27,13 +27,13 @@
 
 <script setup lang="ts">
 import { escapeChartHtml } from '@/components/charts/chart-tooltip'
-import { echarts, useChartTheme, useEChart, type EChartOption } from '@/composables/use-echart'
+import { useChartTheme, useEChart, echarts, type EChartOption } from '@/composables/use-echart'
 import { isMiddleScreen } from '@/helper/utils'
 import { rules } from '@/assembly/rules'
 import { PauseCircleIcon, PlayCircleIcon } from '@heroicons/vue/24/outline'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { buildRuleCountData, type RuleCountType } from './ruleHitCount'
+import { buildRuleCountData, type RuleCountType } from './rule-hit-count'
 
 const props = defineProps<{
   type: RuleCountType

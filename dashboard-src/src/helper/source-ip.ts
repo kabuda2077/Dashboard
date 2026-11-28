@@ -1,5 +1,3 @@
-import { showNotification } from '@/helper/notification'
-import { getSourceIPLabelKeyError } from '@/helper/preferenceValues'
 import { getReverseDNSHostname } from '@/helper/reverse-dns'
 import { sourceIPLabelList } from '@/store/settings'
 import { activeBackend } from '@/store/setup'
@@ -7,12 +5,11 @@ import * as ipaddr from 'ipaddr.js'
 import { watch } from 'vue'
 
 const CACHE_SIZE = 256
-const ipLabelCache = new Map<string, string>()
+const ipLabelCache = new Map<string, string | null>()
 const sourceIPMap = new Map<string, string>()
 const sourceIPRegexList: { regex: RegExp; label: string }[] = []
 type CIDREntry = { cidr: [ipaddr.IPv4 | ipaddr.IPv6, number]; label: string }
 const sourceIPCIDRList: CIDREntry[] = []
-const reportedInvalidKeys = new Set<string>()
 
 const stripZone = (ip: string) => ip.split('%')[0]!
 
@@ -23,15 +20,6 @@ const preprocessSourceIPList = () => {
   sourceIPCIDRList.length = 0
 
   for (const { key, label, scope } of sourceIPLabelList.value) {
-    const error = getSourceIPLabelKeyError(key)
-    if (error) {
-      if (!reportedInvalidKeys.has(key)) {
-        reportedInvalidKeys.add(key)
-        showNotification({ content: error, type: 'alert-error' })
-      }
-      continue
-    }
-
     if (scope && !scope.includes(activeBackend.value?.uuid as string)) {
       continue
     }
@@ -46,16 +34,14 @@ const preprocessSourceIPList = () => {
         const cidr = ipaddr.parseCIDR(key)
         sourceIPCIDRList.push({ cidr, label })
         continue
-      } catch {
-        // 无效 CIDR，忽略
-      }
+      } catch {}
     }
 
     sourceIPMap.set(stripZone(key), label)
   }
 }
 
-const cacheResult = (ip: string, label: string) => {
+const cacheResult = (ip: string, label: string | null) => {
   ipLabelCache.set(ip, label)
 
   if (ipLabelCache.size > CACHE_SIZE) {
@@ -74,9 +60,7 @@ watch(() => [sourceIPLabelList.value, activeBackend.value], preprocessSourceIPLi
   deep: true,
 })
 
-export const getIPLabelFromMap = (ip: string) => {
-  if (!ip) return ip === '' ? 'Inner' : ''
-
+const getManualIPLabel = (ip: string): string | null => {
   if (ipLabelCache.has(ip)) {
     return ipLabelCache.get(ip)!
   }
@@ -104,11 +88,20 @@ export const getIPLabelFromMap = (ip: string) => {
 
   if (addr) {
     for (const { cidr, label } of sourceIPCIDRList) {
-      if (addr.kind() === cidr[0].kind() && addr.match(cidr)) {
+      if (addr.match(cidr)) {
         return cacheResult(ip, label)
       }
     }
   }
+
+  return cacheResult(ip, null)
+}
+
+export const getIPLabelFromMap = (ip: string) => {
+  if (!ip) return ip === '' ? 'Inner' : ''
+
+  const manualLabel = getManualIPLabel(ip)
+  if (manualLabel !== null) return manualLabel
 
   return getReverseDNSHostname(ip) ?? ip
 }

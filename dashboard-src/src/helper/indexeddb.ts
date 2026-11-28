@@ -2,7 +2,6 @@ import { useStorage } from '@/composables/use-storage'
 import { customBackgroundURL } from '@/store/settings'
 import dayjs from 'dayjs'
 import { computed, ref, watch } from 'vue'
-import { registerPersistenceFlusher } from './persistenceBarrier'
 
 const useIndexedDB = (dbKey: string) => {
   const cacheMap = new Map<string, string>()
@@ -17,109 +16,85 @@ const useIndexedDB = (dbKey: string) => {
       }
       request.onsuccess = () => {
         const db = request.result
-        const fail = (error: unknown) => {
-          db.close?.()
-          reject(error)
-        }
-        try {
-          const transaction = db.transaction(dbKey, 'readonly')
-          const cursorRequest = transaction.objectStore(dbKey).openCursor()
-          const loaded = new Map<string, string>()
-          transaction.oncomplete = () => {
-            cacheMap.clear()
-            for (const [key, value] of loaded) cacheMap.set(key, value)
-            resolve(db)
-          }
-          transaction.onabort = () =>
-            fail(transaction.error ?? new Error('Local database initialization aborted.'))
-          transaction.onerror = () => fail(transaction.error ?? cursorRequest.error)
-          cursorRequest.onsuccess = (event) => {
-            const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result
+        const store = db.transaction(dbKey, 'readonly').objectStore(dbKey)
+        const cursorRequest = store.openCursor()
 
-            if (cursor) {
-              loaded.set(cursor.key as string, cursor.value.value)
-              cursor.continue()
-            }
+        cursorRequest.onsuccess = (event) => {
+          const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result
+
+          if (cursor) {
+            cacheMap.set(cursor.key as string, cursor.value.value)
+            cursor.continue()
+          } else {
+            resolve(request.result)
           }
-          cursorRequest.onerror = () => fail(cursorRequest.error)
-        } catch (error) {
-          fail(error)
         }
+        cursorRequest.onerror = () => reject(cursorRequest.error)
       }
       request.onerror = () => reject(request.error)
     })
 
-  let dbPromise: Promise<IDBDatabase> | undefined
-  const getDatabase = () => {
-    // Open lazily so an unused database cannot produce an unhandled rejection.
-    dbPromise ??= openDatabase().catch((error) => {
-      dbPromise = undefined
-      throw error
-    })
-    return dbPromise
-  }
+  const dbPromise = openDatabase()
 
   const executeTransaction = async <T>(
     mode: IDBTransactionMode,
     operation: (store: IDBObjectStore) => IDBRequest<T>,
   ) => {
-    const db = await getDatabase()
+    const db = await dbPromise
     return new Promise<T>((resolve, reject) => {
       const transaction = db.transaction(dbKey, mode)
       const store = transaction.objectStore(dbKey)
       const request = operation(store)
 
-      // Request success precedes transaction commit and can still be rolled back.
-      transaction.oncomplete = () => resolve(request.result)
-      transaction.onabort = () =>
-        reject(transaction.error ?? new Error('Local database transaction aborted.'))
-      transaction.onerror = () => reject(transaction.error ?? request.error)
+      request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
   }
 
-  let writes: Promise<void> = Promise.resolve()
-  const failures = new Map<string, unknown>()
-  const write = <T>(key: string, operation: () => Promise<T>) => {
-    const result = writes.then(operation)
-    writes = result.then(
-      () => {
-        failures.delete(key)
-      },
-      (error) => {
-        failures.set(key, error)
-      },
+  const put = async (key: string, value: string) => {
+    await dbPromise
+    cacheMap.set(key, value)
+    return executeTransaction('readwrite', (store) =>
+      store.put({
+        key,
+        value,
+      }),
     )
-    return result
   }
-  registerPersistenceFlusher(async () => {
-    await writes
-    if (failures.size)
-      throw new Error(`Local ${dbKey} data has not been saved. Retry before closing.`)
-  })
-  const put = (key: string, value: string) =>
-    write(key, async () => {
-      const result = await executeTransaction('readwrite', (store) => store.put({ key, value }))
-      cacheMap.set(key, value)
-      return result
-    })
 
   const get = async (key: string) => {
-    await getDatabase()
+    await dbPromise
     return cacheMap.get(key)
   }
 
-  const clear = () =>
-    write('*', async () => {
-      const result = await executeTransaction('readwrite', (store) => store.clear())
-      cacheMap.clear()
-      failures.clear()
-      return result
-    })
+  const clear = async () => {
+    await dbPromise
+    cacheMap.clear()
+    return executeTransaction('readwrite', (store) => store.clear())
+  }
+
+  const isExists = async (key: string) => {
+    await dbPromise
+    return cacheMap.has(key)
+  }
+
+  const del = async (key: string) => {
+    await dbPromise
+    cacheMap.delete(key)
+    return executeTransaction('readwrite', (store) => store.delete(key))
+  }
+
+  const getAllKeys = async () => {
+    await dbPromise
+    return Array.from(cacheMap.keys())
+  }
 
   return {
     put,
     get,
+    del,
+    getAllKeys,
+    isExists,
     clear,
   }
 }
@@ -135,11 +110,7 @@ export const LOCAL_IMAGE = 'local-image'
 const date = dayjs().format('YYYY-MM-DD')
 const backgroundInDB = ref('')
 const getBackgroundInDB = async () => {
-  try {
-    backgroundInDB.value = (await getBase64FromIndexedDB()) || ''
-  } catch (error) {
-    console.error('Failed to load the local background image:', error)
-  }
+  backgroundInDB.value = (await getBase64FromIndexedDB()) || ''
 }
 
 watch(
@@ -167,7 +138,6 @@ const backgroundImageSource = computed(() => {
   return `${customBackgroundURL.value}${querySeparator}v=${date}`
 })
 
-// 只有背景图实际加载成功时,才启用自定义背景相关的透明度和毛玻璃样式。
 export const backgroundImageLoaded = ref(false)
 type BackgroundLoadCache = Record<string, { date: string }>
 const backgroundLoadCache = useStorage<BackgroundLoadCache>(

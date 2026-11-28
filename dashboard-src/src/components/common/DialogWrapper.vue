@@ -1,9 +1,5 @@
 <template>
   <Teleport to="#app-content">
-    <!--
-      :duration 必须显式给：Vue 只测量根元素上的 transition，而窄布局抽屉的滑入
-      (0.35s) 比遮罩淡出 (0.25s) 长，自动推断会在 0.25s 就掐断离场动画。
-    -->
     <Transition
       name="modal"
       :duration="350"
@@ -20,14 +16,12 @@
         :aria-labelledby="title ? 'dialog-title' : undefined"
         @keydown.escape="close"
       >
-        <!-- 遮罩层，点击关闭 -->
         <div
           class="modal-backdrop w-screen"
           aria-hidden="true"
           @click="close"
         />
 
-        <!-- 弹层内容，阻止点击穿透 -->
         <div
           ref="modalBoxRef"
           class="modal-box bg-base-100 relative flex flex-col overflow-hidden p-0 outline-none max-md:max-h-[85dvh] max-md:min-h-[40dvh]"
@@ -58,10 +52,6 @@
               <XMarkIcon class="h-4 w-4" />
             </button>
           </div>
-          <!--
-            窄布局由 .modal-box 约束高度，滚动容器填满剩余空间；宽布局上限为 90dvh。
-            安全区补偿留在内部 padding，保持背景连续及最后一条内容可滚动到达。
-          -->
           <div
             v-if="isOpen"
             class="min-h-0 overflow-y-auto max-md:flex-1 md:max-h-[90dvh]"
@@ -80,10 +70,11 @@
 </template>
 
 <script setup lang="ts">
+import { useDialogOpenState } from '@/composables/use-dialog-state'
 import { XMarkIcon } from '@heroicons/vue/24/outline'
-import { computed, onBeforeUnmount, ref, watch, type CSSProperties } from 'vue'
+import { computed, ref, watch, type CSSProperties } from 'vue'
 
-const NARROW_MEDIA_QUERY = '(width < 48rem)'
+const MOBILE_MEDIA_QUERY = '(width < 48rem)'
 const DIRECTION_LOCK_DISTANCE = 10
 const VERTICAL_DOMINANCE_RATIO = 1.2
 const MIN_FLING_DISTANCE = 48
@@ -148,16 +139,8 @@ const backdropSwipeStyle = computed<CSSProperties | undefined>(() => {
   }
 })
 
-/*
- * .modal-open 只在弹窗「在场」期间挂着：打开时立刻加上，离场动画跑完才摘掉。
- *
- * 不能直接用静态 class —— 弹窗是 v-show 收起的，元素始终留在 DOM 里，而 daisyUI 的
- * :root:has(.modal-open) 整页滚动锁（base/rootscrolllock.css）不看 display，常挂的
- * .modal-open 会让 <html> 永久 overflow: hidden，关闭后也无法恢复正常滚动。
- *
- * 也不能直接绑 isOpen：daisyUI 的 .modal 基础态是 visibility: hidden + opacity: 0，
- * 关闭瞬间摘掉 .modal-open，离场动画会被一帧掐断。所以摘除推迟到 after-leave。
- */
+useDialogOpenState(isOpen)
+
 const isPresenting = ref(!!isOpen.value)
 
 const onAfterLeave = () => {
@@ -173,7 +156,6 @@ watch(isOpen, (val) => {
       modalBoxRef.value?.focus()
     })
   } else if (swipeState.value !== 'dismissing') {
-    // 通过按钮、遮罩或父组件关闭时，清掉可能尚未结束的回弹状态，交还给标准离场动画。
     resetSwipe()
   }
 })
@@ -189,8 +171,6 @@ function isAtTopOfScrollableAncestors(target: EventTarget | null) {
         (overflowY === 'auto' || overflowY === 'scroll') &&
         element.scrollHeight > element.clientHeight
 
-      // 一旦触点所在的任意滚动层还有内容可向上回滚，就把整次手势留给原生滚动。
-      // 即使它在本次手势中途滚到顶部，也不接管，避免内容突然变成拖动弹窗。
       if (isScrollable && element.scrollTop > 0) return false
     }
     element = element.parentElement
@@ -209,7 +189,7 @@ function onTouchStart(event: TouchEvent) {
 
   if (
     !isOpen.value ||
-    !window.matchMedia(NARROW_MEDIA_QUERY).matches ||
+    !window.matchMedia(MOBILE_MEDIA_QUERY).matches ||
     event.touches.length !== 1
   ) {
     swipeState.value = 'rejected'
@@ -251,7 +231,6 @@ function onTouchMove(event: TouchEvent) {
 
   if (swipeState.value !== 'dragging') return
 
-  // 只有方向锁定为「向下关闭」之后才阻止默认行为；正常的纵向滚动不受影响。
   event.preventDefault()
   swipeOffset.value = Math.max(deltaY, 0)
 }
@@ -338,18 +317,9 @@ function close() {
 function enter() {
   emits('enter')
 }
-
-onBeforeUnmount(resetSwipe)
 </script>
 
 <style scoped>
-/*
- * 动效按项目约定本该集中在 assets/styles/utilities/motion.css，这里是有意保留的例外
- * （motion.css 文件头有对应说明）：过渡类和模板耦合紧，拆开反而更难改。
- * 曲线沿用项目统一的 cubic-bezier(0.32, 0.72, 0, 1)。
- */
-
-/* 遮罩淡入淡出 */
 .modal {
   opacity: 1;
 }
@@ -363,7 +333,6 @@ onBeforeUnmount(resetSwipe)
   background-color: transparent;
 }
 
-/* 桌面端居中卡片：缩放淡入 */
 .modal-enter-active .modal-box,
 .modal-leave-active .modal-box {
   transition:
@@ -376,7 +345,6 @@ onBeforeUnmount(resetSwipe)
   transform: scale(0.95);
 }
 
-/* 窄布局底部抽屉：从窗口下缘滑入，时长与曲线和路由切换保持一致 */
 @media (width < 48rem) {
   .modal-enter-from .modal-box,
   .modal-leave-to .modal-box {
@@ -384,7 +352,6 @@ onBeforeUnmount(resetSwipe)
   }
 }
 
-/* 降级为纯淡入淡出：去掉位移与缩放，保留 opacity 以免弹窗瞬间闪现/残留 */
 @media (prefers-reduced-motion: reduce) {
   .modal-enter-active .modal-box,
   .modal-leave-active .modal-box {

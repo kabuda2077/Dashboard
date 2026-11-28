@@ -1,5 +1,8 @@
 <template>
-  <div class="flex w-full flex-col overflow-hidden">
+  <div
+    class="flex flex-col overflow-hidden"
+    data-page-swipe-ignore
+  >
     <div class="flex min-w-0 items-center gap-2 px-3 pt-2 pb-0.5">
       <span class="text-base-content/70 min-w-0 flex-1 truncate text-[11px] leading-4 font-medium">
         {{ title }}
@@ -22,8 +25,7 @@
       </span>
       <button
         v-if="showPauseButton"
-        type="button"
-        class="sidebar-chart-pause text-base-content/45 focus-visible:outline-primary flex size-4 flex-none items-center justify-center rounded transition-opacity duration-150 focus-visible:outline-2 focus-visible:outline-offset-2"
+        class="sidebar-chart-pause text-base-content/45 flex size-4 flex-none items-center justify-center rounded transition-opacity duration-150 outline-none"
         :aria-pressed="isPaused"
         :aria-label="title"
         @click="isPaused = !isPaused"
@@ -170,9 +172,7 @@ useEChart(chartRef, options, { paused: isPaused })
     opacity: 0;
   }
 
-  .sidebar-chart-row:hover .sidebar-chart-pause,
-  .sidebar-chart-pause:hover,
-  .sidebar-chart-pause:focus {
+  .sidebar-chart-row:hover .sidebar-chart-pause {
     opacity: 1;
   }
 

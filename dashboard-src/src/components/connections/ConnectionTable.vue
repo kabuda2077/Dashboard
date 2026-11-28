@@ -1,20 +1,19 @@
 <template>
-  <!-- isolate：把表内 sticky 表头的 z-30 关在自己的层叠上下文里，否则会盖住同为 z-30 的固定控制栏弹出的气泡。 -->
   <div
     ref="parentRef"
     class="base-container isolate m-3 h-full overflow-auto backdrop-blur-none!"
     :class="{
       'select-none': isDragging,
     }"
-    @touchstart.passive.stop
-    @touchmove.passive.stop
-    @touchend.passive.stop
     @mousedown="handleMouseDown"
     @mousemove="handleMouseMove"
     @mouseup="handleMouseUp"
     @mouseleave="handleMouseUp"
   >
-    <div class="bg-base-100/80 min-w-min pb-6">
+    <div
+      class="table-glass pb-6"
+      :class="isManualTable ? 'min-w-max' : 'min-w-min'"
+    >
       <table
         :class="['table', sizeOfTable, isManualTable && 'table-fixed']"
         :style="
@@ -24,7 +23,7 @@
         "
       >
         <thead
-          class="bg-base-100 border-base-300/60 sticky top-0 z-10 border-b backdrop-blur-none!"
+          class="bg-base-100 border-base-300/60 sticky top-0 z-30 border-b backdrop-blur-none!"
         >
           <tr
             v-for="headerGroup in tanstackTable.getHeaderGroups()"
@@ -130,10 +129,12 @@
           <tr
             v-for="virtualRow in virtualRows"
             :key="virtualRow.key.toString()"
-            :style="{ height: `${virtualRow.size}px` }"
+            :style="{
+              height: `${virtualRow.size}px`,
+            }"
             class="hover:bg-(--table-hover)!"
             :class="[
-              virtualRow.index % 2 === 0 ? 'bg-base-150' : 'bg-base-100',
+              virtualRow.index % 2 === 0 && 'table-row-stripe',
               !isDragging ? 'cursor-pointer' : 'cursor-grabbing',
               connectionTabShow === CONNECTION_TAB_TYPE.ALL &&
               !showClosedOnly &&
@@ -215,14 +216,15 @@
 </template>
 
 <script setup lang="ts">
-import { normalizeConnectionFields, isSupportedConnectionField } from '@/helper/connectionFields'
+import { can } from '@/assembly/backend'
 import {
-  blockConnectionByIdAPI,
-  disconnectByIdAPI,
+  blockConnectionById,
+  disconnectById,
   getConnectionDisplayValue,
 } from '@/assembly/connections'
 import { useConnections } from '@/composables/use-connections'
 import {
+  CONNECTION_GROUPABLE_KEYS,
   CONNECTION_TAB_TYPE,
   CONNECTIONS_TABLE_ACCESSOR_KEY,
   PROXY_CHAIN_DIRECTION,
@@ -237,15 +239,16 @@ import {
   getConnectionUpload,
 } from '@/helper'
 import { backgroundImage } from '@/helper/indexeddb'
-import { copyToClipboard } from '@/helper/clipboard'
-import { runManualRequest } from '@/helper/request-error'
+import { showNotification } from '@/helper/notification'
+import { notifyRequestError } from '@/helper/request-error'
+import { useStorage } from '@/composables/use-storage'
 import {
   connectionFilter,
   connectionTabShow,
   isClosedConnection,
   isClosedOnlyView,
-  showClosedOnly,
   renderConnections,
+  showClosedOnly,
 } from '@/store/connections'
 import {
   connectionTableColumns,
@@ -283,10 +286,9 @@ import {
   type SortingState,
 } from '@tanstack/vue-table'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { useDashboardStorage as useStorage } from '@/composables/use-storage'
 import dayjs from 'dayjs'
 import { twMerge } from 'tailwind-merge'
-import { computed, h, ref, watch, type VNode } from 'vue'
+import { computed, h, ref, type VNode } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HighlightText from '../common/HighlightText.vue'
 import ProxyName from '../proxies/ProxyName.vue'
@@ -330,13 +332,15 @@ const highlightedCell =
     })
   }
 
-const columns: ColumnDef<Connection>[] = [
+const columnDefinitions: ColumnDef<Connection>[] = [
   {
     header: () => t(CONNECTIONS_TABLE_ACCESSOR_KEY.Close),
     enableSorting: false,
     id: CONNECTIONS_TABLE_ACCESSOR_KEY.Close,
     cell: ({ row }) => {
-      if (isClosedConnection(row.original)) return null
+      if (isClosedConnection(row.original) || !can('connectionsClose')) {
+        return null
+      }
 
       const closeButton = h(
         'button',
@@ -346,7 +350,7 @@ const columns: ColumnDef<Connection>[] = [
             const connection = row.original
 
             e.stopPropagation()
-            void runManualRequest(() => disconnectByIdAPI(connection.id))
+            disconnectById(connection.id).catch(notifyRequestError)
           },
         },
         [
@@ -365,7 +369,7 @@ const columns: ColumnDef<Connection>[] = [
               const connection = row.original
 
               e.stopPropagation()
-              void runManualRequest(() => blockConnectionByIdAPI(connection.id))
+              blockConnectionById(connection.id).catch(notifyRequestError)
             },
           },
           [
@@ -426,7 +430,6 @@ const columns: ColumnDef<Connection>[] = [
         originChains = [originChains[0], originChains[originChains.length - 1]]
       }
 
-      // 完整显示所有代理链
       originChains.forEach((chain, index) => {
         chains.unshift(h(ProxyName, { name: chain, key: chain, filter: connectionFilter.value }))
 
@@ -563,6 +566,12 @@ const columns: ColumnDef<Connection>[] = [
   },
 ]
 
+const groupableKeySet = new Set<string>(CONNECTION_GROUPABLE_KEYS)
+const columns: ColumnDef<Connection>[] = columnDefinitions.map((column) => ({
+  ...column,
+  enableGrouping: typeof column.id === 'string' && groupableKeySet.has(column.id),
+}))
+
 const grouping = useStorage<GroupingState>('config/table-grouping', [])
 const expanded = useStorage<ExpandedState>('config/table-expanded', {})
 const sorting = useStorage<SortingState>('config/table-sorting', [])
@@ -576,7 +585,6 @@ const tanstackTable = useVueTable({
     return renderConnections.value
   },
   columns,
-  getRowId: (row) => row.id,
   columnResizeMode: 'onChange',
   columnResizeDirection: 'ltr',
   state: {
@@ -598,22 +606,19 @@ const tanstackTable = useVueTable({
       }
     },
     get grouping() {
-      return normalizeConnectionFields(grouping.value)
+      return grouping.value
     },
     get expanded() {
       return expanded.value
     },
     get sorting() {
-      return sorting.value.filter((entry) => isSupportedConnectionField(entry.id))
+      return sorting.value
     },
     get columnSizing() {
       return columnWidthMap.value
     },
     get columnPinning() {
-      return {
-        left: normalizeConnectionFields(columnPinning.value.left ?? []),
-        right: normalizeConnectionFields(columnPinning.value.right ?? []),
-      }
+      return columnPinning.value
     },
   },
   onGroupingChange: (updater) => {
@@ -668,18 +673,21 @@ const rowVirtualizerOptions = computed(() => {
     count: rows.value.length,
     getScrollElement: () => parentRef.value,
     estimateSize: () => (tableSize.value === TABLE_SIZE.LARGE ? 40 : 36),
-    getItemKey: (index: number) => rows.value[index]?.id ?? index,
     overscan: 24,
   }
 })
 
 const rowVirtualizer = useVirtualizer(rowVirtualizerOptions)
-watch(tableSize, () => rowVirtualizer.value.measure(), { flush: 'sync' })
 const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
 const paddingTop = computed(() => virtualRows.value[0]?.start ?? 0)
 const paddingBottom = computed(() => {
   const last = virtualRows.value[virtualRows.value.length - 1]
-  return last ? rowVirtualizer.value.getTotalSize() - last.end : 0
+
+  if (!last) {
+    return 0
+  }
+
+  return rowVirtualizer.value.getTotalSize() - last.end
 })
 
 const classMap = {
@@ -735,7 +743,7 @@ const isMouseDown = ref(false)
 const DRAG_THRESHOLD = Math.pow(3, 2)
 
 const handleMouseDown = (e: MouseEvent) => {
-  if (e.button !== 0) return // 只处理左键
+  if (e.button !== 0) return
   isMouseDown.value = true
   e.preventDefault()
 }
@@ -746,7 +754,6 @@ const handleMouseMove = (e: MouseEvent) => {
   const deltaX = e.movementX
   const deltaY = e.movementY
 
-  // 检查是否超过拖动阈值
   if (!isDragging.value && Math.pow(deltaX, 2) + Math.pow(deltaY, 2) > DRAG_THRESHOLD) {
     isDragging.value = true
   }
@@ -759,7 +766,6 @@ const handleMouseMove = (e: MouseEvent) => {
 }
 
 const handleMouseUp = () => {
-  // 延迟重置拖动状态，以防止在拖动结束后立即触发点击事件
   if (isDragging.value) {
     setTimeout(() => {
       isDragging.value = false
@@ -768,7 +774,33 @@ const handleMouseUp = () => {
   isMouseDown.value = false
 }
 
-// 复制功能
+const copyToClipboard = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    showNotification({
+      content: 'copySuccess',
+      type: 'alert-success',
+      timeout: 2000,
+    })
+  } catch {
+    const textArea = document.createElement('textarea')
+    textArea.value = text
+    document.body.appendChild(textArea)
+    textArea.select()
+    try {
+      document.execCommand('copy')
+      showNotification({
+        content: 'copySuccess',
+        type: 'alert-success',
+        timeout: 2000,
+      })
+    } catch (error) {
+      console.error('复制失败:', error)
+    }
+    document.body.removeChild(textArea)
+  }
+}
+
 const handleCellRightClick = (
   event: MouseEvent,
   cell: { column: { id: string }; getValue: () => unknown },

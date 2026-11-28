@@ -1,16 +1,17 @@
-import { useDashboardStorage as useStorage } from '@/composables/use-storage'
+import { useStorage } from '@/composables/use-storage'
+import { DEFAULT_SETTINGS_MENU_ORDER } from '@/config/settings-items'
 import {
   ALL_THEME,
-  CONNECTIONS_TABLE_ACCESSOR_KEY,
   CONNECTION_DISPLAY_STYLE,
+  CONNECTIONS_TABLE_ACCESSOR_KEY,
   DETAILED_CARD_STYLE,
   EMOJIS,
   FOLDER_MODE,
   FONTS,
   GEOIP_ASN_DATABASE_URL,
   GEOIP_COUNTRY_DATABASE_URL,
-  GLOBAL,
   IP_INFO_API,
+  IS_APPLE_DEVICE,
   LANG,
   LIST_DISPLAY_STYLE,
   OVERVIEW_CARD,
@@ -19,18 +20,98 @@ import {
   PROXY_PREVIEW_TYPE,
   PROXY_SEARCH_MODE,
   PROXY_SORT_TYPE,
+  SETTINGS_MENU_KEY,
   SPEEDTEST_MODE,
   TABLE_SIZE,
   TABLE_WIDTH_MODE,
   TEST_URL,
   type THEME,
 } from '@/constant'
-import { normalizeConnectionCardLines, normalizeConnectionFields } from '@/helper/connectionFields'
 import { getMinCardWidth, isMiddleScreen, isPreferredDark } from '@/helper/utils'
 import type { SourceIPLabel } from '@/types'
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
 
-// global
+const migrateLegacyStorageKey = (legacyKey: string, nextKey: string) => {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  const legacyValue = localStorage.getItem(legacyKey)
+  const nextValue = localStorage.getItem(nextKey)
+
+  if (legacyValue !== null && nextValue === null) {
+    localStorage.setItem(nextKey, legacyValue)
+  }
+  localStorage.removeItem(legacyKey)
+}
+
+migrateLegacyStorageKey('config/show-seleted-for-now-node', 'config/show-selected-for-now-node')
+migrateLegacyStorageKey('config/use-connecticon-card', 'config/use-connection-card')
+migrateLegacyStorageKey('config/connecticon-table-size', 'config/connection-table-size')
+migrateLegacyStorageKey('config/ipv6-map', 'cache/ipv6-map')
+migrateLegacyStorageKey('config/collapse-group-map', 'cache/collapse-group-map')
+migrateLegacyStorageKey('config/log-search-history', 'cache/log-search-history')
+
+const migrateLegacyConnectionDisplayStyle = () => {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  const nextKey = 'config/connection-display-style'
+  const nextValue = localStorage.getItem(nextKey)
+  const legacyKey = 'config/use-connection-card'
+
+  if (nextValue !== null) {
+    return
+  }
+
+  const legacyValue = localStorage.getItem(legacyKey)
+
+  if (legacyValue === 'true' || legacyValue === 'false') {
+    localStorage.setItem(
+      nextKey,
+      legacyValue === 'true' ? CONNECTION_DISPLAY_STYLE.CARD : CONNECTION_DISPLAY_STYLE.TABLE,
+    )
+  }
+
+  localStorage.removeItem(legacyKey)
+}
+
+migrateLegacyConnectionDisplayStyle()
+
+const migrateIPAPISettings = () => {
+  if (typeof window === 'undefined') {
+    return
+  }
+
+  const globalAPI = localStorage.getItem('config/geoip-info-api')
+  const secondaryKey = 'config/ip-check-secondary-api'
+
+  if (
+    localStorage.getItem(secondaryKey) === null &&
+    globalAPI !== IP_INFO_API.IPIP &&
+    Object.values(IP_INFO_API).includes(globalAPI as IP_INFO_API)
+  ) {
+    localStorage.setItem(secondaryKey, globalAPI as string)
+  }
+
+  const legacyEarthKey = 'config/earth-origin-source'
+  const earthKey = 'config/earth-ip-info-api'
+  const legacyEarthSource = localStorage.getItem(legacyEarthKey)
+
+  if (localStorage.getItem(earthKey) === null) {
+    if (legacyEarthSource === 'china') {
+      localStorage.setItem(earthKey, IP_INFO_API.IPIP)
+    } else if (legacyEarthSource === 'global') {
+      localStorage.setItem(earthKey, IP_INFO_API.IPSB)
+    }
+  }
+
+  localStorage.removeItem(legacyEarthKey)
+}
+
+migrateIPAPISettings()
+
 export const defaultTheme = useStorage<string>('config/default-theme', 'light')
 export const darkTheme = useStorage<string>('config/dark-theme', 'dark')
 export const autoTheme = useStorage<boolean>('config/auto-theme', true)
@@ -42,12 +123,32 @@ export const theme = computed(() => {
 })
 export const customThemes = useStorage<THEME[]>('config/custom-themes', [])
 
-const validTheme = (value: string, fallback: string) =>
-  [...ALL_THEME, ...customThemes.value.map((item) => item.name)].includes(value) ? value : fallback
-const validDefaultTheme = validTheme(defaultTheme.value, 'light')
-if (validDefaultTheme !== defaultTheme.value) defaultTheme.value = validDefaultTheme
-const validDarkTheme = validTheme(darkTheme.value, 'dark')
-if (validDarkTheme !== darkTheme.value) darkTheme.value = validDarkTheme
+const replaceLegacyTheme = (theme: string, defaultTheme: string) => {
+  const legacyThemeReplacements: Record<string, string> = {
+    'dark-apple': 'dark',
+    lofi: 'light',
+    wireframe: 'light',
+    black: 'dark-neutral',
+    business: 'dark-neutral',
+  }
+
+  if (theme in legacyThemeReplacements) {
+    return legacyThemeReplacements[theme]
+  }
+  if ([...ALL_THEME, ...customThemes.value.map((theme) => theme.name)].includes(theme)) {
+    return theme
+  }
+  return defaultTheme
+}
+
+const migratedDefaultTheme = replaceLegacyTheme(defaultTheme.value, 'light')
+if (migratedDefaultTheme !== defaultTheme.value) {
+  defaultTheme.value = migratedDefaultTheme
+}
+const migratedDarkTheme = replaceLegacyTheme(darkTheme.value, 'dark')
+if (migratedDarkTheme !== darkTheme.value) {
+  darkTheme.value = migratedDarkTheme
+}
 
 export const language = useStorage<LANG>(
   'config/language',
@@ -68,18 +169,39 @@ export const isSidebarCollapsed = computed({
     isSidebarCollapsedConfig.value = value
   },
 })
-export const font = useStorage<FONTS>('config/font', FONTS.MI_SANS)
-export const emoji = useStorage<EMOJIS>('config/emoji', EMOJIS.NOTO_COLOR_EMOJI)
+const fontConfig = useStorage<FONTS>('config/font', FONTS.MI_SANS)
+export const font = computed({
+  get: () => {
+    const mode = import.meta.env.MODE
+    if (Object.values(FONTS).includes(mode as FONTS)) {
+      return mode as FONTS
+    }
+    return fontConfig.value
+  },
+  set: (val) => {
+    fontConfig.value = val
+  },
+})
+export const emoji = useStorage<EMOJIS>(
+  'config/emoji',
+  IS_APPLE_DEVICE ? EMOJIS.TWEMOJI : EMOJIS.NOTO_COLOR_EMOJI,
+)
 export const customBackgroundURL = useStorage('config/custom-background-image', '')
 export const customCSS = useStorage('config/custom-css', '')
 export const dashboardTransparent = useStorage('config/dashboard-transparent', 90)
+export const autoUpgradeDashboard = useStorage('config/auto-upgrade', false)
 export const checkUpgradeCore = useStorage('config/check-upgrade-core', true)
 export const autoUpgradeCore = useStorage('config/auto-upgrade-core', false)
 export const swipeInPages = useStorage('config/swipe-in-pages', true)
 export const swipeInTabs = useStorage('config/swipe-in-tabs', false)
+export const disablePullToRefresh = useStorage('config/disable-pull-to-refresh', true)
+export const displayAllFeatures = useStorage('config/display-all-features', false)
 export const blurIntensity = useStorage('config/blur-intensity', 10)
 export const scrollAnimationEffect = useStorage('config/scroll-animation-effect', true)
-export const IPInfoAPI = useStorage('config/geoip-info-api', IP_INFO_API.IPSB)
+export const IPInfoAPI = useStorage<IP_INFO_API>('config/geoip-info-api', IP_INFO_API.IPSB)
+if (IPInfoAPI.value === IP_INFO_API.IPIP) {
+  IPInfoAPI.value = IP_INFO_API.IPSB
+}
 export const geoipCountryDatabaseURL = useStorage(
   'config/geoip-country-database-url',
   GEOIP_COUNTRY_DATABASE_URL,
@@ -92,9 +214,16 @@ export const autoDisconnectIdleUDP = useStorage('config/auto-disconnect-idle-udp
 export const autoDisconnectIdleUDPTime = useStorage('config/auto-disconnect-idle-udp-time', 300)
 export const keyboardShortcuts = useStorage<Record<string, string>>('config/keyboard-shortcuts', {})
 
-// overview
-export const splitOverviewPage = useStorage('config/split-overview-page', true)
+export const splitOverviewPage = useStorage('config/split-overview-page', false)
 export const autoIPCheck = useStorage('config/auto-ip-check', true)
+export const ipCheckPrimaryAPI = useStorage<IP_INFO_API>(
+  'config/ip-check-primary-api',
+  IP_INFO_API.IPIP,
+)
+export const ipCheckSecondaryAPI = useStorage<IP_INFO_API>(
+  'config/ip-check-secondary-api',
+  IP_INFO_API.IPSB,
+)
 export const autoConnectionCheck = useStorage('config/auto-connection-check', true)
 export const showStatisticsWhenSidebarCollapsed = useStorage(
   'config/show-statistics-when-sidebar-collapsed',
@@ -107,10 +236,6 @@ export const numberOfChartsInSidebar = useStorage<1 | 2 | 3>(
 const defaultOverviewCardOrder: { card: OVERVIEW_CARD; visible: boolean }[] = [
   {
     card: OVERVIEW_CARD.ChartsCard,
-    visible: true,
-  },
-  {
-    card: OVERVIEW_CARD.NetworkCard,
     visible: true,
   },
   {
@@ -136,25 +261,27 @@ export const overviewCardOrder = useStorage<{ card: OVERVIEW_CARD; visible: bool
   defaultOverviewCardOrder,
 )
 
-// 确保所有卡片都在配置中，缺失的卡片添加到末尾
 const allCardTypes = Object.values(OVERVIEW_CARD)
-const existingCardTypes = new Set(overviewCardOrder.value.map((item) => item.card))
+const validCardTypeSet = new Set<string>(allCardTypes)
+const filteredExisting = overviewCardOrder.value.filter((item) => validCardTypeSet.has(item.card))
+const existingCardTypes = new Set(filteredExisting.map((item) => item.card))
 const missingCards = allCardTypes.filter((card) => !existingCardTypes.has(card))
 
-if (missingCards.length > 0) {
-  const newCards = missingCards.map((card) => ({
-    card,
-    visible: true,
-  }))
-  overviewCardOrder.value = [...overviewCardOrder.value, ...newCards]
+if (filteredExisting.length !== overviewCardOrder.value.length || missingCards.length > 0) {
+  overviewCardOrder.value = [
+    ...filteredExisting,
+    ...missingCards.map((card) => ({ card, visible: true })),
+  ]
 }
 
+export const earthIPInfoAPI = useStorage<IP_INFO_API>('config/earth-ip-info-api', IP_INFO_API.IPIP)
+export const earthVisualMode = useStorage<'flat' | 'space'>('config/earth-visual-mode', 'flat')
+export const earthProjection = useStorage<'3d' | '2d'>('config/earth-projection', '3d')
 export const topologyApplyConnectionFilter = useStorage(
   'config/topology-apply-connection-filter',
   true,
 )
 
-// proxies
 export const collapseGroupMap = useStorage<Record<string, boolean>>('cache/collapse-group-map', {})
 export const proxyGroupFilterMap = useStorage<Record<string, string>>(
   'cache/proxy-group-filter-map',
@@ -207,8 +334,7 @@ export const minProxyCardWidth = useStorage<number>(
 )
 export const manageHiddenGroup = useStorage('config/manage-hidden-group-mode', false)
 
-export const displayGlobalByMode = useStorage('config/display-global-by-mode', true)
-export const customGlobalNode = useStorage('config/custom-global-node-name', GLOBAL)
+export const displayGlobalByMode = useStorage('config/display-global-by-mode', false)
 
 export const proxyGroupIconSize = useStorage('config/proxy-group-icon-size', 24)
 export const proxyGroupIconMargin = useStorage('config/proxy-group-icon-margin', 6)
@@ -229,8 +355,6 @@ export const groupTestUrls = useStorage<
   }[]
 >('config/group-test-urls', [])
 
-// connections
-export const showClosedOnly = useStorage<boolean>('config/connection-show-closed-only', false)
 export const connectionDisplayStyle = useStorage<CONNECTION_DISPLAY_STYLE>(
   'config/connection-display-style',
   CONNECTION_DISPLAY_STYLE.AUTO,
@@ -271,30 +395,9 @@ export const connectionCardLines = useStorage<CONNECTIONS_TABLE_ACCESSOR_KEY[][]
   DETAILED_CARD_STYLE,
 )
 
-// Normalize both stored preferences and later host/import updates before rendering.
-watch(
-  connectionTableColumns,
-  (fields) => {
-    const next = normalizeConnectionFields(fields)
-    if (next.length !== fields.length) {
-      connectionTableColumns.value = next.length ? next : [CONNECTIONS_TABLE_ACCESSOR_KEY.Host]
-    }
-  },
-  { immediate: true, deep: true, flush: 'sync' },
-)
-watch(
-  connectionCardLines,
-  (lines) => {
-    const next = normalizeConnectionCardLines(lines)
-    if (JSON.stringify(next) !== JSON.stringify(lines)) connectionCardLines.value = next
-  },
-  { immediate: true, deep: true, flush: 'sync' },
-)
-
 export const sourceIPLabelList = useStorage<SourceIPLabel[]>('config/source-ip-label-list', [])
 export const resolveClientHostname = useStorage('config/resolve-client-hostname', false)
 
-// rules
 export const displayNowNodeInRule = useStorage('config/display-now-node-in-rule', true)
 export const displayLatencyInRule = useStorage('config/display-latency-in-rule', true)
 export const disconnectOnRuleDisable = useStorage('config/disconnect-on-rule-disable', true)
@@ -303,10 +406,19 @@ export const ruleDisplayStyle = useStorage<LIST_DISPLAY_STYLE>(
   LIST_DISPLAY_STYLE.CARD,
 )
 
-// logs
 export const logRetentionLimit = useStorage<number>('config/log-retention-limit', 1000)
 export const logDisplayStyle = useStorage<LIST_DISPLAY_STYLE>(
   'config/log-display-style',
   LIST_DISPLAY_STYLE.CARD,
 )
 export const logSearchHistory = useStorage<string[]>('cache/log-search-history', [])
+
+export const hiddenSettingsItems = useStorage<Record<string, boolean>>(
+  'config/hidden-settings-items',
+  {},
+)
+
+export const settingsMenuOrder = useStorage<SETTINGS_MENU_KEY[]>(
+  'config/settings-menu-order',
+  DEFAULT_SETTINGS_MENU_ORDER,
+)

@@ -1,0 +1,28 @@
+.desktop-titlebar {
+  height: 2.25rem;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.desktop-window-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.25rem;
+  color: color-mix(in srgb, var(--color-base-content) 75%, transparent);
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+  cursor: pointer;
+}
+
+.desktop-window-btn:hover {
+  background-color: color-mix(in srgb, var(--color-base-content) 10%, transparent);
+  color: var(--color-base-content);
+}
+
+.desktop-window-btn-close:hover {
+  background-color: #e81123;
+  color: #ffffff;
+}

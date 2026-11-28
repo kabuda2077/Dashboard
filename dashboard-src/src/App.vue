@@ -1,22 +1,29 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, type Ref, watch } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
-import { startBackendRuntime } from '@/helper/backendRuntime'
+import './assembly/session'
+import './store/conn-history'
+import { computed, onMounted, onUnmounted, ref, type Ref, watch } from 'vue'
+import { RouterView } from 'vue-router'
 import ConfirmDialogHost from './components/common/ConfirmDialogHost.vue'
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useKeyboard } from './composables/use-keyboard'
-import { importStartupSettings } from './helper/appStartup'
+import { useOverscrollLock } from './composables/use-overscroll-lock'
+import { useThemeColor } from './composables/use-theme-color'
 import { EMOJIS, FONTS } from './constant'
+import {
+  hostState,
+  initHostBridge,
+  postWindowCommand,
+  syncHostLanguage,
+} from './desktop/hostBridge'
+import WindowControls from './desktop/WindowControls.vue'
 import { backgroundImage } from './helper/indexeddb'
 import { initNotification } from './helper/notification'
-import { emoji, font, theme } from './store/settings'
+import { emoji, font, language, theme } from './store/settings'
+
+const app = ref<HTMLElement>()
 const toast = ref<HTMLElement>()
 
 initNotification(toast as Ref<HTMLElement>)
-useAppearanceVars()
-useKeyboard()
-const runtimeRoute = useRoute()
-startBackendRuntime(() => runtimeRoute.name)
 
 const FONT_CLASS_MAP = {
   [EMOJIS.TWEMOJI]: {
@@ -29,31 +36,124 @@ const FONT_CLASS_MAP = {
   },
 } as const
 
-const fontClassName = computed(
-  () =>
-    FONT_CLASS_MAP[emoji.value]?.[font.value] || FONT_CLASS_MAP[EMOJIS.TWEMOJI][FONTS.SYSTEM_UI],
+const fontClassName = computed(() => {
+  return (
+    FONT_CLASS_MAP[emoji.value]?.[font.value] || FONT_CLASS_MAP[EMOJIS.TWEMOJI][FONTS.SYSTEM_UI]
+  )
+})
+
+const { setThemeColor } = useThemeColor(app)
+
+useOverscrollLock()
+
+watch(
+  theme,
+  () => {
+    document.documentElement.setAttribute('data-theme', theme.value)
+    setThemeColor()
+  },
+  {
+    immediate: true,
+  },
 )
 
-watch(theme, () => document.documentElement.setAttribute('data-theme', theme.value), {
-  immediate: true,
-})
+watch(
+  language,
+  (next) => {
+    void syncHostLanguage(next)
+  },
+  { immediate: true },
+)
+
+const RESIZE_BORDER = 6
+const RESIZE_CURSORS: Record<string, string> = {
+  topLeft: 'nwse-resize',
+  bottomRight: 'nwse-resize',
+  topRight: 'nesw-resize',
+  bottomLeft: 'nesw-resize',
+  left: 'ew-resize',
+  right: 'ew-resize',
+  top: 'ns-resize',
+  bottom: 'ns-resize',
+}
+
+const getResizeEdge = (event: MouseEvent): string | null => {
+  if (hostState.windowMaximized) return null
+  const left = event.clientX <= RESIZE_BORDER
+  const right = window.innerWidth - event.clientX <= RESIZE_BORDER
+  const top = event.clientY <= RESIZE_BORDER
+  const bottom = window.innerHeight - event.clientY <= RESIZE_BORDER
+  if (top && left) return 'topLeft'
+  if (top && right) return 'topRight'
+  if (bottom && left) return 'bottomLeft'
+  if (bottom && right) return 'bottomRight'
+  if (left) return 'left'
+  if (right) return 'right'
+  if (top) return 'top'
+  if (bottom) return 'bottom'
+  return null
+}
+
+const onWindowMouseMove = (event: MouseEvent) => {
+  const edge = getResizeEdge(event)
+  document.documentElement.style.cursor = edge ? RESIZE_CURSORS[edge] : ''
+}
+
+const onWindowMouseDown = (event: MouseEvent) => {
+  if (event.button !== 0) return
+  const edge = getResizeEdge(event)
+  if (!edge) return
+  event.preventDefault()
+  postWindowCommand('windowResize', edge)
+}
 
 onMounted(() => {
-  void importStartupSettings()
+  initHostBridge()
+  window.addEventListener('mousemove', onWindowMouseMove, true)
+  window.addEventListener('mousedown', onWindowMouseDown, true)
 })
+
+onUnmounted(() => {
+  window.removeEventListener('mousemove', onWindowMouseMove, true)
+  window.removeEventListener('mousedown', onWindowMouseDown, true)
+  document.documentElement.style.cursor = ''
+})
+
+const onTitlebarMouseDown = (event: MouseEvent) => {
+  if (event.button !== 0) return
+  postWindowCommand('windowDrag')
+}
+
+const onTitlebarDblClick = () => {
+  postWindowCommand('windowToggleMaximize')
+}
+
+useAppearanceVars()
+useKeyboard()
 </script>
 
 <template>
   <div
+    ref="app"
     id="app-content"
     :class="[
-      'bg-base-100 flex w-screen overflow-hidden',
+      'bg-base-100 flex h-screen w-screen flex-col overflow-hidden',
       fontClassName,
       backgroundImage && 'custom-background bg-cover bg-center',
     ]"
-    :style="[backgroundImage, { height: 'var(--app-height, 100dvh)' }]"
+    :style="[backgroundImage]"
   >
-    <RouterView />
+    <header
+      class="desktop-titlebar border-base-300/40 bg-base-200/95 flex shrink-0 items-center justify-between border-b pl-3"
+      @mousedown="onTitlebarMouseDown"
+      @dblclick="onTitlebarDblClick"
+    >
+      <span class="text-base-content/75 text-xs font-semibold tracking-wide">Dashboard</span>
+      <WindowControls />
+    </header>
+    <div class="relative min-h-0 flex-1 overflow-hidden">
+      <RouterView />
+    </div>
     <ConfirmDialogHost />
     <div
       ref="toast"
@@ -65,21 +165,14 @@ onMounted(() => {
 <style>
 .app-toast-region {
   position: fixed;
-  top: calc(0.75rem + env(safe-area-inset-top, 0px));
-  right: calc(0.75rem + env(safe-area-inset-right, 0px));
+  top: 2.75rem;
+  right: 1rem;
   z-index: 100000;
   display: flex;
   width: min(24rem, calc(100vw - 1.5rem));
   flex-direction: column;
   gap: 0.625rem;
   pointer-events: none;
-}
-
-@media (min-width: 768px) {
-  .app-toast-region {
-    top: calc(2.75rem + env(safe-area-inset-top, 0px));
-    right: calc(1rem + env(safe-area-inset-right, 0px));
-  }
 }
 
 .app-toast {

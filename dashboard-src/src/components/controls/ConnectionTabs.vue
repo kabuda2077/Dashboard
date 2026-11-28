@@ -1,40 +1,32 @@
 <template>
-  <div @keydown="handleTabKeydown">
-    <SegmentedControl
-      v-model="connectionTabShow"
-      :options="tabOptions"
-      :block="!horizental"
-      @reselect="handleReselect"
-    />
-  </div>
-  <Teleport to="#app-content">
-    <Transition name="floating-menu">
+  <SegmentedControl
+    v-model="connectionTabShow"
+    :options="tabOptions"
+    :block="!horizental"
+    @reselect="handleReselect"
+  />
+  <Teleport to="body">
+    <Transition name="connection-tab-menu">
       <div
         v-if="isMenuOpen"
-        :id="menuId"
         ref="menuRef"
         role="menu"
-        :aria-label="t('allConnections')"
-        class="floating-menu-panel"
-        :style="panelStyle"
-        @keydown="handleMenuKeydown"
+        class="border-base-border bg-base-100 overlay-glass fixed z-[998] flex min-w-32 flex-col gap-1 rounded-lg border p-1 shadow-lg backdrop-blur-sm"
+        :style="menuStyle"
       >
         <button
-          v-for="(item, index) in menuItems"
-          :key="String(item.closedOnly)"
-          type="button"
+          v-for="item in menuItems"
+          :key="item.label"
           role="menuitemradio"
           :aria-checked="showClosedOnly === item.closedOnly"
-          :tabindex="index === focusedIndex ? 0 : -1"
-          class="floating-menu-option w-full"
-          @focus="focusedIndex = index"
+          class="hover:bg-base-200 flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors"
           @click="selectFilter(item.closedOnly)"
         >
-          <span class="flex-1 text-left whitespace-nowrap">{{ item.label }}</span>
           <CheckIcon
-            class="h-4 w-4"
+            class="h-4 w-4 flex-none"
             :class="showClosedOnly !== item.closedOnly && 'invisible'"
           />
+          <span class="whitespace-nowrap">{{ item.label }}</span>
         </button>
       </div>
     </Transition>
@@ -42,7 +34,6 @@
 </template>
 
 <script setup lang="ts">
-import { useFloatingMenu } from '@/composables/use-floating-menu'
 import { CONNECTION_TAB_TYPE } from '@/constant'
 import {
   connections,
@@ -51,91 +42,136 @@ import {
   showClosedOnly,
 } from '@/store/connections'
 import { CheckIcon, ChevronDownIcon } from '@heroicons/vue/24/outline'
-import { computed, nextTick, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SegmentedControl from '../common/SegmentedControl.vue'
 
-defineProps({ horizental: { type: Boolean, default: true } })
+defineProps({
+  horizental: {
+    type: Boolean,
+    default: true,
+  },
+})
+
 const { t } = useI18n()
-const menuId = `connection-filter-${useId().replace(/[^\w-]/g, '')}`
-const isMenuOpen = ref(false)
-const menuRef = ref<HTMLDivElement>()
-const anchorRef = ref<HTMLButtonElement>()
-const focusedIndex = ref(0)
-const { panelStyle, remeasure } = useFloatingMenu(anchorRef, menuRef, isMenuOpen)
-const connectionsCount = computed(() =>
-  renderConnections.value.length !== connections.value.length
-    ? `${renderConnections.value.length} / ${connections.value.length}`
-    : connections.value.length,
-)
+const connectionsCount = computed(() => {
+  if (renderConnections.value.length !== connections.value.length) {
+    return `${renderConnections.value.length} / ${connections.value.length}`
+  }
+
+  return connections.value.length
+})
+
+const tabLabel = (tab: CONNECTION_TAB_TYPE) => {
+  if (tab === CONNECTION_TAB_TYPE.ALL && showClosedOnly.value) {
+    return t('closedConnections')
+  }
+
+  return t(tab)
+}
+
 const tabOptions = computed(() =>
-  [CONNECTION_TAB_TYPE.ACTIVE, CONNECTION_TAB_TYPE.ALL].map((tab) => ({
+  Object.values(CONNECTION_TAB_TYPE).map((tab) => ({
     value: tab,
-    label: t(tab === CONNECTION_TAB_TYPE.ALL && showClosedOnly.value ? 'closedConnections' : tab),
+    label: tabLabel(tab),
     count: connectionTabShow.value === tab ? connectionsCount.value : undefined,
     suffixIcon:
       tab === CONNECTION_TAB_TYPE.ALL && connectionTabShow.value === tab
         ? ChevronDownIcon
         : undefined,
-    hasPopup: tab === CONNECTION_TAB_TYPE.ALL ? ('menu' as const) : undefined,
-    expanded: tab === CONNECTION_TAB_TYPE.ALL ? isMenuOpen.value : undefined,
-    controls: tab === CONNECTION_TAB_TYPE.ALL ? menuId : undefined,
   })),
 )
+
 const menuItems = computed(() => [
   { label: t('allConnections'), closedOnly: false },
   { label: t('closedConnections'), closedOnly: true },
 ])
-const focusItem = async (index: number) => {
-  focusedIndex.value = index
-  await nextTick()
-  menuRef.value?.querySelectorAll<HTMLButtonElement>('button')[index]?.focus()
+
+const MENU_GAP = 4
+const isMenuOpen = ref(false)
+const menuRef = ref<HTMLDivElement>()
+const anchorRef = ref<HTMLElement>()
+const menuStyle = ref<Record<string, string>>({})
+
+const updatePosition = () => {
+  const rect = anchorRef.value?.getBoundingClientRect()
+
+  if (!rect) return
+
+  const width = menuRef.value?.offsetWidth ?? 0
+
+  menuStyle.value = {
+    top: `${rect.bottom + MENU_GAP}px`,
+    left: `${Math.max(MENU_GAP, Math.min(rect.left, window.innerWidth - width - MENU_GAP))}px`,
+  }
 }
-const openMenu = (anchor: HTMLButtonElement) => {
+
+const handlePointerDown = (event: PointerEvent) => {
+  const target = event.target as Node | null
+
+  if (target && (menuRef.value?.contains(target) || anchorRef.value?.contains(target))) return
+
+  closeMenu()
+}
+
+const handleKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape') closeMenu()
+}
+
+const listen = (add: boolean) => {
+  const fn = add ? window.addEventListener : window.removeEventListener
+
+  fn('scroll', updatePosition, true)
+  fn('resize', updatePosition)
+  fn('pointerdown', handlePointerDown as EventListener, true)
+  fn('keydown', handleKeydown as EventListener)
+}
+
+const openMenu = (anchor: HTMLElement) => {
   anchorRef.value = anchor
+  updatePosition()
   isMenuOpen.value = true
-  void focusItem(showClosedOnly.value ? 1 : 0)
+  listen(true)
+  nextTick(updatePosition)
 }
-const closeMenu = (returnFocus = false) => {
+
+function closeMenu() {
+  if (!isMenuOpen.value) return
+
   isMenuOpen.value = false
-  if (returnFocus) anchorRef.value?.focus()
+  listen(false)
 }
+
 const handleReselect = (value: string, event: MouseEvent) => {
   if (value !== CONNECTION_TAB_TYPE.ALL) return
-  if (isMenuOpen.value) closeMenu(true)
-  else openMenu(event.currentTarget as HTMLButtonElement)
-}
-const handleTabKeydown = (event: KeyboardEvent) => {
-  const anchor = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-value]')
-  if (
-    anchor?.dataset.value !== CONNECTION_TAB_TYPE.ALL ||
-    !['ArrowDown', 'ArrowUp'].includes(event.key)
-  )
+
+  if (isMenuOpen.value) {
+    closeMenu()
     return
-  event.preventDefault()
-  openMenu(anchor)
+  }
+
+  openMenu(event.currentTarget as HTMLElement)
 }
-const handleMenuKeydown = (event: KeyboardEvent) => {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    closeMenu(true)
-  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-    event.preventDefault()
-    const index =
-      event.key === 'Home'
-        ? 0
-        : event.key === 'End'
-          ? 1
-          : (focusedIndex.value + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.value.length) %
-            menuItems.value.length
-    void focusItem(index)
-  } else if (event.key === 'Tab') closeMenu(true)
-}
+
 const selectFilter = (closedOnly: boolean) => {
   showClosedOnly.value = closedOnly
-  closeMenu(true)
+  closeMenu()
 }
-watch(connectionTabShow, () => closeMenu())
-watch(menuItems, remeasure)
+
+onBeforeUnmount(closeMenu)
 </script>
+
+<style scoped>
+.connection-tab-menu-enter-active,
+.connection-tab-menu-leave-active {
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.connection-tab-menu-enter-from,
+.connection-tab-menu-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+</style>

@@ -50,7 +50,6 @@
                 isUpdating ? 'animate-spin' : '',
               )
             "
-            :disabled="isUpdating"
             @click.stop="updateRuleProviderClickHandler"
           >
             <ArrowPathIcon class="h-3.5 w-3.5 opacity-60" />
@@ -68,7 +67,6 @@
             type="checkbox"
             class="toggle"
             :checked="!isDisabled"
-            :disabled="isTogglingDisabled"
             @change="toggleRuleDisabledHandler"
             @click.stop
           />
@@ -103,19 +101,19 @@
 </template>
 
 <script setup lang="ts">
-import { captureBackendSession } from '@/helper/backendSession'
-import { notifyRequestErrorForSession } from '@/helper/request-error'
-import { proxyGroupList } from '@/assembly/proxies'
-import { fetchRules, rulesFilter, updateRuleProviderAPI } from '@/assembly/rules'
+import { rulesFilter } from '@/store/rules'
 import { useBounceOnVisible } from '@/composables/use-bounce-on-visible'
+import { useRuleHitTooltip } from '@/composables/use-rule-hit-tooltip'
 import {
   getRuleSize,
   isRuleDisabled,
   isUpdateableRuleSet as checkUpdateableRuleSet,
   toggleRuleDisabledWithSideEffects,
-  useRuleHitTooltip,
 } from '@/helper/rules'
-import { useTooltip } from '@/helper/tooltip'
+import { notifyRequestError } from '@/helper/request-error'
+import { useTooltip } from '@/composables/use-tooltip'
+import { proxyGroupList } from '@/assembly/proxies'
+import { fetchRules, updateRuleProvider } from '@/assembly/rules'
 import { displayLatencyInRule, displayNowNodeInRule } from '@/store/settings'
 import type { Rule } from '@/types'
 import {
@@ -139,58 +137,58 @@ const props = defineProps<{
 const expandedRule = inject<Ref<string | null>>('expandedRule', ref(null))
 const ruleKey = computed(() => `${props.index}-${props.rule.payload}`)
 const isCollapsed = computed(() => expandedRule.value !== ruleKey.value)
+const isSelectable = computed(() => proxyGroupList.value.includes(props.rule.proxy))
 const selected = ref('')
+
+const isExpanded = computed(() => isSelectable.value && !isCollapsed.value)
+const showExpandedContent = ref(isExpanded.value)
+
+watch(isExpanded, (value) => {
+  if (value) {
+    showExpandedContent.value = true
+  }
+})
+
+const handlerExpandTransitionEnd = () => {
+  if (!isExpanded.value) {
+    showExpandedContent.value = false
+  }
+}
 
 const { t } = useI18n()
 const { showTip } = useTooltip()
 const { showRuleHitTip } = useRuleHitTooltip()
 
 const size = computed(() => getRuleSize(props.rule))
+
 const isUpdating = ref(false)
 const isTogglingDisabled = ref(false)
 const isDisabled = computed(() => isRuleDisabled(props.rule))
-const isSelectable = computed(
-  () => proxyGroupList.value.includes(props.rule.proxy) && !isDisabled.value,
-)
-const isExpanded = computed(() => isSelectable.value && !isCollapsed.value)
-const showExpandedContent = ref(isExpanded.value)
+
 const isUpdateableRuleSet = computed(() => checkUpdateableRuleSet(props.rule))
-
-watch(isExpanded, (value) => {
-  if (value) showExpandedContent.value = true
-})
-
-const handlerExpandTransitionEnd = () => {
-  if (!isExpanded.value) showExpandedContent.value = false
-}
 
 const updateRuleProviderClickHandler = async () => {
   if (isUpdating.value) return
 
   isUpdating.value = true
-  const session = captureBackendSession()
   try {
-    await updateRuleProviderAPI(props.rule.payload)
-    if (session.isCurrent()) await fetchRules()
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
+    await updateRuleProvider(props.rule.payload)
+    await fetchRules()
+  } catch (e) {
+    notifyRequestError(e)
   } finally {
     isUpdating.value = false
   }
 }
 
-const toggleRuleDisabledHandler = async (event: Event) => {
-  // Keep the last confirmed value until the backend refresh succeeds.
-  const input = event.currentTarget as HTMLInputElement
-  input.checked = !isDisabled.value
+const toggleRuleDisabledHandler = async () => {
   if (isTogglingDisabled.value) return
 
-  const session = captureBackendSession()
   try {
     isTogglingDisabled.value = true
     await toggleRuleDisabledWithSideEffects(props.rule)
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
+  } catch (e) {
+    notifyRequestError(e)
   } finally {
     isTogglingDisabled.value = false
   }
@@ -201,7 +199,7 @@ const showMMDBSizeTip = (e: Event) => {
 }
 
 const clickHandler = () => {
-  if (isSelectable.value) {
+  if (isSelectable.value && !props.rule.disabled) {
     expandedRule.value = isCollapsed.value ? ruleKey.value : null
     selected.value = props.rule.proxy
   }

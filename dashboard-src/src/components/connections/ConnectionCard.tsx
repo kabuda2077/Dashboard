@@ -1,6 +1,7 @@
+import { can } from '@/assembly/backend'
 import {
-  blockConnectionByIdAPI,
-  disconnectByIdAPI,
+  blockConnectionById,
+  disconnectById,
   getConnectionDisplayValue,
 } from '@/assembly/connections'
 import { useBounceOnVisible } from '@/composables/use-bounce-on-visible'
@@ -11,7 +12,7 @@ import {
   PROXY_CHAIN_DIRECTION,
 } from '@/constant'
 import { getConnectionChains, getConnectionSmartBlock } from '@/helper'
-import { runManualRequest } from '@/helper/request-error'
+import { notifyRequestError } from '@/helper/request-error'
 import {
   connectionFilter,
   connectionTabShow,
@@ -21,14 +22,15 @@ import {
 import { connectionCardLines, proxyChainDirection, showFullProxyChain } from '@/store/settings'
 import type { Connection } from '@/types'
 import {
-  ArrowDownCircleIcon,
   ArrowDownIcon,
+  ArrowDownTrayIcon,
   ArrowRightCircleIcon,
-  ArrowUpCircleIcon,
   ArrowUpIcon,
+  ArrowUpTrayIcon,
   NoSymbolIcon,
   XMarkIcon,
 } from '@heroicons/vue/24/outline'
+import { first, last } from 'lodash'
 import { defineComponent } from 'vue'
 import type { JSX } from 'vue/jsx-runtime'
 import HighlightText from '../common/HighlightText.vue'
@@ -111,67 +113,59 @@ export default defineComponent<{
             {highlightedText(CONNECTIONS_TABLE_ACCESSOR_KEY.Process)}
           </span>
         ),
-        [CONNECTIONS_TABLE_ACCESSOR_KEY.Chains]: () => {
-          let visibleChains = chains
-          if (!showFullProxyChain.value && chains.length > 2) {
-            visibleChains = [chains[0], chains[chains.length - 1]]
-          }
-          const chainNodes: JSX.Element[] = []
-          visibleChains.forEach((chain, index) => {
-            chainNodes.unshift(
+        [CONNECTIONS_TABLE_ACCESSOR_KEY.Chains]: () => (
+          <span
+            class={[
+              'flex w-80 grow items-center gap-1 truncate break-all',
+              proxyChainDirection.value === PROXY_CHAIN_DIRECTION.REVERSE &&
+                'flex-row-reverse justify-end',
+            ]}
+          >
+            {
               <ProxyName
-                key={`${chain}-${index}`}
-                name={chain}
+                name={last(chains)!}
                 filter={connectionFilter.value}
-              />,
-            )
-            if (index < visibleChains.length - 1) {
-              chainNodes.unshift(
-                <ArrowRightCircleIcon
-                  key={`arrow-${index}`}
-                  class="h-4 w-4 shrink-0"
-                />,
-              )
+              />
             }
-          })
-          return (
-            <span
-              class={[
-                'flex w-80 grow items-center gap-1 truncate break-all',
-                proxyChainDirection.value === PROXY_CHAIN_DIRECTION.REVERSE &&
-                  'flex-row-reverse justify-end',
-              ]}
-            >
-              {chainNodes}
-            </span>
-          )
-        },
+            {last(chains) !== first(chains) && (
+              <>
+                <ArrowRightCircleIcon class="h-4 w-4 shrink-0"></ArrowRightCircleIcon>
+                {
+                  <ProxyName
+                    name={first(chains)!}
+                    filter={connectionFilter.value}
+                  />
+                }
+              </>
+            )}
+          </span>
+        ),
         [CONNECTIONS_TABLE_ACCESSOR_KEY.Outbound]: () => (
           <span class="w-60 grow truncate break-all">
             {highlightedText(CONNECTIONS_TABLE_ACCESSOR_KEY.Outbound)}
           </span>
         ),
         [CONNECTIONS_TABLE_ACCESSOR_KEY.Download]: () => (
-          <div class="mr-1 flex items-center gap-[1px] text-xs whitespace-nowrap">
-            <ArrowDownIcon class="text-success h-3 w-3 shrink-0" />
+          <div class="mr-1 flex items-center gap-1 text-xs whitespace-nowrap">
+            <ArrowDownTrayIcon class="text-success h-3.5 w-3.5 shrink-0" />
             {highlightedText(CONNECTIONS_TABLE_ACCESSOR_KEY.Download)}
           </div>
         ),
         [CONNECTIONS_TABLE_ACCESSOR_KEY.Upload]: () => (
-          <div class="mr-1 flex items-center gap-[1px] text-xs whitespace-nowrap">
-            <ArrowUpIcon class="text-info h-3 w-3 shrink-0" />
+          <div class="mr-1 flex items-center gap-1 text-xs whitespace-nowrap">
+            <ArrowUpTrayIcon class="text-info h-3.5 w-3.5 shrink-0" />
             {highlightedText(CONNECTIONS_TABLE_ACCESSOR_KEY.Upload)}
           </div>
         ),
         [CONNECTIONS_TABLE_ACCESSOR_KEY.DlSpeed]: () => (
-          <div class="mr-1 flex items-center gap-[1px] text-xs whitespace-nowrap">
-            <ArrowDownCircleIcon class="text-success h-4 w-4 shrink-0" />
+          <div class="mr-1 flex items-center gap-1 text-xs whitespace-nowrap">
+            <ArrowDownIcon class="text-success h-3 w-3 shrink-0 stroke-2" />
             {highlightedText(CONNECTIONS_TABLE_ACCESSOR_KEY.DlSpeed)}
           </div>
         ),
         [CONNECTIONS_TABLE_ACCESSOR_KEY.UlSpeed]: () => (
-          <div class="mr-1 flex items-center gap-[1px] text-xs whitespace-nowrap">
-            <ArrowUpCircleIcon class="text-info h-4 w-4 shrink-0" />
+          <div class="mr-1 flex items-center gap-1 text-xs whitespace-nowrap">
+            <ArrowUpIcon class="text-info h-3 w-3 shrink-0 stroke-2" />
             {highlightedText(CONNECTIONS_TABLE_ACCESSOR_KEY.UlSpeed)}
           </div>
         ),
@@ -191,12 +185,14 @@ export default defineComponent<{
           </div>
         ),
         [CONNECTIONS_TABLE_ACCESSOR_KEY.Close]: () => {
+          if (!can('connectionsClose')) return <div></div>
+
           const closeButton = (
             <button
               class="btn btn-circle btn-xs"
               onClick={(e) => {
                 e.stopPropagation()
-                void runManualRequest(() => disconnectByIdAPI(conn.id))
+                disconnectById(conn.id).catch(notifyRequestError)
               }}
             >
               <XMarkIcon class="h-4 w-4" />
@@ -209,7 +205,7 @@ export default defineComponent<{
                 class="btn btn-circle btn-xs"
                 onClick={(e) => {
                   e.stopPropagation()
-                  void runManualRequest(() => blockConnectionByIdAPI(conn.id))
+                  blockConnectionById(conn.id).catch(notifyRequestError)
                 }}
               >
                 <NoSymbolIcon class="h-4 w-4" />
