@@ -9,7 +9,7 @@ namespace Dashboard;
 internal sealed class DashboardOriginUnavailableException(int port, Exception error)
     : InvalidOperationException($"Dashboard 所需的本地端口 {port} 不可用。请关闭占用它的程序后重试。", error);
 
-public sealed class DashboardServer : IDisposable
+internal sealed class DashboardServer : IDisposable
 {
     internal const int DashboardPort = 33291;
     internal static readonly Uri DashboardOrigin = new($"http://127.0.0.1:{DashboardPort}/");

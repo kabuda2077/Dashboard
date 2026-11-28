@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Dashboard;
 
-public sealed class CoreProcessManager : IDisposable
+internal sealed class CoreProcessManager : IDisposable
 {
     private const int MaxLogLines = 500;
     private const int MaxLogLineLength = 8192;
