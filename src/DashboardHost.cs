@@ -86,7 +86,7 @@ internal sealed class DashboardHost : IDisposable
     public event EventHandler? RuntimeStateChanged;
     public event EventHandler<string>? LogReceived;
     public event EventHandler? IconCacheChanged;
-    public event EventHandler<string>? NoticeRequested;
+    public event EventHandler<HostNotice>? NoticeRequested;
     public event EventHandler<object>? AppUpdateResultRequested;
     public event EventHandler<string>? TrayNotificationRequested;
     public event EventHandler<HostMessageRequest>? MessageRequested;
@@ -318,7 +318,8 @@ internal sealed class DashboardHost : IDisposable
         if (!status.IsValid)
         {
             var result = await SetAutostartAsync(true, token).ConfigureAwait(false);
-            if (result.Status != HostCommandStatus.Completed) NoticeRequested?.Invoke(this, result.Message ?? result.Code);
+            if (result.Status != HostCommandStatus.Completed)
+                NoticeRequested?.Invoke(this, new HostNotice(result.Code, result.Message, "warning"));
         }
     });
 
@@ -333,7 +334,14 @@ internal sealed class DashboardHost : IDisposable
             PublishState();
             var previous = Settings.DesktopOptions.Autostart;
             var result = await _setAutostart(value).ConfigureAwait(false);
-            if (!result.Success) return CommandResult.Failed(HostResultCode.AutostartFailed, result.Message);
+            if (!result.Success)
+            {
+                HostOperationLogger.Error(
+                    "autostart",
+                    $"Autostart update failed ({result.Code}): {result.Message}",
+                    new InvalidOperationException(result.Message));
+                return CommandResult.Failed(result.Code, result.Message);
+            }
             try
             {
                 // The OS operation completed: persist its verified result even during shutdown.
@@ -342,16 +350,23 @@ internal sealed class DashboardHost : IDisposable
             }
             catch (Exception error)
             {
+                HostOperationLogger.Error("autostart", "Failed to save autostart setting after OS change.", error);
                 AutostartOperationResult rollback;
                 try { rollback = await _setAutostart(previous).ConfigureAwait(false); }
                 catch (Exception rollbackError)
                 {
                     HostOperationLogger.Error("autostart", "Unable to restore autostart after settings commit failed.", rollbackError);
-                    return CommandResult.Failed(HostResultCode.AutostartRollbackFailed, "设置未保存，系统自启状态也未能恢复，请检查任务计划程序：" + error.Message + "；" + rollbackError.Message);
+                    return CommandResult.Failed(HostResultCode.AutostartRollbackFailed, error.Message + "; " + rollbackError.Message);
                 }
                 if (!rollback.Success)
-                    return CommandResult.Failed(HostResultCode.AutostartRollbackFailed, "设置未保存，系统自启状态也未能恢复，请检查任务计划程序：" + error.Message + "；" + rollback.Message);
-                return CommandResult.Failed(HostResultCode.AutostartNotSaved, "设置未保存，系统自启状态已恢复：" + error.Message);
+                {
+                    HostOperationLogger.Error(
+                        "autostart",
+                        $"Unable to restore autostart after settings commit failed ({rollback.Code}): {rollback.Message}",
+                        new InvalidOperationException(rollback.Message));
+                    return CommandResult.Failed(HostResultCode.AutostartRollbackFailed, error.Message + "; " + rollback.Message);
+                }
+                return CommandResult.Failed(HostResultCode.AutostartNotSaved, error.Message);
             }
         }
         finally { IsAutostartUpdating = false; _autostartGate.Release(); PublishState(); }
@@ -588,7 +603,8 @@ internal sealed class DashboardHost : IDisposable
     private void OnLog(object? sender, string text) => LogReceived?.Invoke(this, text);
     private void OnIcons(object? sender, EventArgs args) => IconCacheChanged?.Invoke(this, args);
     private void PublishState() { if (!_disposed) StateChanged?.Invoke(this, EventArgs.Empty); }
-    public void ShowNotice(string text) => NoticeRequested?.Invoke(this, text);
+    public void ShowNotice(string code, string? message = null, string severity = "info") =>
+        NoticeRequested?.Invoke(this, new HostNotice(code, message, severity));
 
     public Task<bool> ShutdownAsync() => ShutdownAsync(TimeSpan.FromSeconds(10));
     internal Task<bool> ShutdownAsync(TimeSpan timeout) => _shutdownTask ??= ShutdownOwnedAsync(timeout);

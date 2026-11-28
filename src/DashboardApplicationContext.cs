@@ -265,13 +265,14 @@ internal sealed class DashboardApplicationContext : ApplicationContext
         RunOnUiThread(() => _trayIcon.ShowBalloonTip(1800, "Dashboard", message, ToolTipIcon.Info));
     }
 
-    private void OnNoticeRequested(object? sender, string message)
+    private void OnNoticeRequested(object? sender, HostNotice notice)
     {
         RunOnUiThread(() =>
         {
             if (_mainForm is null || _mainForm.IsDisposed || !_mainForm.Visible)
             {
-                _trayIcon.ShowBalloonTip(1800, "Dashboard", message, ToolTipIcon.Info);
+                var text = string.IsNullOrWhiteSpace(notice.Message) ? notice.Code : notice.Message;
+                _trayIcon.ShowBalloonTip(1800, "Dashboard", text, ToolTipIcon.Info);
             }
         });
     }

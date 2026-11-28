@@ -2,7 +2,8 @@
 //
 // api 层不全局拦截报错(见 api/http.ts)，由发起请求的业务层决定是否提示。
 // 手动操作及需要用户恢复的首次规则加载显式反馈；后台轮询、反查 DNS 等保持静默。
-import { hasHostBridge } from '@/composables/hostBridge'
+import { hasHostBridge, HostBridgeError } from '@/composables/hostBridge'
+import { formatHostError } from '@/helper/hostNotice'
 import { activeBackend } from '@/store/setup'
 import axios from 'axios'
 import { watch } from 'vue'
@@ -24,6 +25,10 @@ const isRequestErrorHandled = (error: unknown) =>
 export const getRequestErrorMessage = (error: unknown): string => {
   if (axios.isAxiosError<{ message?: string }>(error)) {
     return error.response?.data?.message || error.message
+  }
+
+  if (error instanceof HostBridgeError) {
+    return formatHostError(error)
   }
 
   if (error instanceof Error) {

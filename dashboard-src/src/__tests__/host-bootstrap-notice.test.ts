@@ -11,7 +11,16 @@ const { notification, addBackend, getBackendFromUrl } = vi.hoisted(() => ({
   })),
 }))
 vi.mock('@/helper/notification', () => ({ showNotification: notification }))
-vi.mock('@/i18n', () => ({ i18n: { global: { te: () => false, t: (key: string) => key } } }))
+vi.mock('@/i18n', () => ({
+  i18n: {
+    global: {
+      locale: { value: 'en-US' },
+      te: (key: string) => key === 'desktop.result.autostartElevationCancelled',
+      t: (key: string) =>
+        key === 'desktop.result.autostartElevationCancelled' ? 'UAC cancelled (translated)' : key,
+    },
+  },
+}))
 vi.mock('@/store/setup', () => ({ addBackend }))
 vi.mock('@/helper/utils', () => ({ getBackendFromUrl }))
 afterEach(() => {
@@ -44,6 +53,20 @@ it('desktop notices use explicit severity, and bootstrap never rewrites a browse
   )
   expect(notification).toHaveBeenCalledWith(
     expect.objectContaining({ content: 'text', type: 'alert-error' }),
+  )
+  receive(
+    new MessageEvent('message', {
+      data: {
+        protocolVersion: 2,
+        type: 'notice',
+        code: 'autostartElevationCancelled',
+        message: 'UAC request was cancelled.',
+        severity: 'warning',
+      },
+    }),
+  )
+  expect(notification).toHaveBeenCalledWith(
+    expect.objectContaining({ content: 'UAC cancelled (translated)', type: 'alert-warning' }),
   )
   receive(
     new MessageEvent('message', {

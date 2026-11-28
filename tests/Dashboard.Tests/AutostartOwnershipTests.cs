@@ -40,6 +40,9 @@ public sealed class AutostartOwnershipTests
             () => reason == "queryFailure" ? new(false, Error: "access denied") : new(true, xml),
             _ => { mutations++; return AutostartOperationResult.Ok("must not run"); }, Exe, Directory, Sid);
         Assert.False(result.Success);
+        Assert.Equal(
+            reason == "queryFailure" ? HostResultCode.AutostartSchedulerFailed : HostResultCode.AutostartOwnershipMismatch,
+            result.Code);
         Assert.Equal(0, mutations);
     }
 
@@ -76,6 +79,7 @@ public sealed class AutostartOwnershipTests
             () => ++queries == 1 ? new(false) : new(false, Error: "scheduler unavailable"),
             _ => AutostartOperationResult.Ok("created"), Exe, Directory, Sid);
         Assert.False(result.Success);
+        Assert.Equal(HostResultCode.AutostartVerificationFailed, result.Code);
         Assert.Contains("verification failed", result.Message);
     }
 

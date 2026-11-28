@@ -32,5 +32,23 @@ public sealed class DashboardStatePublisherTests
         held = false; publisher.Flush(); publisher.Flush();
         Assert.Equal(new[] { "state", "notice" }, messages.Select(message => message.GetProperty("type").GetString()));
         Assert.Equal("ready", messages[1].GetProperty("message").GetString());
+        Assert.Equal("notice", messages[1].GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public void StructuredNoticePreservesCodeSeverityAndDetailAcrossHold()
+    {
+        var messages = new List<JsonElement>();
+        var held = true;
+        using var publisher = Publisher(messages, () => held);
+        publisher.ShowNotice(new HostNotice(HostResultCode.AutostartElevationCancelled, "UAC request was cancelled.", "warning"));
+        Assert.Empty(messages);
+        held = false;
+        publisher.Flush();
+        var notice = Assert.Single(messages);
+        Assert.Equal("notice", notice.GetProperty("type").GetString());
+        Assert.Equal(HostResultCode.AutostartElevationCancelled, notice.GetProperty("code").GetString());
+        Assert.Equal("UAC request was cancelled.", notice.GetProperty("message").GetString());
+        Assert.Equal("warning", notice.GetProperty("severity").GetString());
     }
 }

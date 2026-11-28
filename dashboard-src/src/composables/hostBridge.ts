@@ -86,6 +86,18 @@ export type CommandResult = {
   routing?: RoutingProbeResult[]
   networkDiagnostics?: NetworkDiagnostics
 }
+export class HostBridgeError extends Error {
+  readonly code: string
+  readonly detail?: string
+
+  constructor(code: string, detail?: string) {
+    super(detail ? `${code}: ${detail}` : code)
+    this.name = 'HostBridgeError'
+    this.code = code
+    this.detail = detail
+  }
+}
+
 export type HostMessage = {
   protocolVersion?: number
   type?: string
@@ -97,6 +109,7 @@ export type HostMessage = {
   manual?: boolean
   currentVersion?: string
   latestVersion?: string
+  code?: string
   message?: string
   severity?: 'info' | 'warning' | 'error' | 'success'
   logText?: string
@@ -292,7 +305,7 @@ export const addHostMessageListener = (listener: (event: MessageEvent<HostMessag
   }
 }
 export const requestHost = (command: HostCommand): Promise<HostMessage> => {
-  if (closed || !hasHostBridge) return Promise.reject(new Error('Desktop host is unavailable'))
+  if (closed || !hasHostBridge) return Promise.reject(new HostBridgeError('hostUnavailable'))
   install()
   const requestId = crypto.randomUUID()
   const timeout = command.type.startsWith('choose')
@@ -306,7 +319,7 @@ export const requestHost = (command: HostCommand): Promise<HostMessage> => {
     const timer = timeout
       ? setTimeout(() => {
           pending.delete(requestId)
-          reject(new Error('宿主操作等待超时，请检查当前状态；已提交的操作可能仍在完成。'))
+          reject(new HostBridgeError('hostTimeout'))
         }, timeout)
       : undefined
     pending.set(requestId, { resolve, reject, timer })
@@ -331,7 +344,7 @@ export const commandHost = async (command: HostCommand): Promise<CommandResult> 
     typeof response.result.code !== 'string' ||
     (response.result.saved !== undefined && typeof response.result.saved !== 'boolean')
   )
-    throw new Error('宿主返回了无效的操作结果。')
+    throw new HostBridgeError('invalidHostResult')
   return response.result
 }
 export const postHostMessage = (command: HostCommand) => {
@@ -350,12 +363,12 @@ export const postHostMessage = (command: HostCommand) => {
     .then(async (result) => {
       if (result.status === 'failed' || result.status === 'rejected') {
         const { showHostNotice } = await import('@/helper/hostNotice')
-        showHostNotice(result.message ?? result.code, 'error')
+        showHostNotice(result, 'error')
       }
     })
     .catch(async (error) => {
-      const { showHostNotice } = await import('@/helper/hostNotice')
-      showHostNotice(error instanceof Error ? error.message : String(error), 'error')
+      const { formatHostError, showHostNotice } = await import('@/helper/hostNotice')
+      showHostNotice(formatHostError(error), 'error')
     })
 }
 export const disposeHostBridge = () => {
@@ -364,7 +377,7 @@ export const disposeHostBridge = () => {
   installed = false
   for (const request of pending.values()) {
     clearTimeout(request.timer)
-    request.reject(new Error('Desktop document closed'))
+    request.reject(new HostBridgeError('hostDocumentClosed'))
   }
   pending.clear()
   listeners.clear()

@@ -47,9 +47,20 @@ internal static class AutostartManager
             if (!permission.Success) return permission;
             if (!enabled && !before.Exists) return AutostartOperationResult.Ok("No current autostart task exists.");
             var result = await RunElevatedOperationAsync(enabled ? "install" : "remove").ConfigureAwait(false);
-            if (!result.Success) return result;
+            if (!result.Success)
+            {
+                LogResult(enabled ? "install" : "remove", result);
+                return result;
+            }
             var after = ReadTaskDefinition();
-            if (after.Error is not null) return AutostartOperationResult.Failure("Task operation completed but verification failed: " + after.Error);
+            if (after.Error is not null)
+            {
+                var failure = AutostartOperationResult.Failure(
+                    "Task operation completed but verification failed: " + after.Error,
+                    HostResultCode.AutostartVerificationFailed);
+                LogResult("verify", failure);
+                return failure;
+            }
             return FinalizeOperation(enabled, result,
                 enabled ? Status(after, Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name) : null,
                 !enabled && after.Exists);
@@ -66,7 +77,7 @@ internal static class AutostartManager
 
     internal static AutostartOperationResult CheckOwnership(AutostartTaskDefinition task, string exe, string directory, string sid, string? account = null)
     {
-        if (task.Error is not null) return AutostartOperationResult.Failure("Cannot determine autostart task ownership: " + task.Error);
+        if (task.Error is not null) return AutostartOperationResult.Failure("Cannot determine autostart task ownership: " + task.Error, HostResultCode.AutostartSchedulerFailed);
         if (!task.Exists) return AutostartOperationResult.Ok("No existing task.");
         try
         {
@@ -83,7 +94,9 @@ internal static class AutostartManager
                 return AutostartOperationResult.Ok("Task belongs to this user and installation.");
         }
         catch (Exception) { }
-        return AutostartOperationResult.Failure("同名自启任务不属于当前 Windows 用户和 Dashboard 目录，未覆盖或删除。请在原目录或任务计划程序中确认归属后处理。");
+        return AutostartOperationResult.Failure(
+            "同名自启任务不属于当前 Windows 用户和 Dashboard 目录，未覆盖或删除。请在原目录或任务计划程序中确认归属后处理。",
+            HostResultCode.AutostartOwnershipMismatch);
     }
 
     internal static AutostartOperationResult ChangeOwnedTask(bool enabled, Func<AutostartTaskDefinition> query,
@@ -96,7 +109,10 @@ internal static class AutostartManager
         var changed = mutate(before.Exists);
         if (!changed.Success) return changed;
         var after = query();
-        if (after.Error is not null) return AutostartOperationResult.Failure("Task operation completed but verification failed: " + after.Error);
+        if (after.Error is not null)
+            return AutostartOperationResult.Failure(
+                "Task operation completed but verification failed: " + after.Error,
+                HostResultCode.AutostartVerificationFailed);
         return FinalizeOperation(enabled, changed, enabled ? Status(after, exe, directory, sid, account) : null, !enabled && after.Exists);
     }
 
@@ -242,14 +258,17 @@ internal static class AutostartManager
         if (enabled && verification?.IsValid != true)
         {
             var result = AutostartOperationResult.Failure(
-                $"Scheduled task verification failed: {verification?.Message ?? "missing task status"}");
+                $"Scheduled task verification failed: {verification?.Message ?? "missing task status"}",
+                HostResultCode.AutostartVerificationFailed);
             LogResult("verify", result);
             return result;
         }
 
         if (!enabled && taskExistsAfterRemoval)
         {
-            var result = AutostartOperationResult.Failure("Scheduled task still exists after removal.");
+            var result = AutostartOperationResult.Failure(
+                "Scheduled task still exists after removal.",
+                HostResultCode.AutostartVerificationFailed);
             LogResult("verify-remove", result);
             return result;
         }
@@ -270,7 +289,11 @@ internal static class AutostartManager
                 // An absent task must not become an unconditional overwrite if another user creates it meanwhile.
                 if (replaceOwned) arguments.Add("/F");
                 var create = RunSchtasks(arguments);
-                return create.ExitCode == 0 ? AutostartOperationResult.Ok("Scheduled task installed.") : AutostartOperationResult.Failure(create.ErrorText);
+                return create.ExitCode == 0
+                    ? AutostartOperationResult.Ok("Scheduled task installed.")
+                    : AutostartOperationResult.Failure(
+                        create.ErrorText,
+                        create.TimedOut ? HostResultCode.AutostartSchedulerTimeout : HostResultCode.AutostartSchedulerFailed);
             }, Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
         }
         finally
@@ -288,7 +311,11 @@ internal static class AutostartManager
     private static AutostartOperationResult RemoveTask() => ChangeOwnedTask(false, ReadTaskDefinition, _ =>
     {
         var remove = RunSchtasks(["/Delete", "/TN", TaskName, "/F"]);
-        return remove.ExitCode == 0 ? AutostartOperationResult.Ok("Scheduled task removed.") : AutostartOperationResult.Failure(remove.ErrorText);
+        return remove.ExitCode == 0
+            ? AutostartOperationResult.Ok("Scheduled task removed.")
+            : AutostartOperationResult.Failure(
+                remove.ErrorText,
+                remove.TimedOut ? HostResultCode.AutostartSchedulerTimeout : HostResultCode.AutostartSchedulerFailed);
     }, Application.ExecutablePath, AppSettings.AppDirectory, WindowsIdentityHelper.GetCurrentUserSid(), WindowsIdentity.GetCurrent().Name);
 
     private static async Task<AutostartOperationResult> RunElevatedOperationAsync(string operation)
@@ -310,21 +337,27 @@ internal static class AutostartManager
             });
             if (process is null)
             {
-                return AutostartOperationResult.Failure("Failed to start elevated autostart manager.");
+                return AutostartOperationResult.Failure(
+                    "Failed to start elevated autostart manager.",
+                    HostResultCode.AutostartElevationFailed);
             }
 
             await process.WaitForExitAsync();
             return process.ExitCode == SuccessExitCode
                 ? AutostartOperationResult.Ok($"Autostart {operation} completed.")
-                : AutostartOperationResult.Failure($"Elevated autostart manager exited with code {process.ExitCode}.");
+                : AutostartOperationResult.Failure(
+                    $"Elevated autostart manager exited with code {process.ExitCode}.",
+                    HostResultCode.AutostartElevationFailed);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
-            return AutostartOperationResult.Failure("UAC request was cancelled.");
+            return AutostartOperationResult.Failure(
+                "UAC request was cancelled.",
+                HostResultCode.AutostartElevationCancelled);
         }
         catch (Exception ex)
         {
-            return AutostartOperationResult.Failure(ex.Message);
+            return AutostartOperationResult.Failure(ex.Message, HostResultCode.AutostartElevationFailed);
         }
     }
 
@@ -362,7 +395,7 @@ internal static class AutostartManager
             catch (OperationCanceledException)
             {
                 try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
-                return new SchtasksResult(-1, "", "Task Scheduler command timed out; system state must be rechecked.");
+                return new SchtasksResult(-1, "", "Task Scheduler command timed out; system state must be rechecked.", TimedOut: true);
             }
         }
         catch (Exception ex)
@@ -423,20 +456,20 @@ internal static class AutostartManager
         }
         else
         {
-            HostOperationLogger.Error("autostart", $"{operation}: {result.Message}", new InvalidOperationException(result.Message));
+            HostOperationLogger.Error("autostart", $"{operation} ({result.Code}): {result.Message}", new InvalidOperationException(result.Message));
         }
     }
 
-    private sealed record SchtasksResult(int ExitCode, string StandardOutput, string StandardError)
+    private sealed record SchtasksResult(int ExitCode, string StandardOutput, string StandardError, bool TimedOut = false)
     {
         public string ErrorText => string.IsNullOrWhiteSpace(StandardError) ? StandardOutput.Trim() : StandardError.Trim();
     }
 }
 
-internal sealed record AutostartOperationResult(bool Success, string Message)
+internal sealed record AutostartOperationResult(bool Success, string Message, string Code = HostResultCode.AutostartFailed)
 {
-    public static AutostartOperationResult Ok(string message) => new(true, message);
-    public static AutostartOperationResult Failure(string message) => new(false, message);
+    public static AutostartOperationResult Ok(string message) => new(true, message, HostResultCode.OptionSaved);
+    public static AutostartOperationResult Failure(string message, string code = HostResultCode.AutostartFailed) => new(false, message, code);
 }
 
 internal sealed record AutostartTaskStatus(bool Exists, bool IsValid, string Message);

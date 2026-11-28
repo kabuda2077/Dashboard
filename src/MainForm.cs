@@ -121,7 +121,7 @@ internal sealed class MainForm : Form
             ChooseFile = ChooseCoreFile,
             OpenLocation = (kind, config) => OpenPathLocation(
                 config ? _settings.Profile(kind).ConfigPath : _settings.Profile(kind).ExePath,
-                config ? "配置文件" : "内核文件"),
+                config),
             WindowCommand = (type, edge) =>
             {
                 switch (type)
@@ -341,9 +341,9 @@ internal sealed class MainForm : Form
         RunOnUiThread(_statePublisher.SendIconCacheUpdated);
     }
 
-    private void OnHostNoticeRequested(object? sender, string message)
+    private void OnHostNoticeRequested(object? sender, HostNotice notice)
     {
-        RunOnUiThread(() => ShowDashboardNotice(message));
+        RunOnUiThread(() => ShowDashboardNotice(notice));
     }
 
     private void OnAppUpdateResultRequested(object? sender, object message)
@@ -654,7 +654,7 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             HostOperationLogger.Error("webview", "Failed to open external web link.", ex);
-            ShowDashboardNotice("无法打开链接，请检查系统默认浏览器。");
+            ShowDashboardNotice(new HostNotice(HostResultCode.ExternalLinkOpenFailed, ex.Message, "error"));
         }
     }
 
@@ -680,7 +680,7 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             HostOperationLogger.Error("host-bridge", "Failed to process dashboard message.", ex);
-            ShowDashboardNotice($"操作失败：{ex.Message}");
+            ShowDashboardNotice(new HostNotice(HostResultCode.OperationFailed, ex.Message, "error"));
         }
     }
 
@@ -696,9 +696,9 @@ internal sealed class MainForm : Form
         _statePublisher.SendState();
     }
 
-    private void ShowDashboardNotice(string message)
+    private void ShowDashboardNotice(HostNotice notice)
     {
-        _statePublisher.ShowNotice(message);
+        _statePublisher.ShowNotice(notice);
     }
 
     private void SendWindowChromeState()
@@ -730,7 +730,7 @@ internal sealed class MainForm : Form
         {
             PostDashboardMessage(HostOutboundMessage.FlushPreferences(_preferenceFlushId));
             var saved = await pending.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            if (!saved) _host.ShowNotice("存在未保存修改或保存尚未确认，暂时保留界面。请保存或放弃核心草稿后重试。");
+            if (!saved) _host.ShowNotice(HostResultCode.PreferencesFlushPending, severity: "warning");
             return saved;
         }
         catch (Exception error)
@@ -876,11 +876,13 @@ internal sealed class MainForm : Form
         return dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
     }
 
-    private void OpenPathLocation(string path, string label)
+    private void OpenPathLocation(string path, bool isConfig)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            ShowDashboardNotice($"请先设置{label}路径。");
+            ShowDashboardNotice(new HostNotice(
+                isConfig ? HostResultCode.ConfigPathMissing : HostResultCode.CorePathMissing,
+                Severity: "warning"));
             return;
         }
 
@@ -904,11 +906,15 @@ internal sealed class MainForm : Form
             {
                 UseShellExecute = true
             });
-            ShowDashboardNotice($"{label}不存在，已打开所在文件夹。");
+            ShowDashboardNotice(new HostNotice(
+                isConfig ? HostResultCode.ConfigFileMissingOpenedFolder : HostResultCode.CoreFileMissingOpenedFolder,
+                Severity: "info"));
             return;
         }
 
-        ShowDashboardNotice($"找不到{label}所在位置。");
+        ShowDashboardNotice(new HostNotice(
+            isConfig ? HostResultCode.ConfigLocationNotFound : HostResultCode.CoreLocationNotFound,
+            Severity: "warning"));
     }
 
     protected override void OnLocationChanged(EventArgs e)
