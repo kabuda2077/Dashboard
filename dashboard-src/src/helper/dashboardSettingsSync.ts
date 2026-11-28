@@ -2,6 +2,7 @@ import {
   addHostMessageListener,
   commandHost,
   hasHostBridge,
+  HostBridgeError,
   postHostMessage,
 } from '@/composables/hostBridge'
 import { getDashboardSettingsFromStorage, isDashboardSettingKey } from '@/helper/utils'
@@ -35,7 +36,7 @@ const drain = async () => {
         preferences: job.settings,
       })
       if (result.status !== 'completed' || !result.saved)
-        throw new Error(result.message ?? '界面设置保存失败。')
+        throw new HostBridgeError(result.code || 'preferencesSaveFailed', result.message)
       acknowledged = job.signature
     }
   } catch (error) {

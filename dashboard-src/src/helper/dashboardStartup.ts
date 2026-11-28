@@ -1,6 +1,7 @@
 import {
   commandHost,
   hasHostBridge,
+  HostBridgeError,
   isHostSnapshot,
   isPreferencesSnapshot,
   requestHost,
@@ -25,7 +26,7 @@ export const restoreDashboardSettings = async () => {
       !isHostSnapshot(reply.state) ||
       !isPreferencesSnapshot(reply.preferences)
     ) {
-      throw new Error('宿主返回了无效的新版启动快照。')
+      throw new HostBridgeError('invalidBootstrapSnapshot')
     }
     preferences = { ...reply.preferences }
   } else {
@@ -53,7 +54,7 @@ export const restoreDashboardSettings = async () => {
   if (hasHostBridge && migrated) {
     const result = await commandHost({ type: 'saveDashboardPreferences', preferences })
     if (result.status !== 'completed' || !result.saved)
-      throw new Error(result.message ?? '连接统计偏好保存失败。')
+      throw new HostBridgeError(result.code || 'historyPreferencesSaveFailed', result.message)
   }
   if (hasHostBridge) {
     for (let index = localStorage.length - 1; index >= 0; index--) {

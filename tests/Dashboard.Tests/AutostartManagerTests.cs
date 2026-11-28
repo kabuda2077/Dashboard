@@ -132,6 +132,7 @@ public sealed class AutostartManagerTests
         var result = AutostartManager.FinalizeOperation(enabled, AutostartOperationResult.Ok("operation returned"),
             enabled ? new AutostartTaskStatus(true, valid, "verification") : null, remains);
         Assert.Equal(success, result.Success);
+        if (!success) Assert.Equal(HostResultCode.AutostartVerificationFailed, result.Code);
     }
 
     [Fact]

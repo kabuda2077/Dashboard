@@ -361,7 +361,13 @@ import {
   syncCoreDrafts,
   toProfileEdit,
 } from '@/helper/hostDraft'
-import { showHostNotice as notifyHostResult } from '@/helper/hostNotice'
+import {
+  formatHostError,
+  formatHostNotice,
+  showHostNotice as notifyHostResult,
+  type HostNoticePayload,
+  type HostNoticeSeverity,
+} from '@/helper/hostNotice'
 import { backendConnectionStatus } from '@/helper/backendSession'
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -413,15 +419,13 @@ type SwitchContext = { active: CoreKind; target: CoreKind; revision: number; epo
 const switchContext = ref<SwitchContext>()
 const switchButton = ref<HTMLButtonElement>()
 const dialogNotice = ref<{ content: string; severity: 'info' | 'warning' | 'error' | 'success' }>()
-const showHostNotice = (
-  message: string,
-  severity: 'info' | 'warning' | 'error' | 'success' = 'info',
-) => {
+const showHostNotice = (payload: HostNoticePayload, severity: HostNoticeSeverity = 'info') => {
+  const content = formatHostNotice(payload)
+  if (!content) return
   if (setupVisible.value || switchContext.value) {
-    const key = `desktop.result.${message}`
-    dialogNotice.value = { content: i18n.global.te(key) ? t(key) : message, severity }
+    dialogNotice.value = { content, severity }
   }
-  notifyHostResult(message, severity)
+  notifyHostResult(payload, severity)
 }
 type ReloadContext = { target: CoreKind; entry: CoreDraft; revision: number; values: string }
 const reloadConfirmation = ref<ReloadContext>()
@@ -525,12 +529,9 @@ const run = async (
     )
       acceptCoreDraft(entry, submitted, canonical)
     if (result.status !== 'cancelled' && result.status !== 'elevationRequired')
-      showHostNotice(
-        result.message ?? result.code,
-        result.status === 'completed' ? 'success' : 'error',
-      )
+      showHostNotice(result, result.status === 'completed' ? 'success' : 'error')
   } catch (error) {
-    showHostNotice(error instanceof Error ? error.message : String(error), 'error')
+    showHostNotice(formatHostError(error), 'error')
   } finally {
     pending.value = false
   }
@@ -557,7 +558,7 @@ const chooseFile = async (config: boolean) => {
     )
       entry.values[key] = result.path
   } catch (error) {
-    showHostNotice(String(error), 'error')
+    showHostNotice(formatHostError(error), 'error')
   }
 }
 const setOption = async (option: keyof DesktopOptions, event: Event) => {
@@ -566,9 +567,9 @@ const setOption = async (option: keyof DesktopOptions, event: Event) => {
   input.disabled = true
   try {
     const result = await commandHost({ type: 'setDesktopOption', option, value })
-    if (result.status !== 'completed') showHostNotice(result.message ?? result.code, 'error')
+    if (result.status !== 'completed') showHostNotice(result, 'error')
   } catch (error) {
-    showHostNotice(String(error), 'error')
+    showHostNotice(formatHostError(error), 'error')
   } finally {
     input.disabled = false
     input.checked = !!hostState.value.desktopOptions?.[option]

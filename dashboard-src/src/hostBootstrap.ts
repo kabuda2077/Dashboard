@@ -216,6 +216,9 @@ if (!hostWindow.chrome?.webview) {
 installWindowChromeBridge()
 addHostMessageListener((event: MessageEvent<HostMessage>) => {
   if (event.data?.type === 'notice') {
-    showHostNotice(event.data.message ?? '', event.data.severity ?? 'info')
+    showHostNotice(
+      { code: event.data.code, message: event.data.message },
+      event.data.severity ?? 'info',
+    )
   }
 })

@@ -15,7 +15,7 @@ internal sealed class DashboardStatePublisher : IDisposable
     private readonly System.Windows.Forms.Timer _logAppendTimer = new() { Interval = LogAppendIntervalMs };
     private readonly StringBuilder _pendingLogAppend = new();
     private bool _dashboardStateDirty;
-    private string? _pendingNotice;
+    private HostNotice? _pendingNotice;
 
     public DashboardStatePublisher(
         Func<DashboardState> buildState,
@@ -92,15 +92,17 @@ internal sealed class DashboardStatePublisher : IDisposable
         _postDashboardMessage(HostOutboundMessage.IconCacheUpdated(_buildIconCacheMap()));
     }
 
-    public void ShowNotice(string message)
+    public void ShowNotice(string message) => ShowNotice(new HostNotice("notice", message));
+
+    public void ShowNotice(HostNotice notice)
     {
         if (_shouldHoldUpdates() || !_hasDashboardWebView())
         {
-            _pendingNotice = message;
+            _pendingNotice = notice;
             return;
         }
 
-        _postDashboardMessage(HostOutboundMessage.Notice(message));
+        _postDashboardMessage(HostOutboundMessage.Notice(notice));
     }
 
     public void SendWindowChromeState(bool isMaximized)
@@ -164,14 +166,14 @@ internal sealed class DashboardStatePublisher : IDisposable
 
     private void FlushPendingNotice()
     {
-        if (string.IsNullOrWhiteSpace(_pendingNotice))
+        if (_pendingNotice is null)
         {
             return;
         }
 
-        var message = _pendingNotice;
+        var notice = _pendingNotice;
         _pendingNotice = null;
-        _postDashboardMessage(HostOutboundMessage.Notice(message));
+        _postDashboardMessage(HostOutboundMessage.Notice(notice));
     }
 
     public void Dispose()

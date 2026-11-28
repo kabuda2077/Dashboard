@@ -123,6 +123,20 @@ internal static class HostResultCode
     public const string AutostartFailed = "autostartFailed";
     public const string AutostartNotSaved = "autostartNotSaved";
     public const string AutostartRollbackFailed = "autostartRollbackFailed";
+    public const string AutostartElevationCancelled = "autostartElevationCancelled";
+    public const string AutostartElevationFailed = "autostartElevationFailed";
+    public const string AutostartOwnershipMismatch = "autostartOwnershipMismatch";
+    public const string AutostartSchedulerFailed = "autostartSchedulerFailed";
+    public const string AutostartSchedulerTimeout = "autostartSchedulerTimeout";
+    public const string AutostartVerificationFailed = "autostartVerificationFailed";
+    public const string PreferencesFlushPending = "preferencesFlushPending";
+    public const string ExternalLinkOpenFailed = "externalLinkOpenFailed";
+    public const string CorePathMissing = "corePathMissing";
+    public const string ConfigPathMissing = "configPathMissing";
+    public const string CoreFileMissingOpenedFolder = "coreFileMissingOpenedFolder";
+    public const string ConfigFileMissingOpenedFolder = "configFileMissingOpenedFolder";
+    public const string CoreLocationNotFound = "coreLocationNotFound";
+    public const string ConfigLocationNotFound = "configLocationNotFound";
 }
 
 internal static class HostApiStatus
@@ -252,6 +266,15 @@ internal static class HostOutboundMessage
         new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.RuntimeState, runtimeState };
     public static object Notice(string message, string severity = "info", string code = "notice") =>
         new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.Notice, message, severity, code };
+    public static object Notice(HostNotice notice) =>
+        new
+        {
+            protocolVersion = HostBridgeJson.ProtocolVersion,
+            type = HostOutboundMessageType.Notice,
+            message = notice.Message ?? "",
+            severity = notice.Severity,
+            code = notice.Code
+        };
     public static object WindowState(bool isMaximized) =>
         new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.WindowState, isMaximized };
     public static object LogAppend(string logText) =>
@@ -263,6 +286,8 @@ internal static class HostOutboundMessage
     public static object FlushPreferences(string requestId) =>
         new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.FlushPreferences, requestId };
 }
+
+internal sealed record HostNotice(string Code, string? Message = null, string Severity = "info");
 
 internal static class AppUpdateResultKind
 {

@@ -100,4 +100,24 @@ public sealed class AutostartShutdownTests : TemporaryDirectoryTest
         Assert.Equal(0, calls);
         Assert.False(new SettingsStore(TestRoot).Current.DesktopOptions.Autostart);
     }
+
+    [Fact]
+    public async Task AutostartSpecificFailureCodePropagatesThroughCommandResultAndNotice()
+    {
+        using var host = new DashboardHost(TestRoot, Path.Combine(TestRoot, "ui"), ephemeralPort: true,
+            setAutostart: _ => Task.FromResult(AutostartOperationResult.Failure(
+                "UAC request was cancelled.",
+                HostResultCode.AutostartElevationCancelled)));
+        var result = await host.ExecuteAsync(new() { Type = "setDesktopOption", Option = "autostart", Value = true });
+        Assert.Equal("failed", result.Status);
+        Assert.Equal(HostResultCode.AutostartElevationCancelled, result.Code);
+        Assert.Equal("UAC request was cancelled.", result.Message);
+
+        HostNotice? notice = null;
+        host.NoticeRequested += (_, payload) => notice = payload;
+        host.ShowNotice(HostResultCode.PreferencesFlushPending, severity: "warning");
+        Assert.NotNull(notice);
+        Assert.Equal(HostResultCode.PreferencesFlushPending, notice.Code);
+        Assert.Equal("warning", notice.Severity);
+    }
 }
