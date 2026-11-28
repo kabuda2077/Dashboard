@@ -94,6 +94,8 @@
       </div>
     </section>
 
+    <NetworkDiagnostics />
+
     <section class="card bg-base-100 border-base-300/60 border shadow-xs">
       <div class="card-body gap-4 p-5">
         <div class="flex items-center justify-between">
@@ -309,6 +311,7 @@ import {
 } from '@heroicons/vue/24/outline'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import NetworkDiagnostics from './diagnostics/NetworkDiagnostics.vue'
 import {
   chooseManagedFile,
   clearManagedCoreLogs,
