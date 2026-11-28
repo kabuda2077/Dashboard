@@ -217,10 +217,7 @@ public sealed class CoreManualUpdateTests : TemporaryDirectoryTest
             if (kind == CoreKind.Mihomo)
             {
                 // Seed a completed check without contacting GitHub: the badge must use the same runtime file key.
-                var key = typeof(DashboardHost).GetMethod("MetadataKey", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [runningProfile]);
-                typeof(DashboardHost).GetField("_coreUpdateMetadataKey", fields)!.SetValue(host, key);
-                typeof(DashboardHost).GetField("<CoreUpdateAvailable>k__BackingField", fields)!.SetValue(host, true);
-                typeof(DashboardHost).GetField("<LatestCoreVersion>k__BackingField", fields)!.SetValue(host, "v1.19.30");
+                host.SeedCoreUpdateForTests(runningProfile, available: true, latestVersion: "v1.19.30");
                 Assert.True(host.BuildState(false).CoreUpdateAvailable);
                 Assert.Equal("v1.19.30", host.BuildState(false).LatestCoreVersion);
             }
