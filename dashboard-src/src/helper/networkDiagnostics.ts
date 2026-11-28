@@ -5,6 +5,7 @@ import {
   type NetworkDiagnostics,
   type RoutingProbeResult,
 } from '@/composables/hostBridge'
+import { LATENCY_TARGET_IDS, ROUTING_TARGET_IDS } from '@/constant/diagnosticTargets'
 import { backendSessionGeneration, backendSessionReady } from '@/helper/backendSession'
 import { computed, onScopeDispose, readonly, ref, watch, type Ref } from 'vue'
 
@@ -20,27 +21,9 @@ type Adapter = {
   run: (ids: string[], options: DiagnosticsRunOptions) => Promise<void>
 }
 const adapters = new Map<DiagnosticsKind, Adapter>()
-const knownIds: Record<DiagnosticsKind, string[]> = {
-  latency: [
-    'bilibili',
-    'tencent',
-    'taobao',
-    'github',
-    'cloudflare',
-    'google',
-    'telegram',
-    'youtube',
-  ],
-  routing: [
-    'alibaba',
-    'bilibili',
-    'youtube',
-    'google',
-    'telegram',
-    'cloudflare',
-    'chatgpt',
-    'github',
-  ],
+const knownIds: Record<DiagnosticsKind, readonly string[]> = {
+  latency: LATENCY_TARGET_IDS,
+  routing: ROUTING_TARGET_IDS,
 }
 const records = {
   latency: new Map<string, LatencyEntry>(),

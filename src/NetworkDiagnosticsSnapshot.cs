@@ -8,7 +8,7 @@ internal sealed record DiagnosticRoutingSnapshot(string Id, RoutingProbeResult R
 // Untrusted display cache only. Nothing here supplies routing evidence or network endpoints.
 internal static class NetworkDiagnosticsSnapshots
 {
-    private static readonly HashSet<string> LatencyIds =
+    internal static readonly HashSet<string> LatencyIds =
         ["bilibili", "tencent", "taobao", "github", "cloudflare", "google", "telegram", "youtube"];
     internal static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(5);
 

@@ -108,6 +108,11 @@ public sealed class HostBridgeMessagesTests
         AssertOrUpdateFixture("network-diagnostics.json", cachedJson);
         AssertOrUpdateFixture("network-diagnostics-empty.json", HostBridgeJson.Serialize(
             new HostReply("fixture-network-diagnostics-empty", new("completed", "networkDiagnosticsLoaded"), state)));
+        AssertOrUpdateFixture("diagnostic-targets.json", JsonSerializer.Serialize(new
+        {
+            latencyIds = NetworkDiagnosticsSnapshots.LatencyIds.OrderBy(id => id, StringComparer.Ordinal).ToArray(),
+            routingIds = RoutingProbe.Targets.Select(target => target.Id).OrderBy(id => id, StringComparer.Ordinal).ToArray()
+        }));
     }
 
     [Fact]

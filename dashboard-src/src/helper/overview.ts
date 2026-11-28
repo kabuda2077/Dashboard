@@ -11,6 +11,7 @@ import {
   LATENCY_URLS,
 } from '@/api/latency'
 import { IP_INFO_API } from '@/constant'
+import { LATENCY_TARGET_DEFINITIONS, type LatencyTargetId } from '@/constant/diagnosticTargets'
 import { backendSessionGeneration, backendSessionReady } from '@/helper/backendSession'
 import {
   captureNetworkDiagnosticsTask,
@@ -239,78 +240,28 @@ type LatencyTarget = {
   attempt: Ref<number>
   api: (signal?: AbortSignal) => Promise<number>
 }
-export const latencyTargets: LatencyTarget[] = [
-  {
-    id: 'bilibili',
-    name: 'Bilibili',
-    region: 'domestic',
-    url: LATENCY_URLS.bilibili,
-    ref: ref([]),
-    api: getBilibiliLatencyAPI,
-  },
-  {
-    id: 'tencent',
-    name: 'Tencent',
-    region: 'domestic',
-    url: LATENCY_URLS.tencent,
-    ref: ref([]),
-    api: getTencentLatencyAPI,
-  },
-  {
-    id: 'taobao',
-    name: 'Taobao',
-    region: 'domestic',
-    url: LATENCY_URLS.taobao,
-    ref: ref([]),
-    api: getTaobaoLatencyAPI,
-  },
-  {
-    id: 'github',
-    name: 'GitHub',
-    region: 'international',
-    url: LATENCY_URLS.github,
-    ref: ref([]),
-    api: getGithubLatencyAPI,
-  },
-  {
-    id: 'cloudflare',
-    name: 'Cloudflare',
-    region: 'international',
-    url: LATENCY_URLS.cloudflare,
-    ref: ref([]),
-    api: getCloudflareLatencyAPI,
-  },
-  {
-    id: 'google',
-    name: 'Google',
-    region: 'international',
-    url: LATENCY_URLS.google,
-    ref: ref([]),
-    api: getGoogleLatencyAPI,
-  },
-  {
-    id: 'telegram',
-    name: 'Telegram',
-    region: 'international',
-    url: LATENCY_URLS.telegram,
-    ref: ref([]),
-    api: getTelegramLatencyAPI,
-  },
-  {
-    id: 'youtube',
-    name: 'YouTube',
-    region: 'international',
-    url: LATENCY_URLS.youtube,
-    ref: ref([]),
-    api: getYouTubeLatencyAPI,
-  },
-].map((target) => ({
-  ...target,
+const latencyTargetApis: Record<LatencyTargetId, (signal?: AbortSignal) => Promise<number>> = {
+  bilibili: getBilibiliLatencyAPI,
+  tencent: getTencentLatencyAPI,
+  taobao: getTaobaoLatencyAPI,
+  github: getGithubLatencyAPI,
+  cloudflare: getCloudflareLatencyAPI,
+  google: getGoogleLatencyAPI,
+  telegram: getTelegramLatencyAPI,
+  youtube: getYouTubeLatencyAPI,
+}
+export const latencyTargets: LatencyTarget[] = LATENCY_TARGET_DEFINITIONS.map((target) => ({
+  id: target.id,
+  name: target.name,
+  region: target.region,
+  url: LATENCY_URLS[target.id],
+  ref: ref([]),
+  api: latencyTargetApis[target.id],
   checking: ref(false),
   started: ref(false),
   progress: ref<number[]>(),
   attempt: ref(0),
-})) as LatencyTarget[]
+}))
 export const isTestingLatency = ref(false)
 // Share the same limit across automatic, single-target and whole-card checks.
 const limitLatency = pLimit(4)

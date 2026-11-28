@@ -18,7 +18,7 @@ internal sealed record RoutingProbeTarget(string Id, string Host, string Path, i
 // not to a browser request or a predicted rule/group selection.
 internal sealed class RoutingProbe
 {
-    private static readonly RoutingProbeTarget[] Targets =
+    internal static readonly RoutingProbeTarget[] Targets =
     [
         new("alibaba", "www.aliyun.com", "/robots.txt"),
         new("youtube", "www.youtube.com", "/robots.txt"),
