@@ -1,6 +1,6 @@
 import type { Connection } from '@/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, nextTick, type App } from 'vue'
+import { createApp, nextTick, type App, type Ref } from 'vue'
 
 const calls = vi.hoisted(() => ({ all: vi.fn(), byId: vi.fn(), notify: vi.fn(), generation: 1 }))
 vi.mock('@/assembly/connections', () => ({
@@ -113,6 +113,7 @@ const clickClose = async () => {
   await nextTick()
   await Promise.resolve()
 }
+const mockRenderConnections = renderConnections as unknown as Ref<Connection[]>
 const mount = async (
   active: Connection[],
   closed: Connection[] = [],
@@ -121,7 +122,7 @@ const mount = async (
   activeConnections.value = active
   closedConnections.value = closed
   connectionTabShow.value = tab
-  renderConnections.value =
+  mockRenderConnections.value =
     showClosedOnly.value && tab === CONNECTION_TAB_TYPE.ALL
       ? closedConnections.value
       : tab === CONNECTION_TAB_TYPE.ALL
@@ -205,7 +206,7 @@ describe('close visible current active connections', () => {
     async (filtered) => {
       showClosedOnly.value = true
       await mount([conn('active')], [conn('closed-1'), conn('closed-2')], CONNECTION_TAB_TYPE.ALL)
-      if (filtered) renderConnections.value = [closedConnections.value[0]]
+      if (filtered) mockRenderConnections.value = [closedConnections.value[0]]
       await nextTick()
       await clickClose()
       expect(calls.all).not.toHaveBeenCalled()
@@ -227,7 +228,7 @@ describe('close visible current active connections', () => {
     calls.byId.mockImplementationOnce(() => {
       const incoming = conn('arrived-after-click')
       activeConnections.value = [...activeConnections.value, incoming]
-      renderConnections.value = [...renderConnections.value, incoming]
+      mockRenderConnections.value = [...renderConnections.value, incoming]
       return Promise.resolve()
     })
     await clickClose()
@@ -237,7 +238,7 @@ describe('close visible current active connections', () => {
 
   it('only closes visible active targets when a filtered All view includes history', async () => {
     await mount([conn('a'), conn('b')], [conn('old')], CONNECTION_TAB_TYPE.ALL)
-    renderConnections.value = [closedConnections.value[0], activeConnections.value[0]]
+    mockRenderConnections.value = [closedConnections.value[0], activeConnections.value[0]]
     await clickClose()
     expect(calls.all).not.toHaveBeenCalled()
     expect(calls.byId).toHaveBeenCalledExactlyOnceWith('a')
@@ -245,7 +246,7 @@ describe('close visible current active connections', () => {
 
   it('rejects a stale object even if the current active connection reuses its ID', async () => {
     await mount([conn('a', '2026-10-02T00:00:00Z'), conn('b')])
-    renderConnections.value = [conn('a'), conn('gone')]
+    mockRenderConnections.value = [conn('a'), conn('gone')]
     await nextTick()
     await clickClose()
     expect(calls.all).not.toHaveBeenCalled()
@@ -255,7 +256,7 @@ describe('close visible current active connections', () => {
 
   it('cannot mistake duplicate visible targets for coverage of all active connections', async () => {
     await mount([conn('a'), conn('b')])
-    renderConnections.value = [activeConnections.value[0], activeConnections.value[0]]
+    mockRenderConnections.value = [activeConnections.value[0], activeConnections.value[0]]
     await clickClose()
     expect(calls.all).not.toHaveBeenCalled()
     expect(calls.byId).toHaveBeenCalledExactlyOnceWith('a')
@@ -283,7 +284,7 @@ describe('close visible current active connections', () => {
     expect(calls.all).not.toHaveBeenCalled()
     expect(calls.byId).not.toHaveBeenCalled()
     activeConnections.value = [conn('current')]
-    renderConnections.value = activeConnections.value
+    mockRenderConnections.value = activeConnections.value
     await nextTick()
     expect(closeButton().disabled).toBe(false)
     await clickClose()
@@ -293,7 +294,7 @@ describe('close visible current active connections', () => {
 
   it('stops remaining targets when the session changes during dispatch', async () => {
     await mount([conn('a'), conn('b'), conn('hidden')])
-    renderConnections.value = activeConnections.value.slice(0, 2)
+    mockRenderConnections.value = activeConnections.value.slice(0, 2)
     calls.byId.mockImplementationOnce(() => {
       calls.generation++
       return Promise.resolve()
@@ -304,7 +305,7 @@ describe('close visible current active connections', () => {
 
   it('rechecks object membership if a target is replaced before its dispatch', async () => {
     await mount([conn('a'), conn('b'), conn('hidden')])
-    renderConnections.value = activeConnections.value.slice(0, 2)
+    mockRenderConnections.value = activeConnections.value.slice(0, 2)
     calls.byId.mockImplementationOnce(() => {
       activeConnections.value = [
         activeConnections.value[0],

@@ -21,7 +21,7 @@ it('a native suspend flush waits for the newest queued preference snapshot to re
   host.ack(host.post.mock.calls[0][0].requestId)
   await first
   await vi.advanceTimersByTimeAsync(0)
-  expect(host.post.mock.calls[1][0].preferences['config/theme']).toBe('latest')
+  expect(host.post.mock.calls[1][0].preferences?.['config/theme']).toBe('latest')
   expect(host.post.mock.calls.some(([message]) => message.type === 'preferencesFlushed')).toBe(
     false,
   )

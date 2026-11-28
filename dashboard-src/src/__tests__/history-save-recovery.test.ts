@@ -159,7 +159,9 @@ const fixture = async (
   const currentCount = () =>
     history.aggregatedDataMap.value[ConnectionHistoryType.SourceIP][0]?.count
   const switchTo = async (uuid: string) => {
-    activeBackend.value = { uuid } as typeof activeBackend.value
+    ;(activeBackend as unknown as { value: typeof activeBackend.value }).value = {
+      uuid,
+    } as typeof activeBackend.value
     await history.initAggregatedDataMap()
   }
   if (options.initialize !== false) {

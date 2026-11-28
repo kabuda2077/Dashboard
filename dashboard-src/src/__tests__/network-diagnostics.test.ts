@@ -18,8 +18,13 @@ import {
   useNetworkDiagnosticsPage,
 } from '@/helper/networkDiagnostics'
 import { autoConnectionCheck } from '@/store/settings'
+import type { Proxy } from '@/types'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { effectScope, nextTick, ref, type EffectScope } from 'vue'
+import { effectScope, nextTick, ref, type EffectScope, type Ref } from 'vue'
+
+const mockHostState = hostState as unknown as Ref<typeof hostState.value>
+const mockSessionGeneration = backendSessionGeneration as unknown as Ref<number>
+const mockSessionReady = backendSessionReady as unknown as Ref<boolean>
 
 vi.mock('@/assembly/config', async () => {
   const { ref } = await import('vue')
@@ -104,8 +109,16 @@ const cache = (): NetworkDiagnostics => ({
 const readyContext = () => {
   configsLoaded.value = true
   proxyMap.value = {
-    Select: { name: 'Select', type: 'Selector', now: 'Exit' },
-  } as typeof proxyMap.value
+    Select: {
+      name: 'Select',
+      type: 'Selector',
+      now: 'Exit',
+      history: [],
+      extra: {},
+      udp: true,
+      icon: '',
+    } satisfies Proxy,
+  }
 }
 const mount = () => {
   const scope = effectScope()
@@ -139,9 +152,9 @@ beforeEach(() => {
   configs.value.mode = 'rule'
   proxyMap.value = {}
   rules.value = [{ proxy: 'Select' }] as typeof rules.value
-  hostState.value = { coreType: 'mihomo', runtimeEpoch: 7, networkRevision: 0 }
-  backendSessionReady.value = true
-  backendSessionGeneration.value++
+  mockHostState.value = { coreType: 'mihomo', runtimeEpoch: 7, networkRevision: 0 }
+  mockSessionReady.value = true
+  mockSessionGeneration.value++
   autoConnectionCheck.value = true
   latencyActive.value = routingActive.value = true
   routingFails = false
@@ -164,7 +177,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   for (const scope of scopes.splice(0)) scope.stop()
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -386,7 +399,7 @@ it('merges untouched cache rows and preserves fallback history when a manual tas
       lateReply = resolve
     }),
   )
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   await settle()
   expect(old.isCurrent()).toBe(false)
   const abandoned = captureNetworkDiagnosticsTask('latency', ['tencent'])
@@ -462,7 +475,7 @@ it('keeps pre-hydration online invalidation when the host cache still has the sa
     code: 'ok',
     ...(command.type === 'getNetworkDiagnostics' ? { networkDiagnostics: saved } : {}),
   }))
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   await settle()
   expect(restored.routing).toHaveBeenLastCalledWith(saved.routing[0])
   routingActive.value = true
@@ -489,7 +502,7 @@ it('ignores an old cache GET after the session changes while allowing the curren
   mount()
   await settle()
   expect(host).toHaveBeenCalledTimes(1)
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   await settle()
   expect(host).toHaveBeenCalledTimes(2)
   oldReply({ status: 'completed', code: 'ok', networkDiagnostics: stored })
@@ -515,9 +528,9 @@ it('refreshes after readiness loss even when the same epoch host still returns i
   await advance()
   expect(restored.latency).toHaveBeenCalledTimes(1)
   expect(latencyRun).not.toHaveBeenCalled()
-  backendSessionReady.value = false
+  mockSessionReady.value = false
   await settle()
-  backendSessionReady.value = true
+  mockSessionReady.value = true
   await advance()
   expect(restored.latency).toHaveBeenCalledTimes(1)
   expect(latencyRun).toHaveBeenCalledTimes(1)

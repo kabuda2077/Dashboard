@@ -1,3 +1,4 @@
+import { LANG } from '@/constant'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, type App } from 'vue'
 import { startMockHost } from './hostFixture'
@@ -55,7 +56,7 @@ const mount = async (hostPatch = {}, content: 'backend' | 'stack' | 'settings' =
   const { useBackendRuntimeConfig } = await import('@/composables/useBackendRuntimeConfig')
   const view = useBackendRuntimeConfig()
   const { i18n } = await import('@/i18n')
-  i18n.global.locale.value = 'en-US'
+  i18n.global.locale.value = LANG.EN_US
   const { default: Component } = await import('@/components/settings/backend/BackendSettings.vue')
   root = document.createElement('div')
   root.id = 'app-content'
@@ -199,7 +200,7 @@ it.each(['unauthorized', 'unreachable', 'transport-401'] as const)(
     )?.[0]
     expect(request).toBeDefined()
     expect(get).not.toHaveBeenCalled()
-    host.ack(request.requestId)
+    host.ack(request!.requestId)
   },
 )
 
@@ -357,10 +358,10 @@ it('keeps missing or failed API stack capability unavailable in the real setting
 })
 
 it.each([
-  ['en-US', 'Changing the stack rebuilds TUN and may interrupt connections.'],
-  ['zh-CN', '切换协议栈会重建 TUN，可能中断连接。'],
-  ['zh-TW', '切換協定堆疊會重建 TUN，可能中斷連線。'],
-  ['ru-RU', 'Смена стека пересоздаёт TUN и может прервать соединения.'],
+  [LANG.EN_US, 'Changing the stack rebuilds TUN and may interrupt connections.'],
+  [LANG.ZH_CN, '切换协议栈会重建 TUN，可能中断连接。'],
+  [LANG.ZH_TW, '切換協定堆疊會重建 TUN，可能中斷連線。'],
+  [LANG.RU_RU, 'Смена стека пересоздаёт TUN и может прервать соединения.'],
 ] as const)(
   'exposes the interruption help on focus without a summary row in %s',
   async (locale, help) => {

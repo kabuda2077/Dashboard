@@ -3,7 +3,7 @@ import { createApp, h, nextTick, ref, type App } from 'vue'
 
 let app: App | undefined
 let root: HTMLDivElement
-let scroll: ReturnType<typeof vi.fn>
+let scroll: ReturnType<typeof vi.fn<(id: string, mounted: boolean) => void>>
 let props: { scrollTo: string | null }
 
 beforeEach(async () => {
@@ -11,15 +11,19 @@ beforeEach(async () => {
   localStorage.clear()
   root = document.createElement('div')
   document.body.append(root)
-  scroll = vi.fn()
+  scroll = vi.fn<(id: string, mounted: boolean) => void>()
   vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
     fn(0)
     return 1
   })
-  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function () {
+  vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(function (
+    this: HTMLElement,
+  ) {
     scroll(this.id, root.querySelector('[data-height="400"]') !== null)
   })
-  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () {
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
     return Number(this.querySelector('[data-height]')?.getAttribute('data-height') ?? 0)
   })
   vi.doMock('@/composables/hostBridge', () => ({ hasHostBridge: false, hostState: ref({}) }))

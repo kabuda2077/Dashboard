@@ -1,3 +1,4 @@
+import { LANG } from '@/constant'
 import { expect, it, vi } from 'vitest'
 import { createApp, nextTick, ref } from 'vue'
 import { makeHostSnapshot } from './hostFixture'
@@ -47,12 +48,12 @@ vi.mock('@/composables/useBackendRuntimeConfig', () => ({
 }))
 
 it.each([
-  [false, 'en-US', 'automatic'],
-  [true, 'en-US', 'manual'],
-  [false, 'zh-CN', 'automatic'],
-  [true, 'zh-CN', 'manual'],
-  [false, 'en-US', 'manual'],
-  [false, 'zh-CN', 'manual'],
+  [false, LANG.EN_US, 'automatic'],
+  [true, LANG.EN_US, 'manual'],
+  [false, LANG.ZH_CN, 'automatic'],
+  [true, LANG.ZH_CN, 'manual'],
+  [false, LANG.EN_US, 'manual'],
+  [false, LANG.ZH_CN, 'manual'],
 ] as const)(
   'localizes and routes Core operations (sing-box=%s, locale=%s, mode=%s)',
   async (singBox, locale, mode) => {

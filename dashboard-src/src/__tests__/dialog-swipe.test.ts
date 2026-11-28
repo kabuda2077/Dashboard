@@ -80,8 +80,8 @@ beforeEach(async () => {
           DialogWrapper,
           {
             modelValue: isOpen.value,
-            'onUpdate:modelValue': (value: boolean) => {
-              isOpen.value = value
+            'onUpdate:modelValue': (value?: boolean) => {
+              isOpen.value = Boolean(value)
             },
             title: 'Test dialog',
           },
@@ -235,7 +235,7 @@ describe('desktop page swipe', () => {
     navigation.push.mockReset()
     navigation.push.mockResolvedValue(undefined)
     navigation.route.name = 'proxies'
-    isMiddleScreen.value = true
+    ;(isMiddleScreen as { value: boolean }).value = true
     app = createApp(
       defineComponent({
         setup() {

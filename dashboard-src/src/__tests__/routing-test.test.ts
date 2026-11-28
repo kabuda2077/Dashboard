@@ -4,7 +4,10 @@ import * as diagnostics from '@/helper/networkDiagnostics'
 import { markNetworkDiagnosticsDirty } from '@/helper/networkDiagnostics'
 import { getRouting, isTestingRouting, routingTargets } from '@/helper/routing-test'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { effectScope } from 'vue'
+import { effectScope, type Ref } from 'vue'
+
+const mockSessionGeneration = backendSessionGeneration as unknown as Ref<number>
+const mockSessionReady = backendSessionReady as unknown as Ref<boolean>
 
 vi.mock('@/composables/hostBridge', async () => ({
   commandHost: vi.fn(),
@@ -37,8 +40,8 @@ const results = (patch: Partial<RoutingProbeResult> = {}): CommandResult => ({
 beforeEach(() => {
   vi.clearAllMocks()
   host.mockReset()
-  backendSessionGeneration.value++
-  backendSessionReady.value = true
+  mockSessionGeneration.value++
+  mockSessionReady.value = true
 })
 
 afterEach(() => vi.useRealTimers())
@@ -220,7 +223,7 @@ it('discards stale success and stale finally while a new session task is running
     current = deferred<CommandResult>()
   host.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise)
   const first = getRouting()
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   expect(routingTargets.every(({ result }) => result.value.status === 'idle')).toBe(true)
   const second = getRouting()
   expect(host).toHaveBeenCalledTimes(1)
@@ -288,7 +291,7 @@ it('clears on readiness loss and ignores a late failed reply', async () => {
   const pending = deferred<CommandResult>()
   host.mockReturnValueOnce(pending.promise)
   const task = getRouting()
-  backendSessionReady.value = false
+  mockSessionReady.value = false
   pending.resolve({ status: 'failed', code: 'operationFailed' })
   await task
   await getRouting()

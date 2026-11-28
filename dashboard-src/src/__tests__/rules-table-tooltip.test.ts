@@ -93,7 +93,9 @@ let tableColumns: ColumnDef<Rule>[]
 let columnVisibility: Record<string, boolean>
 let app: App | undefined
 let container: HTMLDivElement
-const extra = (overrides: Partial<NonNullable<Rule['extra']>> = {}) => ({
+const extra = (
+  overrides: Partial<NonNullable<Rule['extra']>> = {},
+): NonNullable<Rule['extra']> => ({
   disabled: false,
   hitAt: '',
   hitCount: 0,

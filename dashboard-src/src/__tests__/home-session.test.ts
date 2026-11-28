@@ -196,7 +196,16 @@ it('caches final group icons after additions and custom edits, and stops with th
   iconReflectList.value = []
   start()
   await settle()
-  const proxy = (name: string, icon: string) => ({ name, type: 'Selector', all: ['DIRECT'], icon })
+  const proxy = (name: string, icon: string) => ({
+    name,
+    type: 'Selector',
+    all: ['DIRECT'],
+    now: 'DIRECT',
+    history: [],
+    extra: {},
+    udp: true,
+    icon,
+  })
   proxyMap.value = {
     Google: proxy('Google', 'https://icons.example/old.png'),
     Other: proxy('Other', 'data:image/png;base64,AA=='),
