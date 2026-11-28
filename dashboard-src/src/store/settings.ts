@@ -79,39 +79,6 @@ const migrateLegacyConnectionDisplayStyle = () => {
 
 migrateLegacyConnectionDisplayStyle()
 
-const migrateIPAPISettings = () => {
-  if (typeof window === 'undefined') {
-    return
-  }
-
-  const globalAPI = localStorage.getItem('config/geoip-info-api')
-  const secondaryKey = 'config/ip-check-secondary-api'
-
-  if (
-    localStorage.getItem(secondaryKey) === null &&
-    globalAPI !== IP_INFO_API.IPIP &&
-    Object.values(IP_INFO_API).includes(globalAPI as IP_INFO_API)
-  ) {
-    localStorage.setItem(secondaryKey, globalAPI as string)
-  }
-
-  const legacyEarthKey = 'config/earth-origin-source'
-  const earthKey = 'config/earth-ip-info-api'
-  const legacyEarthSource = localStorage.getItem(legacyEarthKey)
-
-  if (localStorage.getItem(earthKey) === null) {
-    if (legacyEarthSource === 'china') {
-      localStorage.setItem(earthKey, IP_INFO_API.IPIP)
-    } else if (legacyEarthSource === 'global') {
-      localStorage.setItem(earthKey, IP_INFO_API.IPSB)
-    }
-  }
-
-  localStorage.removeItem(legacyEarthKey)
-}
-
-migrateIPAPISettings()
-
 export const defaultTheme = useStorage<string>('config/default-theme', 'light')
 export const darkTheme = useStorage<string>('config/dark-theme', 'dark')
 export const autoTheme = useStorage<boolean>('config/auto-theme', true)
@@ -216,14 +183,6 @@ export const keyboardShortcuts = useStorage<Record<string, string>>('config/keyb
 
 export const splitOverviewPage = useStorage('config/split-overview-page', false)
 export const autoIPCheck = useStorage('config/auto-ip-check', true)
-export const ipCheckPrimaryAPI = useStorage<IP_INFO_API>(
-  'config/ip-check-primary-api',
-  IP_INFO_API.IPIP,
-)
-export const ipCheckSecondaryAPI = useStorage<IP_INFO_API>(
-  'config/ip-check-secondary-api',
-  IP_INFO_API.IPSB,
-)
 export const autoConnectionCheck = useStorage('config/auto-connection-check', true)
 export const showStatisticsWhenSidebarCollapsed = useStorage(
   'config/show-statistics-when-sidebar-collapsed',
@@ -274,9 +233,6 @@ if (filteredExisting.length !== overviewCardOrder.value.length || missingCards.l
   ]
 }
 
-export const earthIPInfoAPI = useStorage<IP_INFO_API>('config/earth-ip-info-api', IP_INFO_API.IPIP)
-export const earthVisualMode = useStorage<'flat' | 'space'>('config/earth-visual-mode', 'flat')
-export const earthProjection = useStorage<'3d' | '2d'>('config/earth-projection', '3d')
 export const topologyApplyConnectionFilter = useStorage(
   'config/topology-apply-connection-filter',
   true,

@@ -30,6 +30,30 @@ export interface HostRuntimeState {
   logs: string
 }
 
+export type RoutingProbeItemStatus =
+  | 'confirmed'
+  | 'unconfirmed'
+  | 'noInbound'
+  | 'proxyAuthRequired'
+  | 'coreNotReady'
+  | 'staleEpoch'
+  | 'cancelled'
+
+export interface RoutingProbeItem {
+  id: string
+  status: RoutingProbeItemStatus
+  outbound?: string
+  chain?: string[]
+  rule?: string
+  detail?: string
+}
+
+export interface RoutingProbeResponse {
+  runtimeEpoch: number
+  overallStatus?: RoutingProbeItemStatus
+  results: RoutingProbeItem[]
+}
+
 export interface BridgeResponse {
   id: string
   ok: boolean
@@ -37,6 +61,7 @@ export interface BridgeResponse {
   detail?: string
   path?: string
   state?: HostRuntimeState
+  routing?: RoutingProbeResponse
 }
 
 interface BridgeEnvelope {
@@ -47,6 +72,7 @@ interface BridgeEnvelope {
   detail?: string
   path?: string
   state?: HostRuntimeState
+  routing?: RoutingProbeResponse
   chunk?: string
   maximized?: boolean
 }
@@ -161,6 +187,7 @@ const handleEnvelope = (raw: unknown) => {
         detail: msg.detail,
         path: msg.path,
         state: msg.state,
+        routing: msg.routing,
       })
     }
   }
@@ -234,3 +261,14 @@ export const chooseManagedFile = (core: ManagedCoreKind, target: 'exe' | 'config
   sendHostCommand('chooseFile', { core, target })
 export const openManagedLocation = (core: ManagedCoreKind, target: 'exe' | 'config') =>
   sendHostCommand('openLocation', { core, target })
+
+export const testManagedRouting = (targetIds?: string[], expectedRuntimeEpoch?: number) => {
+  const payload: Record<string, unknown> = {}
+  if (targetIds && targetIds.length > 0) {
+    payload.targetIds = targetIds
+  }
+  if (typeof expectedRuntimeEpoch === 'number') {
+    payload.expectedRuntimeEpoch = expectedRuntimeEpoch
+  }
+  return sendHostCommand('testRouting', payload, 25_000)
+}

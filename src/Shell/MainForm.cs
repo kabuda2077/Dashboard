@@ -37,6 +37,7 @@ internal sealed partial class MainForm : Form
 
     private readonly SettingsStore _settings;
     private readonly CoreManager _core;
+    private readonly RoutingProbe _routingProbe;
     private readonly LaunchOptions _launchOptions;
     private readonly Panel _contentPanel;
     private readonly WebBridge _bridge;
@@ -113,9 +114,12 @@ internal sealed partial class MainForm : Form
         };
         Controls.Add(_contentPanel);
 
+        _routingProbe = new RoutingProbe(_settings, _core);
+
         _bridge = new WebBridge(
             _settings,
             _core,
+            _routingProbe,
             () => WindowState == FormWindowState.Maximized,
             () => Volatile.Read(ref _autostartUpdating),
             json => RunOnUi(() => _webView?.PostJson(json)),
@@ -787,6 +791,7 @@ internal sealed partial class MainForm : Form
         {
             _core.StateChanged -= OnCoreStateChanged;
             _core.LogAppended -= OnCoreLogAppended;
+            _routingProbe.Dispose();
             _webView.Dispose();
             _tray.Dispose();
             _appIcon.Dispose();

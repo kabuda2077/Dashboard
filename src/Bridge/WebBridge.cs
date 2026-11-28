@@ -18,6 +18,8 @@ internal sealed record BridgeRequest
     public string? Language { get; init; }
     public string? Target { get; init; }
     public string? Edge { get; init; }
+    public string[]? TargetIds { get; init; }
+    public long? ExpectedRuntimeEpoch { get; init; }
 }
 
 internal sealed record CoreProfileDto(string ExePath, string ConfigPath);
@@ -52,6 +54,7 @@ internal sealed record BridgeEventMessage(
     string? Detail = null,
     string? Path = null,
     HostStatePayload? State = null,
+    RoutingProbeResponse? Routing = null,
     string? Chunk = null,
     bool? Maximized = null);
 
@@ -62,12 +65,15 @@ internal sealed record BridgeEventMessage(
 [JsonSerializable(typeof(BridgeEventMessage))]
 [JsonSerializable(typeof(HostStatePayload))]
 [JsonSerializable(typeof(CoreProfileDto))]
+[JsonSerializable(typeof(RoutingProbeResponse))]
+[JsonSerializable(typeof(RoutingProbeItem))]
 internal sealed partial class BridgeJsonContext : JsonSerializerContext;
 
 internal sealed class WebBridge
 {
     private readonly SettingsStore _settings;
     private readonly CoreManager _core;
+    private readonly RoutingProbe _routingProbe;
     private readonly Func<bool> _isWindowMaximized;
     private readonly Func<bool> _isAutoStartUpdating;
     private readonly Action<string> _postJson;
@@ -81,6 +87,7 @@ internal sealed class WebBridge
     public WebBridge(
         SettingsStore settings,
         CoreManager core,
+        RoutingProbe routingProbe,
         Func<bool> isWindowMaximized,
         Func<bool> isAutoStartUpdating,
         Action<string> postJson,
@@ -93,6 +100,7 @@ internal sealed class WebBridge
     {
         _settings = settings;
         _core = core;
+        _routingProbe = routingProbe;
         _isWindowMaximized = isWindowMaximized;
         _isAutoStartUpdating = isAutoStartUpdating;
         _postJson = postJson;
@@ -208,6 +216,15 @@ internal sealed class WebBridge
                     _core.ClearLogs();
                     Reply(request.Id, true, state: BuildStatePayload());
                     break;
+
+                case "testRouting":
+                    {
+                        var result = await _routingProbe.ProbeAsync(
+                            request.TargetIds,
+                            request.ExpectedRuntimeEpoch);
+                        Reply(request.Id, true, routing: result);
+                        break;
+                    }
 
                 case "chooseFile":
                     {
@@ -344,10 +361,11 @@ internal sealed class WebBridge
         string? errorCode = null,
         string? detail = null,
         string? path = null,
-        HostStatePayload? state = null)
+        HostStatePayload? state = null,
+        RoutingProbeResponse? routing = null)
     {
         if (string.IsNullOrEmpty(id)) return;
-        Post(new BridgeEventMessage("response", Id: id, Ok: ok, ErrorCode: errorCode, Detail: detail, Path: path, State: state));
+        Post(new BridgeEventMessage("response", Id: id, Ok: ok, ErrorCode: errorCode, Detail: detail, Path: path, State: state, Routing: routing));
     }
 
     private void Post(BridgeEventMessage message)
