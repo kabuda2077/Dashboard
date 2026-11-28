@@ -10,12 +10,18 @@ public sealed class AutostartOwnershipTests
     private static string Xml() => AutostartManager.BuildTaskXml(Exe, Directory, Sid);
 
     [Theory]
-    [InlineData("sid", true)] [InlineData("sid", false)]
-    [InlineData("exe", true)] [InlineData("exe", false)]
-    [InlineData("directory", true)] [InlineData("directory", false)]
-    [InlineData("malformed", true)] [InlineData("malformed", false)]
-    [InlineData("extraAction", true)] [InlineData("extraAction", false)]
-    [InlineData("queryFailure", true)] [InlineData("queryFailure", false)]
+    [InlineData("sid", true)]
+    [InlineData("sid", false)]
+    [InlineData("exe", true)]
+    [InlineData("exe", false)]
+    [InlineData("directory", true)]
+    [InlineData("directory", false)]
+    [InlineData("malformed", true)]
+    [InlineData("malformed", false)]
+    [InlineData("extraAction", true)]
+    [InlineData("extraAction", false)]
+    [InlineData("queryFailure", true)]
+    [InlineData("queryFailure", false)]
     public void ForeignOrUnverifiableTasksNeverReachAMutatingCommand(string reason, bool enabled)
     {
         var xml = Xml();
@@ -38,7 +44,8 @@ public sealed class AutostartOwnershipTests
     }
 
     [Theory]
-    [InlineData(true)] [InlineData(false)]
+    [InlineData(true)]
+    [InlineData(false)]
     public void OwnedTaskChangesAreVerifiedAfterMutation(bool enabled)
     {
         var queries = 0; var mutations = 0;

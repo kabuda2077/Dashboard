@@ -19,8 +19,10 @@ public sealed class HostIconLifecycleTests : TemporaryDirectoryTest
         {
             var command = new HostRequest
             {
-                Type = "cacheProxyIcons", CoreType = CoreKind.Mihomo,
-                ExpectedRuntimeEpoch = host.RuntimeEpoch, IconUrls = [icon]
+                Type = "cacheProxyIcons",
+                CoreType = CoreKind.Mihomo,
+                ExpectedRuntimeEpoch = host.RuntimeEpoch,
+                IconUrls = [icon]
             };
             Assert.Equal("staleSession", (await host.ExecuteAsync(command with { ExpectedRuntimeEpoch = host.RuntimeEpoch + 1 })).Code);
             Assert.Equal("staleSession", (await host.ExecuteAsync(command with { CoreType = CoreKind.SingBox })).Code);
@@ -36,9 +38,18 @@ public sealed class HostIconLifecycleTests : TemporaryDirectoryTest
             foreach (var kind in new[] { CoreKind.Mihomo, CoreKind.SingBox })
             {
                 var profile = host.Settings.Profile(kind);
-                var saved = await host.ExecuteAsync(new() { Type = "saveProfile", CoreType = kind,
-                    ExpectedRevision = profile.Revision, Draft = new() { ExePath = Path.Combine(TestRoot, "pending.exe"),
-                        ConfigPath = profile.ConfigPath, ApiUrl = profile.ApiUrl } });
+                var saved = await host.ExecuteAsync(new()
+                {
+                    Type = "saveProfile",
+                    CoreType = kind,
+                    ExpectedRevision = profile.Revision,
+                    Draft = new()
+                    {
+                        ExePath = Path.Combine(TestRoot, "pending.exe"),
+                        ConfigPath = profile.ConfigPath,
+                        ApiUrl = profile.ApiUrl
+                    }
+                });
                 Assert.Equal("completed", saved.Status);
                 Assert.Equal(command.ExpectedRuntimeEpoch, host.RuntimeEpoch);
                 Assert.True(host.GetIconCacheMap().ContainsKey(icon));
@@ -76,8 +87,13 @@ public sealed class HostIconLifecycleTests : TemporaryDirectoryTest
         {
             Assert.Empty(host.GetIconCacheMap());
             Assert.Equal("completed", (await host.ExecuteAsync(new() { Type = "switchCore", CoreType = CoreKind.Mihomo })).Status);
-            var cache = new HostRequest { Type = "cacheProxyIcons", CoreType = CoreKind.Mihomo,
-                ExpectedRuntimeEpoch = host.RuntimeEpoch, IconUrls = [icon] };
+            var cache = new HostRequest
+            {
+                Type = "cacheProxyIcons",
+                CoreType = CoreKind.Mihomo,
+                ExpectedRuntimeEpoch = host.RuntimeEpoch,
+                IconUrls = [icon]
+            };
             Assert.Equal("completed", (await host.ExecuteAsync(cache)).Status);
             var deadline = DateTime.UtcNow.AddSeconds(5);
             while (!host.GetIconCacheMap().ContainsKey(icon) && DateTime.UtcNow < deadline) await Task.Delay(25);

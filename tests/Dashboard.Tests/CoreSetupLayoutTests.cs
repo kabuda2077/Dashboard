@@ -1,5 +1,5 @@
-using Microsoft.Web.WebView2.WinForms;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace Dashboard.Tests;
 
@@ -22,12 +22,17 @@ public sealed class CoreSetupLayoutTests : TemporaryDirectoryTest
             var profile = initial.Current.Profile(kind);
             await initial.UpdateProfileAsync(kind, profile.Revision, new()
             {
-                ExePath = profile.ExePath, ConfigPath = profile.ConfigPath, ApiUrl = api.Origin
+                ExePath = profile.ExePath,
+                ConfigPath = profile.ConfigPath,
+                ApiUrl = api.Origin
             });
         }
         await initial.SavePreferencesAsync(new Dictionary<string, string>
         {
-            ["config/language"] = language, ["config/default-theme"] = theme, ["config/auto-theme"] = "false", ["config/auto-ip-check"] = "false"
+            ["config/language"] = language,
+            ["config/default-theme"] = theme,
+            ["config/auto-theme"] = "false",
+            ["config/auto-ip-check"] = "false"
         });
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -89,7 +94,8 @@ public sealed class CoreSetupLayoutTests : TemporaryDirectoryTest
                 }
             };
             Application.Run(form);
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         try { await completion.Task.WaitAsync(TimeSpan.FromSeconds(40)); }

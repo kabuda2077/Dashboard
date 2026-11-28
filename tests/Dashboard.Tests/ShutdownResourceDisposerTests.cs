@@ -8,7 +8,8 @@ public sealed class ShutdownResourceDisposerTests
         var calls = new List<string>();
 
         ShutdownResourceDisposer.DisposeAll(
-            ("first", () => { calls.Add("first"); throw new InvalidOperationException("expected"); }),
+            ("first", () => { calls.Add("first"); throw new InvalidOperationException("expected"); }
+        ),
             ("second", () => calls.Add("second")),
             ("third", () => calls.Add("third")));
 

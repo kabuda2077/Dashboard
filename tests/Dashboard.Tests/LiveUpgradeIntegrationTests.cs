@@ -55,9 +55,21 @@ public sealed class LiveUpgradeIntegrationTests
             var repository = new DirectoryInfo(AppContext.BaseDirectory);
             while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "Dashboard.csproj"))) repository = repository.Parent;
             var directory = TestDirectory.ReportDirectory("online-upgrade"); Directory.CreateDirectory(directory);
-            await File.WriteAllTextAsync(Path.Combine(directory, AppSettings.WireKind(kind) + ".json"), JsonSerializer.Serialize(new {
-                checkedAt = DateTimeOffset.UtcNow, kind = AppSettings.WireKind(kind), before, after, beforeHash, afterHash,
-                result, beforePid, upgradedPid, automaticRestartConfirmed, error, isolated = true, noTunOrProxyListeners = true,
+            await File.WriteAllTextAsync(Path.Combine(directory, AppSettings.WireKind(kind) + ".json"), JsonSerializer.Serialize(new
+            {
+                checkedAt = DateTimeOffset.UtcNow,
+                kind = AppSettings.WireKind(kind),
+                before,
+                after,
+                beforeHash,
+                afterHash,
+                result,
+                beforePid,
+                upgradedPid,
+                automaticRestartConfirmed,
+                error,
+                isolated = true,
+                noTunOrProxyListeners = true,
                 scope = "Live release endpoint; mihomo replacement ownership before manual restart; API readiness, restart and stop. An alreadyLatest result is not evidence that a new release was downloaded."
             }, new JsonSerializerOptions { WriteIndented = true }));
         }

@@ -31,9 +31,15 @@ public sealed class SettingsResponsivenessTests : TemporaryDirectoryTest
                     var router = new HostMessageRouter(new()
                     {
                         ExecuteAsync = async request => { await store.SavePreferencesAsync(request.Preferences!); return CommandResult.Completed(); },
-                        BuildState = () => new(), Preferences = () => store.Current.DashboardPreferences,
-                        ChooseFile = (_, _) => null, OpenLocation = (_, _) => { }, WindowCommand = (_, _) => { },
-                        CheckAppUpdateAsync = () => Task.CompletedTask, OpenAppRelease = () => { }, OpenCoreRepository = () => { }, OpenCoreRelease = () => { }
+                        BuildState = () => new(),
+                        Preferences = () => store.Current.DashboardPreferences,
+                        ChooseFile = (_, _) => null,
+                        OpenLocation = (_, _) => { },
+                        WindowCommand = (_, _) => { },
+                        CheckAppUpdateAsync = () => Task.CompletedTask,
+                        OpenAppRelease = () => { },
+                        OpenCoreRepository = () => { },
+                        OpenCoreRelease = () => { }
                     });
                     block = true;
                     var save = router.RouteAsync("""
@@ -64,7 +70,8 @@ public sealed class SettingsResponsivenessTests : TemporaryDirectoryTest
                 finally { release.Set(); form.Close(); }
             };
             watchdog.Start(); Application.Run(form);
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
         try { await complete.Task.WaitAsync(TimeSpan.FromSeconds(15)); Assert.True(thread.Join(TimeSpan.FromSeconds(5))); }
         finally { release.Set(); Assert.True(thread.Join(TimeSpan.FromSeconds(5))); CleanupTestDirectory(); }

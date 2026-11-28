@@ -1,7 +1,7 @@
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
 using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace Dashboard.Tests;
 
@@ -73,7 +73,8 @@ public sealed class WebViewResourceIntegrationTests : TemporaryDirectoryTest
             timer.Tick += (_, _) => { completion.TrySetException(new TimeoutException($"WebView resource probe did not complete: {stage}.")); form.Close(); };
             timer.Start();
             Application.Run(form);
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         try

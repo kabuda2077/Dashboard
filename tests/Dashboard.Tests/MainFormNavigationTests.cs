@@ -110,7 +110,8 @@ public sealed class MainFormNavigationTests : TemporaryDirectoryTest
             watchdog.Tick += (_, _) => { done.TrySetException(new TimeoutException("Navigation test watchdog.")); form.CloseForApplicationExit(); };
             watchdog.Start();
             Application.Run(form);
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         try { await done.Task.WaitAsync(TimeSpan.FromSeconds(110)); }

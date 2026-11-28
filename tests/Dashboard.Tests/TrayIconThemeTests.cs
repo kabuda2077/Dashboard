@@ -58,13 +58,13 @@ public sealed class TrayIconThemeTests
         var expected = light ? Color.FromArgb(29, 29, 31) : Color.White;
         var opaquePixels = 0;
         for (var y = 0; y < bitmap.Height; y++)
-        for (var x = 0; x < bitmap.Width; x++)
-        {
-            var pixel = bitmap.GetPixel(x, y);
-            if (pixel.A != 255) continue;
-            Assert.Equal(expected.ToArgb(), pixel.ToArgb());
-            opaquePixels++;
-        }
+            for (var x = 0; x < bitmap.Width; x++)
+            {
+                var pixel = bitmap.GetPixel(x, y);
+                if (pixel.A != 255) continue;
+                Assert.Equal(expected.ToArgb(), pixel.ToArgb());
+                opaquePixels++;
+            }
         Assert.True(opaquePixels > 0, "The tray icon must contain a visible foreground.");
     }
 }

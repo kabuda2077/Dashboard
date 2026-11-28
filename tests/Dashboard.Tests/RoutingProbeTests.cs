@@ -27,9 +27,15 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         var router = new HostMessageRouter(new()
         {
             ExecuteAsync = _ => { called = true; return Task.FromResult(CommandResult.Completed()); },
-            BuildState = () => { called = true; return new(); }, Preferences = () => new Dictionary<string, string>(),
-            ChooseFile = (_, _) => null, OpenLocation = (_, _) => { }, WindowCommand = (_, _) => { },
-            CheckAppUpdateAsync = () => Task.CompletedTask, OpenAppRelease = () => { }, OpenCoreRepository = () => { }, OpenCoreRelease = () => { }
+            BuildState = () => { called = true; return new(); },
+            Preferences = () => new Dictionary<string, string>(),
+            ChooseFile = (_, _) => null,
+            OpenLocation = (_, _) => { },
+            WindowCommand = (_, _) => { },
+            CheckAppUpdateAsync = () => Task.CompletedTask,
+            OpenAppRelease = () => { },
+            OpenCoreRepository = () => { },
+            OpenCoreRelease = () => { }
         });
         var error = await Record.ExceptionAsync(() => router.RouteAsync("{\"protocolVersion\":2,\"type\":\"testRouting\",\"requestId\":\"probe\"" + fields + "}", _ => called = true));
         Assert.True(error is ArgumentException or JsonException);
@@ -51,9 +57,12 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
     {
         using var handler = new ProxyMapHandler(type);
         using var api = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1/") };
-        using var snapshot = JsonDocument.Parse(JsonSerializer.Serialize(new { connections = new[] { new {
+        using var snapshot = JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            connections = new[] { new {
             id, metadata = new { sourceIP = "127.0.0.1", sourcePort = "12345", destinationPort = "443", host = "localhost", sniffHost = conflictingHost ? "other.test" : "localhost" }, chains = new[] { "leaf" }
-        } } }));
+        } }
+        }));
         var result = await RoutingProbe.MatchAsync(api, snapshot, new(IPAddress.Loopback, 12345), new("test", "localhost", "/"), new() { "old" }, default);
         Assert.Equal(matched, result is not null);
         if (result is not null) Assert.Equal(type == "Direct", result.Direct);
@@ -102,10 +111,13 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         using var handler = new MetadataHandler(JsonSerializer.Serialize(new { proxies = map }), providerJson);
         using var api = new HttpClient(handler) { BaseAddress = new("http://127.0.0.1/") };
         var provider = scenario is "single" or "duplicateUnqualified" or "conflictingUnqualified" or "mapLeaf" or "mapGroup" or "mapNameMismatch" ? "" : scenario == "missingProvider" ? "absent" : "one";
-        using var snapshot = JsonDocument.Parse(JsonSerializer.Serialize(new { connections = new[] { new {
+        using var snapshot = JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            connections = new[] { new {
             id = "fresh", metadata = new { sourceIP = "127.0.0.1", sourcePort = "12345", destinationPort = "443", host = "localhost" },
             chains = new[] { "leaf" }, providerChains = scenario == "malformedProviderChain" ? Array.Empty<string>() : new[] { provider }
-        } } }));
+        } }
+        }));
         var result = await RoutingProbe.MatchAsync(api, snapshot, new(IPAddress.Loopback, 12345), new("test", "localhost", "/"), [], default);
         Assert.Equal(matched, result is not null);
         if (result is not null) { Assert.Equal("leaf", result.Node); Assert.False(result.Direct); }
@@ -122,7 +134,8 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
             Assert.Equal(HttpMethod.Get, request.Method);
             var path = request.RequestUri!.AbsolutePath;
             Paths.Add(path);
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
                 Content = new StringContent(path switch { "/proxies" => proxies, "/providers/proxies" => providers, _ => throw new InvalidOperationException(path) })
             });
         }
@@ -143,9 +156,14 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         using var lifetime = new CancellationTokenSource();
         using var api = new HttpClient(new ChangingEvidenceHandler(relay, origin, scenario, lifetime)) { BaseAddress = new("http://127.0.0.1/") };
         var target = new RoutingProbeTarget("test", "localhost", "/", origin.Port);
-        var probe = new RoutingProbe([target], host => new() {
-            TargetHost = host, CertificateChainPolicy = new() {
-                TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { origin.Certificate }, RevocationMode = X509RevocationMode.NoCheck
+        var probe = new RoutingProbe([target], host => new()
+        {
+            TargetHost = host,
+            CertificateChainPolicy = new()
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { origin.Certificate },
+                RevocationMode = X509RevocationMode.NoCheck
             }
         });
         var operation = probe.ProbeAsync(api, new(IPAddress.Loopback, relay.Port, false, false), target, Environment.ProcessId, lifetime.Token);
@@ -173,9 +191,11 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
     {
         const string hint = "HTTP/1.1 103 Early Hints\r\nLink: </style.css>; rel=preload\r\n\r\n";
         const string final = "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
-        await using var origin = new OwnedOrigin {
+        await using var origin = new OwnedOrigin
+        {
             CloseAfterResponse = true,
-            ResponseHeaders = scenario switch {
+            ResponseHeaders = scenario switch
+            {
                 "earlyHints" => hint + "HTTP/1.1 100 Continue\r\n\r\n" + final,
                 "countLimit" => string.Concat(Enumerable.Repeat(hint, 9)) + final,
                 "byteLimit" => string.Concat(Enumerable.Repeat("HTTP/1.1 103 Early Hints\r\nX-Padding: " + new string('x', 9000) + "\r\n\r\n", 2)) + final,
@@ -190,9 +210,14 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         using var lifetime = new CancellationTokenSource();
         using var api = new HttpClient(new ChangingEvidenceHandler(relay, origin, "shortConnection", lifetime)) { BaseAddress = new("http://127.0.0.1/") };
         var target = new RoutingProbeTarget("test", "localhost", "/", origin.Port);
-        var probe = new RoutingProbe([target], host => new() {
-            TargetHost = host, CertificateChainPolicy = new() {
-                TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { origin.Certificate }, RevocationMode = X509RevocationMode.NoCheck
+        var probe = new RoutingProbe([target], host => new()
+        {
+            TargetHost = host,
+            CertificateChainPolicy = new()
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { origin.Certificate },
+                RevocationMode = X509RevocationMode.NoCheck
             }
         });
         var result = await probe.ProbeAsync(api, new(IPAddress.Loopback, relay.Port, false, false), target, Environment.ProcessId, lifetime.Token);
@@ -209,19 +234,26 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
     {
         await using var origin = new OwnedOrigin { HoldPath = "/pending" };
         await using var relay = new OwnedHttpRelay(origin.Port);
-        await using var api = new SyntheticClashApi {
+        await using var api = new SyntheticClashApi
+        {
             ConfigResponse = new Dictionary<string, object> { ["mixed-port"] = relay.Port }
         };
-        api.ConnectionsResponse = _ => relay.Sources.Select(source => (object)new {
+        api.ConnectionsResponse = _ => relay.Sources.Select(source => (object)new
+        {
             id = "owned-" + source.Port,
             metadata = new { sourceIP = source.Address.ToString(), sourcePort = source.Port.ToString(), destinationPort = origin.Port.ToString(), host = "localhost" },
             chains = new[] { "Node-0", "Group-0" }
         }).ToArray();
         var profile = new CoreProfile { ApiUrl = api.Origin };
         var session = new RoutingProbeSession(CoreKind.Mihomo, profile, 1, Environment.ProcessId, null);
-        var probe = new RoutingProbe([new("done", "localhost", "/done", origin.Port), new("pending", "localhost", "/pending", origin.Port)], host => new() {
-            TargetHost = host, CertificateChainPolicy = new() {
-                TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { origin.Certificate }, RevocationMode = X509RevocationMode.NoCheck
+        var probe = new RoutingProbe([new("done", "localhost", "/done", origin.Port), new("pending", "localhost", "/pending", origin.Port)], host => new()
+        {
+            TargetHost = host,
+            CertificateChainPolicy = new()
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { origin.Certificate },
+                RevocationMode = X509RevocationMode.NoCheck
             }
         }, TimeSpan.FromSeconds(3));
         using var lifetime = new CancellationTokenSource();
@@ -257,12 +289,15 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
             if (path == "/connections")
             {
                 var round = _snapshots++;
-                body = new { connections = round == 0 || (scenario == "shortConnection" && !origin.Requests.IsEmpty) ? Array.Empty<object>() : new object[] { new {
+                body = new
+                {
+                    connections = round == 0 || (scenario == "shortConnection" && !origin.Requests.IsEmpty) ? Array.Empty<object>() : new object[] { new {
                     id = round > 1 && scenario == "idChanged" ? "other" : "fresh",
                     metadata = new { sourceIP = "127.0.0.1", sourcePort = relay.Sources.Single().Port.ToString(), destinationPort = origin.Port.ToString(), host = "localhost" },
                     chains = new[] { "leaf", round > 1 && scenario == "chainChanged" ? "other-group" : "group" },
                     providerChains = new[] { round > 1 && scenario == "providerChanged" ? "two" : "one", "" }
-                } } };
+                } }
+                };
             }
             else if (path == "/proxies") body = new { proxies = new { group = new { type = "Selector", all = new[] { "leaf" }, now = "leaf" } } };
             else
@@ -289,9 +324,14 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         using var batch = new CancellationTokenSource();
         using var api = new HttpClient(new ObservationFailureHandler(failure, lifetime, batch)) { BaseAddress = new("http://127.0.0.1/") };
         var target = new RoutingProbeTarget("test", "localhost", "/", origin.Port);
-        var probe = new RoutingProbe([target], host => new() {
-            TargetHost = host, CertificateChainPolicy = new() {
-                TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { origin.Certificate }, RevocationMode = X509RevocationMode.NoCheck
+        var probe = new RoutingProbe([target], host => new()
+        {
+            TargetHost = host,
+            CertificateChainPolicy = new()
+            {
+                TrustMode = X509ChainTrustMode.CustomRootTrust,
+                CustomTrustStore = { origin.Certificate },
+                RevocationMode = X509RevocationMode.NoCheck
             }
         });
         var operation = probe.ProbeAsync(api, new(IPAddress.Loopback, relay.Port, false, false), target, Environment.ProcessId, lifetime.Token, batch.Token);
@@ -318,7 +358,8 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
             if (failure == "batchTimeoutAfterHttps" && _requests == 3) { batch.Cancel(); throw new OperationCanceledException(token); }
             if (failure == "cancelled") lifetime.Cancel();
             if (failure is "timeout" or "cancelled") throw new OperationCanceledException(token);
-            return new(failure == "http" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK) {
+            return new(failure == "http" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+            {
                 Content = new StringContent("not-json")
             };
         }
@@ -349,17 +390,24 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
     [InlineData("emptyChain")]
     public async Task IncompleteOrAmbiguousSnapshotCannotConfirm(string scenario)
     {
-        using var api = new HttpClient(new ProxyMapHandler("Http")) { BaseAddress = new("http://127.0.0.1/" ) };
-        var connection = new {
-            id = "fresh", metadata = new {
+        using var api = new HttpClient(new ProxyMapHandler("Http")) { BaseAddress = new("http://127.0.0.1/") };
+        var connection = new
+        {
+            id = "fresh",
+            metadata = new
+            {
                 sourceIP = scenario == "wrongSourceAddress" ? "127.0.0.2" : "127.0.0.1",
                 sourcePort = scenario == "wrongSourcePort" ? "54321" : "12345",
                 destinationPort = scenario == "wrongDestinationPort" ? "80" : "443",
                 host = scenario == "noHostEvidence" ? "" : "localhost"
-            }, chains = scenario == "emptyChain" ? Array.Empty<string>() : new[] { "leaf" }
+            },
+            chains = scenario == "emptyChain" ? Array.Empty<string>() : new[] { "leaf" }
         };
-        using var snapshot = JsonDocument.Parse(JsonSerializer.Serialize(new { connections = scenario == "duplicateTuple" ? new[] { connection, connection }
-            : scenario == "duplicateId" ? new[] { connection, connection with { metadata = connection.metadata with { sourcePort = "54321" } } } : new[] { connection } }));
+        using var snapshot = JsonDocument.Parse(JsonSerializer.Serialize(new
+        {
+            connections = scenario == "duplicateTuple" ? new[] { connection, connection }
+            : scenario == "duplicateId" ? new[] { connection, connection with { metadata = connection.metadata with { sourcePort = "54321" } } } : new[] { connection }
+        }));
         Assert.Null(await RoutingProbe.MatchAsync(api, snapshot, new(IPAddress.Loopback, 12345), new("test", "localhost", "/"), [], default));
     }
 
@@ -379,7 +427,8 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
     [InlineData("socks", true)]
     public void LaunchInputRetainsOnlyListenerCapabilityAndAuthRequirement(string type, bool socks)
     {
-        var inbound = RoutingProbe.CaptureSingBoxInbound("// comments accepted by core\n" + JsonSerializer.Serialize(new {
+        var inbound = RoutingProbe.CaptureSingBoxInbound("// comments accepted by core\n" + JsonSerializer.Serialize(new
+        {
             inbounds = new[] { new { type, listen = "127.0.0.1", listen_port = 1234, users = new[] { new { username = "private-user", password = "private-password" } } } },
             outbounds = new[] { new { type = "trojan", password = "outbound-secret" } }
         }));
@@ -432,8 +481,10 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         if (selector && kind == CoreKind.Mihomo) await File.WriteAllTextAsync(providerPath, providerConfig);
         var config = kind == CoreKind.Mihomo
             ? $"{(leaf ? "port" : "socks-port")}: {proxyPort}\nexternal-controller: 127.0.0.1:{apiPort}\nsecret: {secret}\nmode: rule\nlog-level: info\nhosts: {{'localhost': 127.0.0.1}}\n{mihomoProxies}\nrules: ['MATCH,{outbound}']\n"
-            : "// owned fixture with comments\n" + JsonSerializer.Serialize(new {
-                log = new { level = "info" }, dns = new { servers = new[] { new { type = "hosts", tag = "local", predefined = new Dictionary<string, string[]> { ["localhost"] = ["127.0.0.1"] } } }, final = "local" },
+            : "// owned fixture with comments\n" + JsonSerializer.Serialize(new
+            {
+                log = new { level = "info" },
+                dns = new { servers = new[] { new { type = "hosts", tag = "local", predefined = new Dictionary<string, string[]> { ["localhost"] = ["127.0.0.1"] } } }, final = "local" },
                 inbounds = new[] { new { type = leaf ? "mixed" : "socks", listen = "127.0.0.1", listen_port = proxyPort } },
                 outbounds = new object[] { new { type = "direct", tag = "direct" }, new { type = "http", tag = "observed-leaf", server = "127.0.0.1", server_port = relay.Port } }
                     .Concat(selector ? [new { type = "selector", tag = "observed-selector", outbounds = new[] { "observed-leaf" } }] : Array.Empty<object>()).ToArray(),
@@ -447,13 +498,17 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         if (webView)
         {
             await store.CompleteSetupAsync();
-            await store.SavePreferencesAsync(new Dictionary<string, string> {
-                ["config/auto-ip-check"] = "false", ["config/auto-connection-check"] = "false"
+            await store.SavePreferencesAsync(new Dictionary<string, string>
+            {
+                ["config/auto-ip-check"] = "false",
+                ["config/auto-connection-check"] = "false"
             });
         }
         string[] ids = ["alibaba", "youtube", "google", "telegram", "cloudflare", "chatgpt", "bilibili", "github"];
-        var probe = new RoutingProbe(ids.Select(id => new RoutingProbeTarget(id, "localhost", "/" + id, origin.Port)).ToArray(), host => new() {
-            TargetHost = host, CertificateChainPolicy = new() { TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { origin.Certificate }, RevocationMode = X509RevocationMode.NoCheck }
+        var probe = new RoutingProbe(ids.Select(id => new RoutingProbeTarget(id, "localhost", "/" + id, origin.Port)).ToArray(), host => new()
+        {
+            TargetHost = host,
+            CertificateChainPolicy = new() { TrustMode = X509ChainTrustMode.CustomRootTrust, CustomTrustStore = { origin.Certificate }, RevocationMode = X509RevocationMode.NoCheck }
         });
         using var process = new CoreProcessManager();
         using var host = new DashboardHost(root, ephemeralPort: true, isAdministrator: () => true, core: process, routingProbe: probe);
@@ -485,7 +540,8 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
                     targetHost => new() { TargetHost = targetHost });
                 var session = new RoutingProbeSession(kind, host.Settings.Profile(kind), host.RuntimeEpoch,
                     process.ProcessId.Value, kind == CoreKind.SingBox ? RoutingProbe.CaptureSingBoxInbound(config) : null);
-                Assert.All(await untrusted.RunAsync(session, default), row => {
+                Assert.All(await untrusted.RunAsync(session, default), row =>
+                {
                     Assert.Equal("failed", row.Status); Assert.Equal("tlsValidationFailed", row.Reason);
                 });
             }
@@ -526,8 +582,13 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
                 using var proxyDocument = JsonDocument.Parse(proxies);
                 using var providerDocument = JsonDocument.Parse(providers);
                 using var observed = JsonDocument.Parse(observedConnections);
-                await File.WriteAllTextAsync(report, JsonSerializer.Serialize(new { proxies = proxyDocument.RootElement, providers = providerDocument.RootElement,
-                    connections = observed.RootElement, routing = completed.Routing }, new JsonSerializerOptions { WriteIndented = true }));
+                await File.WriteAllTextAsync(report, JsonSerializer.Serialize(new
+                {
+                    proxies = proxyDocument.RootElement,
+                    providers = providerDocument.RootElement,
+                    connections = observed.RootElement,
+                    routing = completed.Routing
+                }, new JsonSerializerOptions { WriteIndented = true }));
                 var connections = observed.RootElement.GetProperty("connections").EnumerateArray();
                 Assert.Contains(connections, c => c.GetProperty("chains").EnumerateArray().Select(v => v.GetString())
                     .SequenceEqual(new[] { "observed-leaf", "observed-selector" }));
@@ -551,8 +612,13 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
             // Saved path and original file can change after launch; neither is discovery input.
             var draftPath = Path.Combine(root, "edited.json"); await File.WriteAllTextAsync(draftPath, "{}");
             var profile = host.Settings.Profile(kind);
-            await host.ExecuteAsync(new() { Type = "saveProfile", CoreType = kind, ExpectedRevision = profile.Revision,
-                Draft = new() { ExePath = exe, ConfigPath = draftPath, ApiUrl = profile.ApiUrl } });
+            await host.ExecuteAsync(new()
+            {
+                Type = "saveProfile",
+                CoreType = kind,
+                ExpectedRevision = profile.Revision,
+                Draft = new() { ExePath = exe, ConfigPath = draftPath, ApiUrl = profile.ApiUrl }
+            });
             await File.WriteAllTextAsync(configPath, "{}");
             var originCount = origin.Requests.Count;
             var single = await host.ExecuteAsync(Request() with { TargetIds = ["github"] });
@@ -585,7 +651,8 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
                 Assert.Equal("staleRuntime", (await host.ExecuteAsync(CacheRequest("getNetworkDiagnostics", cachedEpoch))).Code);
                 Assert.Equal("staleRuntime", (await host.ExecuteAsync(CacheRequest("setNetworkDiagnostics", cachedEpoch))).Code);
                 Assert.Null((await host.ExecuteAsync(CacheRequest("getNetworkDiagnostics"))).NetworkDiagnostics);
-                Assert.Equal("completed", (await host.ExecuteAsync(CacheRequest("setNetworkDiagnostics") with {
+                Assert.Equal("completed", (await host.ExecuteAsync(CacheRequest("setNetworkDiagnostics") with
+                {
                     NetworkDiagnostics = new("before-exit", [], [])
                 })).Status);
             }
@@ -657,24 +724,31 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         {
             using var config = JsonDocument.Parse(await File.ReadAllTextAsync(path));
             var api = config.RootElement.GetProperty("experimental").Clone();
-            object[] inbounds = mode switch {
+            object[] inbounds = mode switch
+            {
                 "auth" => [new { type = "mixed", listen = "127.0.0.1", listen_port = port, users = new[] { new { username = "private-user", password = "private-password" } } }],
                 "multiple" => [new { type = "http", listen = "127.0.0.1", listen_port = port }, new { type = "socks", listen = "127.0.0.1", listen_port = IsolatedCore.FreePort() }],
                 _ => []
             };
-            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new {
-                inbounds, outbounds = new[] { new { type = "direct", tag = "direct" } }, route = new { final = "direct" }, experimental = api
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
+            {
+                inbounds,
+                outbounds = new[] { new { type = "direct", tag = "direct" } },
+                route = new { final = "direct" },
+                experimental = api
             }));
         }
         Assert.Equal("completed", (await fixture.Controller.ExecuteAsync(new() { Type = "start", CoreType = kind })).Status);
         await fixture.ReadyAsync();
         Assert.Null(fixture.Controller.CaptureRoutingSession(kind, fixture.Controller.Epoch, out var session));
         var probe = new RoutingProbe();
-        Assert.All(await probe.RunAsync(session!, default), row => {
+        Assert.All(await probe.RunAsync(session!, default), row =>
+        {
             Assert.Equal("unavailable", row.Status); Assert.Equal(reason, row.Reason); Assert.Null(row.Node); Assert.Null(row.Direct);
         });
         // A local port controlled by anything except this managed PID is not an API capability.
-        Assert.All(await probe.RunAsync(session! with { ProcessId = Environment.ProcessId }, default), row => {
+        Assert.All(await probe.RunAsync(session! with { ProcessId = Environment.ProcessId }, default), row =>
+        {
             Assert.Equal("unavailable", row.Status); Assert.Equal("apiNotManaged", row.Reason);
         });
     }
@@ -687,15 +761,27 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         async Task<CommandResult> BridgeRead()
         {
             // Recreate the bridge handlers while retaining the native host, as a released WebView does.
-            var router = new HostMessageRouter(new() {
-                ExecuteAsync = host.ExecuteAsync, BuildState = () => host.BuildState(false), Preferences = () => host.Preferences,
-                ChooseFile = (_, _) => throw new InvalidOperationException(), OpenLocation = (_, _) => throw new InvalidOperationException(),
-                WindowCommand = (_, _) => throw new InvalidOperationException(), CheckAppUpdateAsync = () => Task.CompletedTask,
-                OpenAppRelease = () => { }, OpenCoreRepository = () => { }, OpenCoreRelease = () => { }
+            var router = new HostMessageRouter(new()
+            {
+                ExecuteAsync = host.ExecuteAsync,
+                BuildState = () => host.BuildState(false),
+                Preferences = () => host.Preferences,
+                ChooseFile = (_, _) => throw new InvalidOperationException(),
+                OpenLocation = (_, _) => throw new InvalidOperationException(),
+                WindowCommand = (_, _) => throw new InvalidOperationException(),
+                CheckAppUpdateAsync = () => Task.CompletedTask,
+                OpenAppRelease = () => { },
+                OpenCoreRepository = () => { },
+                OpenCoreRelease = () => { }
             });
             HostReply? reply = null;
-            await router.RouteAsync(HostBridgeJson.Serialize(new {
-                protocolVersion = 2, requestId = "cache", type = "getNetworkDiagnostics", coreType = kind, expectedRuntimeEpoch = epoch
+            await router.RouteAsync(HostBridgeJson.Serialize(new
+            {
+                protocolVersion = 2,
+                requestId = "cache",
+                type = "getNetworkDiagnostics",
+                coreType = kind,
+                expectedRuntimeEpoch = epoch
             }), message => reply = Assert.IsType<HostReply>(message));
             return reply!.Result;
         }
@@ -729,9 +815,13 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         var retained = (await host.ExecuteAsync(get)).NetworkDiagnostics!;
         Assert.Equal(10, retained.Latency[0].Samples[1]);
         Assert.Equal("matched", retained.Routing[0].Result.Status);
-        Assert.Equal("invalidInput", (await host.ExecuteAsync(set with { NetworkDiagnostics = retained with {
-            Latency = [retained.Latency[0] with { TestedAt = testedAt - TimeSpan.FromHours(1).TotalMilliseconds }]
-        } })).Code);
+        Assert.Equal("invalidInput", (await host.ExecuteAsync(set with
+        {
+            NetworkDiagnostics = retained with
+            {
+                Latency = [retained.Latency[0] with { TestedAt = testedAt - TimeSpan.FromHours(1).TotalMilliseconds }]
+            }
+        })).Code);
         Assert.Equal(retained.PathKey, (await BridgeRead()).NetworkDiagnostics!.PathKey);
         var replacement = new NetworkDiagnosticsSnapshot("B", [], []);
         Assert.Equal("completed", (await host.ExecuteAsync(set with { NetworkDiagnostics = replacement })).Status);
@@ -739,7 +829,8 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         Assert.Equal("B", replaced.PathKey);
         Assert.Empty(replaced.Latency);
         Assert.Empty(replaced.Routing);
-        await Task.WhenAll(Enumerable.Range(0, 2).Select(writer => Task.Run(async () => {
+        await Task.WhenAll(Enumerable.Range(0, 2).Select(writer => Task.Run(async () =>
+        {
             var value = writer == 0 ? retained : replacement;
             for (var i = 0; i < 8; i++)
             {
@@ -793,60 +884,66 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         {
             try
             {
-            using var form = new MainForm(host, WebViewDataMaintenance.PlanForCurrentContent(host.DataDirectory,
-                dashboardDirectory: Path.Combine(AppSettings.ResourceDirectory, "dashboard")));
-            form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new(-15000, -15000);
-            WebView2? View() => form.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<WebView2>()).SingleOrDefault();
-            async Task<string> Script(string script) => View()?.CoreWebView2 is { } view ? await view.ExecuteScriptAsync(script) : "null";
-            async Task Until(Func<Task<bool>> condition)
-            {
-                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-                while (!await condition()) await Task.Delay(25, budget.Token);
-            }
-            async Task Send(string id)
-            {
-                await Script("window.__routingReply=null; window.__routingReceive ??= (e) => { if(e.data.requestId?.startsWith('webview-routing')) window.__routingReply=e.data; }; chrome.webview.removeEventListener('message',window.__routingReceive); chrome.webview.addEventListener('message',window.__routingReceive); chrome.webview.postMessage(" + HostBridgeJson.Serialize(new {
-                    ProtocolVersion = 2, Type = "testRouting", RequestId = id, CoreType = CoreKind.Mihomo, ExpectedRuntimeEpoch = host.RuntimeEpoch
-                }) + "); true");
-            }
-            form.Shown += async (_, _) =>
-            {
-                try
+                using var form = new MainForm(host, WebViewDataMaintenance.PlanForCurrentContent(host.DataDirectory,
+                    dashboardDirectory: Path.Combine(AppSettings.ResourceDirectory, "dashboard")));
+                form.ShowInTaskbar = false; form.StartPosition = FormStartPosition.Manual; form.Location = new(-15000, -15000);
+                WebView2? View() => form.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<WebView2>()).SingleOrDefault();
+                async Task<string> Script(string script) => View()?.CoreWebView2 is { } view ? await view.ExecuteScriptAsync(script) : "null";
+                async Task Until(Func<Task<bool>> condition)
                 {
-                    await Until(async () => await Script("!!document.querySelector('#app')") == "true");
-                    await Script("location.hash='#/overview'; true");
-                    await Until(async () => await Script("document.querySelectorAll('.network-card [role=tab]').length === 2") == "true");
-                    await Script("document.querySelectorAll('.network-card [role=tab]')[1].click(); true");
-                    await Until(async () => await Script("document.querySelectorAll('[data-routing-target]').length === 8") == "true");
-                    const string runRoutingButton = "document.querySelector('.network-card-tests > .network-panel-header > button')";
-                    await Until(async () => await Script("!" + runRoutingButton + ".disabled") == "true");
-                    await Script(runRoutingButton + ".click(); true");
-                    await Until(async () => await Script("Array.from(document.querySelectorAll('[data-routing-target]')).every(el => el.innerText.includes('observed-leaf'))") == "true");
-                    Assert.Equal("true", await Script("!" + runRoutingButton + ".disabled"));
-                    origin.Hold = true;
-                    var count = origin.Requests.Count;
-                    await Send("webview-routing-cancelled");
-                    await origin.WaitForCountAsync(count + 8);
-                    await host.ExecuteAsync(new() { Type = "refreshCoreMetadata" });
-                    await Until(async () => await Script("window.__routingReply?.result.status === 'cancelled'") == "true");
-                    Assert.Equal("\"webview-routing-cancelled\"", await Script("window.__routingReply.requestId"));
-                    completion.TrySetResult();
+                    using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                    while (!await condition()) await Task.Delay(25, budget.Token);
                 }
-                catch (Exception error) { completion.TrySetException(error); }
-                finally
+                async Task Send(string id)
                 {
-                    origin.Hold = false;
-                    try { await TestBrowser.DisposeAsync(form); }
+                    await Script("window.__routingReply=null; window.__routingReceive ??= (e) => { if(e.data.requestId?.startsWith('webview-routing')) window.__routingReply=e.data; }; chrome.webview.removeEventListener('message',window.__routingReceive); chrome.webview.addEventListener('message',window.__routingReceive); chrome.webview.postMessage(" + HostBridgeJson.Serialize(new
+                    {
+                        ProtocolVersion = 2,
+                        Type = "testRouting",
+                        RequestId = id,
+                        CoreType = CoreKind.Mihomo,
+                        ExpectedRuntimeEpoch = host.RuntimeEpoch
+                    }) + "); true");
+                }
+                form.Shown += async (_, _) =>
+                {
+                    try
+                    {
+                        await Until(async () => await Script("!!document.querySelector('#app')") == "true");
+                        await Script("location.hash='#/overview'; true");
+                        await Until(async () => await Script("document.querySelectorAll('.network-card [role=tab]').length === 2") == "true");
+                        await Script("document.querySelectorAll('.network-card [role=tab]')[1].click(); true");
+                        await Until(async () => await Script("document.querySelectorAll('[data-routing-target]').length === 8") == "true");
+                        const string runRoutingButton = "document.querySelector('.network-card-tests > .network-panel-header > button')";
+                        await Until(async () => await Script("!" + runRoutingButton + ".disabled") == "true");
+                        await Script(runRoutingButton + ".click(); true");
+                        await Until(async () => await Script("Array.from(document.querySelectorAll('[data-routing-target]')).every(el => el.innerText.includes('observed-leaf'))") == "true");
+                        Assert.Equal("true", await Script("!" + runRoutingButton + ".disabled"));
+                        origin.Hold = true;
+                        var count = origin.Requests.Count;
+                        await Send("webview-routing-cancelled");
+                        await origin.WaitForCountAsync(count + 8);
+                        await host.ExecuteAsync(new() { Type = "refreshCoreMetadata" });
+                        await Until(async () => await Script("window.__routingReply?.result.status === 'cancelled'") == "true");
+                        Assert.Equal("\"webview-routing-cancelled\"", await Script("window.__routingReply.requestId"));
+                        completion.TrySetResult();
+                    }
                     catch (Exception error) { completion.TrySetException(error); }
-                    form.CloseForApplicationExit();
-                }
-            };
-            using var watchdog = new System.Windows.Forms.Timer { Interval = 60000 };
-            watchdog.Tick += (_, _) => { completion.TrySetException(new TimeoutException("Routing WebView bridge deadline.")); form.CloseForApplicationExit(); };
-            watchdog.Start(); Application.Run(form);
+                    finally
+                    {
+                        origin.Hold = false;
+                        try { await TestBrowser.DisposeAsync(form); }
+                        catch (Exception error) { completion.TrySetException(error); }
+                        form.CloseForApplicationExit();
+                    }
+                };
+                using var watchdog = new System.Windows.Forms.Timer { Interval = 60000 };
+                watchdog.Tick += (_, _) => { completion.TrySetException(new TimeoutException("Routing WebView bridge deadline.")); form.CloseForApplicationExit(); };
+                watchdog.Start(); Application.Run(form);
             }
             catch (Exception error) { completion.TrySetException(error); }
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
         try { await completion.Task.WaitAsync(TimeSpan.FromSeconds(70)); }
         finally { Assert.True(thread.Join(TimeSpan.FromSeconds(30))); }

@@ -293,7 +293,9 @@ public sealed class MainForm : Form
             _dashboardFailurePanel.Controls.Add(new Label
             {
                 Text = "Dashboard 加载失败。请重试，或从托盘重新打开窗口。",
-                AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(16)
+                AutoSize = true,
+                Dock = DockStyle.Top,
+                Padding = new Padding(16)
             });
             _contentPanel.Controls.Add(_dashboardFailurePanel);
         }

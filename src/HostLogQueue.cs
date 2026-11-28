@@ -24,8 +24,10 @@ internal sealed class HostLogQueue
         _write = write;
         _entries = Channel.CreateBounded<Entry>(new BoundedChannelOptions(capacity)
         {
-            SingleReader = true, SingleWriter = false,
-            FullMode = BoundedChannelFullMode.Wait, AllowSynchronousContinuations = false
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.Wait,
+            AllowSynchronousContinuations = false
         });
         _drain = Task.Run(DrainAsync);
     }

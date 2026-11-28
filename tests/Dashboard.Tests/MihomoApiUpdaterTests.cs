@@ -142,7 +142,9 @@ public sealed class MihomoApiUpdaterTests
         var profile = store.Current.ActiveProfile;
         await store.UpdateProfileAsync(CoreKind.Mihomo, profile.Revision, new()
         {
-            ExePath = profile.ExePath, ConfigPath = profile.ConfigPath, ApiUrl = api.Origin
+            ExePath = profile.ExePath,
+            ConfigPath = profile.ConfigPath,
+            ApiUrl = api.Origin
         });
         using var observed = Process.GetCurrentProcess();
         using var process = new CoreProcessManager(_ => { }, (_, _) => false);

@@ -31,7 +31,8 @@ public sealed class RealCoreIntegrationTests : TemporaryDirectoryTest
                 ? $"mixed-port: 0\nexternal-controller: 127.0.0.1:{port}\nsecret: {secret}\nmode: rule\nlog-level: info\nproxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n"
                 : System.Text.Json.JsonSerializer.Serialize(new
                 {
-                    log = new { level = "info" }, inbounds = Array.Empty<object>(),
+                    log = new { level = "info" },
+                    inbounds = Array.Empty<object>(),
                     outbounds = new[] { new { type = "direct", tag = "direct" } },
                     route = new { final = "direct" },
                     experimental = new { clash_api = new { external_controller = $"127.0.0.1:{port}", secret, default_mode = "rule" } }
@@ -79,7 +80,9 @@ public sealed class RealCoreIntegrationTests : TemporaryDirectoryTest
             var firstProfile = store.Current.Profiles.Mihomo;
             await controller.ExecuteAsync(new()
             {
-                Type = "saveProfile", CoreType = CoreKind.Mihomo, ExpectedRevision = firstProfile.Revision,
+                Type = "saveProfile",
+                CoreType = CoreKind.Mihomo,
+                ExpectedRevision = firstProfile.Revision,
                 Draft = new() { ExePath = firstProfile.ExePath, ConfigPath = firstProfile.ConfigPath, ApiUrl = firstProfile.ApiUrl, Secret = new() { Action = "replace", Value = secret } }
             });
             await Ready(); await ValidateApi();
@@ -88,7 +91,9 @@ public sealed class RealCoreIntegrationTests : TemporaryDirectoryTest
             await File.WriteAllTextAsync(broken, "not an executable");
             await controller.ExecuteAsync(new()
             {
-                Type = "saveProfile", CoreType = CoreKind.SingBox, ExpectedRevision = targetProfile.Revision,
+                Type = "saveProfile",
+                CoreType = CoreKind.SingBox,
+                ExpectedRevision = targetProfile.Revision,
                 Draft = new() { ExePath = broken, ConfigPath = targetProfile.ConfigPath, ApiUrl = targetProfile.ApiUrl }
             });
             var failedSwitch = await controller.ExecuteAsync(new() { Type = "switchCore", CoreType = CoreKind.SingBox });
@@ -97,7 +102,9 @@ public sealed class RealCoreIntegrationTests : TemporaryDirectoryTest
             await Ready(); await ValidateApi();
             await controller.ExecuteAsync(new()
             {
-                Type = "saveProfile", CoreType = CoreKind.SingBox, ExpectedRevision = store.Current.Profiles.SingBox.Revision,
+                Type = "saveProfile",
+                CoreType = CoreKind.SingBox,
+                ExpectedRevision = store.Current.Profiles.SingBox.Revision,
                 Draft = new() { ExePath = targetProfile.ExePath, ConfigPath = targetProfile.ConfigPath, ApiUrl = targetProfile.ApiUrl }
             });
             var firstPid = process.ProcessId;
@@ -114,7 +121,9 @@ public sealed class RealCoreIntegrationTests : TemporaryDirectoryTest
             var profile = store.Current.ActiveProfile;
             await controller.ExecuteAsync(new()
             {
-                Type = "saveProfile", CoreType = CoreKind.SingBox, ExpectedRevision = profile.Revision,
+                Type = "saveProfile",
+                CoreType = CoreKind.SingBox,
+                ExpectedRevision = profile.Revision,
                 Draft = new() { ExePath = profile.ExePath, ConfigPath = profile.ConfigPath, ApiUrl = profile.ApiUrl, Secret = new() { Action = "replace", Value = "incorrect" } }
             });
             var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -123,7 +132,9 @@ public sealed class RealCoreIntegrationTests : TemporaryDirectoryTest
             profile = store.Current.ActiveProfile;
             await controller.ExecuteAsync(new()
             {
-                Type = "saveProfile", CoreType = CoreKind.SingBox, ExpectedRevision = profile.Revision,
+                Type = "saveProfile",
+                CoreType = CoreKind.SingBox,
+                ExpectedRevision = profile.Revision,
                 Draft = new() { ExePath = profile.ExePath, ConfigPath = profile.ConfigPath, ApiUrl = profile.ApiUrl, Secret = new() { Action = "replace", Value = secret } }
             });
             await Ready();

@@ -194,7 +194,10 @@ public sealed class WebViewDataMaintenanceTests : TemporaryDirectoryTest
         Write(Path.Combine(outside, "keep"), "keep");
         using var command = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{link}\" \"{outside}\"")
         {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         });
         Assert.NotNull(command);
         Assert.True(command.WaitForExit(5000));

@@ -126,7 +126,8 @@ public sealed class DesktopDataIntegrationTests
                             Assert.Equal("true", await Script("window.__localSocket"));
                             var download = Path.Combine(mihomo.Root, "isolated-download.txt");
                             var downloaded = false;
-                            core.DownloadStarting += (_, args) => {
+                            core.DownloadStarting += (_, args) =>
+                            {
                                 args.ResultFilePath = download; args.Handled = true;
                                 args.DownloadOperation.StateChanged += (_, _) => downloaded = args.DownloadOperation.State == CoreWebView2DownloadState.Completed;
                             };
@@ -157,7 +158,8 @@ public sealed class DesktopDataIntegrationTests
                 using var watchdog = new System.Windows.Forms.Timer { Interval = 120000 };
                 watchdog.Tick += (_, _) => { done.TrySetException(new TimeoutException("Persistent-data watchdog.")); form.CloseForApplicationExit(); };
                 watchdog.Start(); Application.Run(form);
-            }) { IsBackground = true };
+            })
+            { IsBackground = true };
             thread.SetApartmentState(ApartmentState.STA); thread.Start();
             try { await done.Task.WaitAsync(TimeSpan.FromSeconds(130)); }
             finally { Assert.True(thread.Join(TimeSpan.FromSeconds(30))); }

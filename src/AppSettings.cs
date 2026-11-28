@@ -45,7 +45,8 @@ public sealed record AppSettings
     [JsonRequired] public DesktopOptions DesktopOptions { get; init; } = new();
     [JsonRequired] public bool SetupCompleted { get; init; }
     [JsonRequired] public long PreferencesRevision { get; init; }
-    [JsonRequired] public IReadOnlyDictionary<string, string> DashboardPreferences { get; init; } =
+    [JsonRequired]
+    public IReadOnlyDictionary<string, string> DashboardPreferences { get; init; } =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
 
     public CoreProfile Profile(CoreKind kind) => kind switch

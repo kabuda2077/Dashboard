@@ -68,8 +68,10 @@ internal sealed class RoutingProbe
             return Unavailable(targets, "apiNotLocal");
         var apiAddress = LocalAddress(api.Host)!;
         if (!ManagedCoreListener.Owns(new(apiAddress, api.Port), session.ProcessId)) return Unavailable(targets, "apiNotManaged");
-        using var client = new HttpClient(new SocketsHttpHandler {
-            UseProxy = false, AllowAutoRedirect = false,
+        using var client = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
             ConnectCallback = async (_, cancellation) =>
             {
                 var endpoint = new IPEndPoint(apiAddress, api.Port);

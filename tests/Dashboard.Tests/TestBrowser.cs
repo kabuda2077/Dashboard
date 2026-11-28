@@ -37,8 +37,10 @@ internal static class TestBrowser
             var report = Path.Combine(TestDirectory.ReportDirectory("cleanup"), "browser-" + Guid.NewGuid().ToString("N") + ".json");
             File.WriteAllText(report, JsonSerializer.Serialize(new
             {
-                recordedAt = DateTimeOffset.UtcNow, browserProcessIds = processes.Keys.ToArray(),
-                error = error.ToString(), action = "No process was forcibly terminated."
+                recordedAt = DateTimeOffset.UtcNow,
+                browserProcessIds = processes.Keys.ToArray(),
+                error = error.ToString(),
+                action = "No process was forcibly terminated."
             }, new JsonSerializerOptions { WriteIndented = true }));
             throw new IOException("Test WebView shutdown failed. Details: " + report, error);
         }

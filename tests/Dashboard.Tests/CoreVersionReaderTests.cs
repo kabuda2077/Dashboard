@@ -8,8 +8,10 @@ public sealed class CoreVersionReaderTests
     {
         var info = new ProcessStartInfo("pwsh.exe")
         {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
         foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", script }) info.ArgumentList.Add(argument);
         return Process.Start(info)!;
