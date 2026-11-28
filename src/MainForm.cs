@@ -45,8 +45,8 @@ internal sealed class MainForm : Form
     private bool _webViewSuspended;
     private int _dashboardSuspendVersion;
     private readonly System.Windows.Forms.Timer _dashboardDisposeTimer = new() { Interval = DelayedDashboardDisposeMs };
-    private const int ResizeBorderThickness = 8;
-    private const int MaximizedContentPadding = 8;
+    private readonly int _resizeBorderThickness;
+    private readonly int _maximizedContentPadding;
     private const int DelayedDashboardDisposeMs = 60000;
 
     private const int WM_NCHITTEST = 0x0084;
@@ -105,8 +105,12 @@ internal sealed class MainForm : Form
         Text = "Dashboard";
         FormBorderStyle = FormBorderStyle.None;
         BackColor = Color.FromArgb(244, 244, 245);
-        MinimumSize = new Size(1120, 720);
-        Size = new Size(1360, 840);
+        var initialWorkingArea = (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
+        var sizing = WindowLayoutHelper.CalculateMainWindowSizing(DeviceDpi, initialWorkingArea.Size);
+        _resizeBorderThickness = WindowLayoutHelper.ScalePixels(WindowLayoutHelper.BaseResizeBorderThickness, DeviceDpi);
+        _maximizedContentPadding = WindowLayoutHelper.ScalePixels(WindowLayoutHelper.BaseMaximizedContentPadding, DeviceDpi);
+        MinimumSize = sizing.MinimumSize;
+        Size = sizing.DefaultSize;
         _trayRestoreBounds = Bounds;
         StartPosition = FormStartPosition.CenterScreen;
         _appIcon = DesktopUiHelper.LoadAppIcon();
@@ -1312,7 +1316,7 @@ internal sealed class MainForm : Form
         _ = DesktopUiHelper.DwmExtendFrameIntoClientArea(Handle, ref margins);
 
         _contentPanel.Padding = WindowState == FormWindowState.Maximized
-            ? new Padding(MaximizedContentPadding)
+            ? new Padding(_maximizedContentPadding)
             : Padding.Empty;
     }
 
@@ -1338,10 +1342,10 @@ internal sealed class MainForm : Form
     {
         if (WindowState != FormWindowState.Maximized)
         {
-            var left = point.X >= 0 && point.X < ResizeBorderThickness;
-            var right = point.X <= ClientSize.Width && point.X >= ClientSize.Width - ResizeBorderThickness;
-            var top = point.Y >= 0 && point.Y < ResizeBorderThickness;
-            var bottom = point.Y <= ClientSize.Height && point.Y >= ClientSize.Height - ResizeBorderThickness;
+            var left = point.X >= 0 && point.X < _resizeBorderThickness;
+            var right = point.X <= ClientSize.Width && point.X >= ClientSize.Width - _resizeBorderThickness;
+            var top = point.Y >= 0 && point.Y < _resizeBorderThickness;
+            var bottom = point.Y <= ClientSize.Height && point.Y >= ClientSize.Height - _resizeBorderThickness;
 
             if (top && left) return HTTOPLEFT;
             if (top && right) return HTTOPRIGHT;
