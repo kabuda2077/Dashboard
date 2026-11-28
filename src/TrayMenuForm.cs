@@ -6,14 +6,9 @@ namespace Dashboard;
 internal sealed class TrayMenuForm : Form
 {
     private const int CsDropShadow = 0x00020000;
-    private const int CornerRadius = 14;
-    private const int MenuWidth = 190;
-    private const int OuterPadding = 5;
-    private const int TextHorizontalPadding = 14;
-    private const int ItemHeight = 38;
-    private const int SeparatorHeight = 11;
 
     private readonly List<TrayMenuItem> _items;
+    private readonly TrayMenuMetrics _metrics;
     private readonly Font _menuFont;
     private int _hoverIndex = -1;
     private Bitmap? _menuBuffer;
@@ -22,6 +17,7 @@ internal sealed class TrayMenuForm : Form
     public TrayMenuForm(IEnumerable<TrayMenuItem> items)
     {
         _items = items.ToList();
+        _metrics = WindowLayoutHelper.CalculateTrayMenuMetrics(DeviceDpi);
         _menuFont = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular, GraphicsUnit.Point);
 
         AutoScaleMode = AutoScaleMode.None;
@@ -33,8 +29,8 @@ internal sealed class TrayMenuForm : Form
         StartPosition = FormStartPosition.Manual;
         TopMost = true;
 
-        var height = OuterPadding * 2 + _items.Sum(item => item.IsSeparator ? SeparatorHeight : ItemHeight);
-        Size = new Size(MenuWidth, height);
+        var height = WindowLayoutHelper.CalculateTrayMenuHeight(_metrics, _items.Select(item => item.IsSeparator));
+        Size = new Size(_metrics.MenuWidth, height);
     }
 
     protected override CreateParams CreateParams
@@ -56,11 +52,7 @@ internal sealed class TrayMenuForm : Form
     public void ShowNear(Point point)
     {
         var screen = Screen.FromPoint(point).WorkingArea;
-        var x = Math.Min(point.X, screen.Right - Width - 8);
-        var y = Math.Min(point.Y, screen.Bottom - Height - 8);
-        x = Math.Max(screen.Left + 8, x);
-        y = Math.Max(screen.Top + 8, y);
-        Location = new Point(x, y);
+        Location = WindowLayoutHelper.CalculateTrayMenuLocation(point, Size, screen, _metrics.ScreenEdgeMargin);
         Show();
         Activate();
     }
@@ -85,7 +77,7 @@ internal sealed class TrayMenuForm : Form
     protected override void OnSizeChanged(EventArgs e)
     {
         base.OnSizeChanged(e);
-        using var region = CreateRoundRectRgn(0, 0, Width + 1, Height + 1, CornerRadius, CornerRadius);
+        using var region = CreateRoundRectRgn(0, 0, Width + 1, Height + 1, _metrics.CornerRadius, _metrics.CornerRadius);
         Region = Region.FromHrgn(region.Handle);
         _bufferDirty = true;
     }
@@ -162,19 +154,19 @@ internal sealed class TrayMenuForm : Form
             g.FillRectangle(background, 0, 0, Width, Height);
         }
 
-        var y = OuterPadding;
+        var y = _metrics.OuterPadding;
         for (var i = 0; i < _items.Count; i++)
         {
             var item = _items[i];
             if (item.IsSeparator)
             {
                 DrawSeparator(g, y);
-                y += SeparatorHeight;
+                y += _metrics.SeparatorHeight;
                 continue;
             }
 
-            DrawItem(g, item, i, new Rectangle(OuterPadding, y, Width - OuterPadding * 2, ItemHeight));
-            y += ItemHeight;
+            DrawItem(g, item, i, new Rectangle(_metrics.OuterPadding, y, Width - _metrics.OuterPadding * 2, _metrics.ItemHeight));
+            y += _metrics.ItemHeight;
         }
     }
 
@@ -185,15 +177,15 @@ internal sealed class TrayMenuForm : Form
         {
             itemBackColor = Color.FromArgb(245, 246, 248);
             using var hoverBrush = new SolidBrush(itemBackColor);
-            using var path = RoundedRect(bounds, 9);
+            using var path = RoundedRect(bounds, _metrics.HoverCornerRadius);
             g.FillPath(hoverBrush, path);
         }
 
         var textColor = item.Enabled ? Color.FromArgb(24, 24, 27) : Color.FromArgb(161, 161, 170);
         var textRect = new Rectangle(
-            bounds.Left + TextHorizontalPadding,
+            bounds.Left + _metrics.TextHorizontalPadding,
             bounds.Top,
-            bounds.Width - TextHorizontalPadding * 2,
+            bounds.Width - _metrics.TextHorizontalPadding * 2,
             bounds.Height);
         TextRenderer.DrawText(
             g,
@@ -212,20 +204,20 @@ internal sealed class TrayMenuForm : Form
     private void DrawSeparator(Graphics g, int y)
     {
         using var pen = new Pen(Color.FromArgb(229, 232, 236));
-        g.DrawLine(pen, 0, y + SeparatorHeight / 2, Width, y + SeparatorHeight / 2);
+        g.DrawLine(pen, 0, y + _metrics.SeparatorHeight / 2, Width, y + _metrics.SeparatorHeight / 2);
     }
 
     private int HitTest(Point point)
     {
-        if (point.X < OuterPadding || point.X >= Width - OuterPadding)
+        if (point.X < _metrics.OuterPadding || point.X >= Width - _metrics.OuterPadding)
         {
             return -1;
         }
 
-        var y = OuterPadding;
+        var y = _metrics.OuterPadding;
         for (var i = 0; i < _items.Count; i++)
         {
-            var height = _items[i].IsSeparator ? SeparatorHeight : ItemHeight;
+            var height = _items[i].IsSeparator ? _metrics.SeparatorHeight : _metrics.ItemHeight;
             if (point.Y >= y && point.Y < y + height)
             {
                 return _items[i].IsSeparator ? -1 : i;
