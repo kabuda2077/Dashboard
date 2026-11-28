@@ -74,7 +74,7 @@ public sealed class MihomoApiUpdaterTests
         try
         {
             var error = await Assert.ThrowsAsync<MihomoApiUpgradeException>(() =>
-                MihomoApiUpdater.UpgradeAsync(origin, "", Environment.ProcessId, stop.Token));
+                MihomoApiUpdater.UpgradeAsync(origin, "", Environment.ProcessId, cancellationToken: stop.Token));
             Assert.Contains("HTTP 302", error.Message);
             Assert.Equal("POST /upgrade HTTP/1.1", Assert.Single(requests));
         }

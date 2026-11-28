@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Dashboard;
 
 // The only writer. A candidate becomes visible only after its atomic disk commit.
-internal sealed class SettingsStore
+internal sealed class SettingsStore : IDisposable
 {
     private readonly string _path;
     private readonly ISecretProtector _protector;
@@ -132,8 +132,8 @@ internal sealed class SettingsStore
         return next;
     }
 
-    private static IReadOnlyDictionary<string, string> Freeze(IReadOnlyDictionary<string, string> values) =>
-        new ReadOnlyDictionary<string, string>(new Dictionary<string, string>(values, StringComparer.Ordinal));
+    private static ReadOnlyDictionary<string, string> Freeze(IReadOnlyDictionary<string, string> values) =>
+        new(new Dictionary<string, string>(values, StringComparer.Ordinal));
 
     internal static string NormalizeApiUrl(string value)
     {
@@ -186,4 +186,6 @@ internal sealed class SettingsStore
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
+
+    public void Dispose() => _writer.Dispose();
 }

@@ -256,7 +256,7 @@ public sealed class CoreApiProbeTests
     [Fact]
     public async Task InvalidHeaderCredentialDoesNotThrowOrLeakItsValue()
     {
-        using var client = new HttpClient(new Handler((_, _) => throw new Exception("must not send")));
+        using var client = new HttpClient(new Handler((_, _) => throw new InvalidOperationException("must not send")));
         var status = await CoreApiProbe.ProbeAsync(client, "http://localhost:1", "secret\r\nvalue", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.Zero, default);
         Assert.Equal(new CoreApiStatus("unauthorized", ""), status);
     }

@@ -33,7 +33,7 @@ public sealed class DashboardServer : IDisposable
     internal Uri StartForTests(int testPort = 0) => StartCore(true, testPort);
     private Uri StartCore(bool ephemeral, int testPort = 0)
     {
-        if (Volatile.Read(ref _disposed) != 0) throw new ObjectDisposedException(nameof(DashboardServer));
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         TcpListener Bind(int port)
         {
             var listener = new TcpListener(IPAddress.Loopback, port);
@@ -57,7 +57,7 @@ public sealed class DashboardServer : IDisposable
             try
             {
                 var client = await _listener!.AcceptTcpClientAsync(token).ConfigureAwait(false);
-                if (!_clients.Wait(0)) { client.Dispose(); continue; }
+                if (!_clients.Wait(0, token)) { client.Dispose(); continue; }
                 var id = Interlocked.Increment(ref _requestId);
                 var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 _requests[id] = completion.Task;

@@ -64,7 +64,7 @@ public sealed class AutostartOwnershipTests
             () => ++queries == 1 ? new(false) : new(true, Xml()),
             replace => { Assert.False(replace); return AutostartOperationResult.Ok("created"); }, Exe, Directory, Sid);
         Assert.True(create.Success);
-        var remove = AutostartManager.ChangeOwnedTask(false, () => new(false), _ => throw new Exception("must not delete"), Exe, Directory, Sid);
+        var remove = AutostartManager.ChangeOwnedTask(false, () => new(false), _ => throw new InvalidOperationException("must not delete"), Exe, Directory, Sid);
         Assert.True(remove.Success);
     }
 

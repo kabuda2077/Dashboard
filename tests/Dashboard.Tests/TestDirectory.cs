@@ -62,7 +62,7 @@ internal sealed class TestDirectory : IDisposable, IAsyncDisposable
             processId = Environment.ProcessId,
             error = last!.ToString(),
             action = "Directory retained; release its owner before retrying cleanup."
-        }, new JsonSerializerOptions { WriteIndented = true }));
+        }, IndentedJson));
         throw new IOException($"Test cleanup failed: {Path}. Details: {CleanupFailureReport}", last);
     }
 
@@ -83,6 +83,8 @@ internal sealed class TestDirectory : IDisposable, IAsyncDisposable
         info.Delete();
     }
 
+    internal static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
+
     private static string FindRepositoryRoot()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
@@ -99,5 +101,9 @@ public abstract class TemporaryDirectoryTest : IDisposable
     protected TemporaryDirectoryTest() => _directory = new TestDirectory(GetType().Name);
     protected string TestRoot => _directory.Path;
     protected void CleanupTestDirectory() => Dispose();
-    public virtual void Dispose() => _directory.Dispose();
+    public virtual void Dispose()
+    {
+        _directory.Dispose();
+        GC.SuppressFinalize(this);
+    }
 }

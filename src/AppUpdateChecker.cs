@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -57,7 +58,7 @@ internal static partial class AppUpdateChecker
             return "";
         }
 
-        return $"{int.Parse(match.Groups[1].Value)}.{int.Parse(match.Groups[2].Value)}.{int.Parse(match.Groups[3].Value)}";
+        return $"{int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)}.{int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture)}.{int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture)}";
     }
 
     internal static int CompareVersions(string left, string right)

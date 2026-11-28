@@ -39,7 +39,7 @@ public sealed class CoreVersionReaderTests
                 CoreVersionReader.ReadProcessAsync(process, default, TimeSpan.FromSeconds(10)));
             Assert.Contains(stream, error.Message);
             Assert.Contains("上限", error.Message);
-            Assert.Contains(CoreVersionReader.MaxOutputCharactersPerStream.ToString(), error.Message);
+            Assert.Contains(CoreVersionReader.MaxOutputCharactersPerStream.ToString(System.Globalization.CultureInfo.InvariantCulture), error.Message);
             Assert.True(process.HasExited);
         }
         finally

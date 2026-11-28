@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Dashboard;
 
-public sealed class ProxyGroupIconCache
+public sealed class ProxyGroupIconCache : IDisposable
 {
     private const int MaxIconBytes = 2 * 1024 * 1024;
     internal const int MaxCacheFiles = 256;
@@ -66,37 +66,37 @@ public sealed class ProxyGroupIconCache
 
     public async Task LoadExistingAsync(
         IEnumerable<string> iconUrls,
-        CancellationToken cancellationToken = default,
-        Func<bool>? isCurrent = null)
+        Func<bool>? isCurrent = null,
+        CancellationToken cancellationToken = default)
     {
         // Serialize scanning/pruning with downloads so a new list cannot remove an active temporary file.
         await _refreshLock.WaitAsync(cancellationToken);
         try
         {
-            await Task.Run(() => ScanExistingCacheFiles(iconUrls, cancellationToken, isCurrent), cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => ScanExistingCacheFiles(iconUrls, isCurrent, cancellationToken), cancellationToken).ConfigureAwait(false);
         }
         finally { _refreshLock.Release(); }
     }
 
     private void ScanExistingCacheFiles(
         IEnumerable<string> iconUrls,
-        CancellationToken cancellationToken,
-        Func<bool>? isCurrent)
+        Func<bool>? isCurrent,
+        CancellationToken cancellationToken)
     {
         var urls = NormalizeIconUrls(iconUrls);
         cancellationToken.ThrowIfCancellationRequested();
         if (isCurrent?.Invoke() == false) return;
-        PublishIfChanged(SetActiveUrls(urls, isCurrent), cancellationToken, isCurrent);
+        PublishIfChanged(SetActiveUrls(urls, isCurrent), isCurrent, cancellationToken);
         foreach (var iconUrl in urls)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (isCurrent?.Invoke() == false) return;
-            RecordExistingFile(iconUrl, cancellationToken, isCurrent);
+            RecordExistingFile(iconUrl, isCurrent, cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         if (isCurrent?.Invoke() == false) return;
-        PublishIfChanged(PruneCache(cancellationToken, isCurrent), cancellationToken, isCurrent);
+        PublishIfChanged(PruneCache(isCurrent, cancellationToken), isCurrent, cancellationToken);
     }
 
     private static string[] NormalizeIconUrls(IEnumerable<string> iconUrls) => iconUrls
@@ -122,14 +122,14 @@ public sealed class ProxyGroupIconCache
         }
     }
 
-    private void RecordExistingFile(string iconUrl, CancellationToken cancellationToken, Func<bool>? isCurrent)
+    private void RecordExistingFile(string iconUrl, Func<bool>? isCurrent, CancellationToken cancellationToken)
     {
         var fileName = GetCacheFileName(new Uri(iconUrl));
         if (File.Exists(Path.Combine(CacheDirectory, fileName)))
-            PublishIfChanged(TryRecordCacheFile(iconUrl, fileName, isCurrent), cancellationToken, isCurrent);
+            PublishIfChanged(TryRecordCacheFile(iconUrl, fileName, isCurrent), isCurrent, cancellationToken);
     }
 
-    private void PublishIfChanged(bool changed, CancellationToken cancellationToken, Func<bool>? isCurrent)
+    private void PublishIfChanged(bool changed, Func<bool>? isCurrent, CancellationToken cancellationToken)
     {
         if (changed && !cancellationToken.IsCancellationRequested && isCurrent?.Invoke() != false)
             CacheChanged?.Invoke(this, EventArgs.Empty);
@@ -163,8 +163,8 @@ public sealed class ProxyGroupIconCache
 
     public async Task RefreshAsync(
         IEnumerable<string> iconUrls,
-        CancellationToken cancellationToken = default,
-        Func<bool>? isCurrent = null)
+        Func<bool>? isCurrent = null,
+        CancellationToken cancellationToken = default)
     {
         await _refreshLock.WaitAsync(cancellationToken);
         try
@@ -174,14 +174,14 @@ public sealed class ProxyGroupIconCache
             var urls = NormalizeIconUrls(iconUrls);
             budget.Token.ThrowIfCancellationRequested();
             if (isCurrent?.Invoke() == false) return;
-            PublishIfChanged(SetActiveUrls(urls, isCurrent), cancellationToken, isCurrent);
+            PublishIfChanged(SetActiveUrls(urls, isCurrent), isCurrent, cancellationToken);
 
             foreach (var iconUrl in urls)
             {
                 budget.Token.ThrowIfCancellationRequested();
                 if (isCurrent?.Invoke() == false) return;
                 // Publish a stale file before trying the network, and retain it on failure.
-                RecordExistingFile(iconUrl, cancellationToken, isCurrent);
+                RecordExistingFile(iconUrl, isCurrent, cancellationToken);
                 lock (_sync)
                 {
                     if (_retryAfter.TryGetValue(iconUrl, out var retryAfter) && _timeProvider.GetUtcNow() < retryAfter)
@@ -212,16 +212,16 @@ public sealed class ProxyGroupIconCache
                 }
 
                 lock (_sync) _retryAfter.Remove(iconUrl);
-                PublishIfChanged(TryRecordCacheFile(iconUrl, fileName, isCurrent), cancellationToken, isCurrent);
+                PublishIfChanged(TryRecordCacheFile(iconUrl, fileName, isCurrent), isCurrent, cancellationToken);
             }
         }
         finally
         {
             var changed = false;
-            try { changed = PruneCache(cancellationToken, isCurrent); }
+            try { changed = PruneCache(isCurrent, cancellationToken); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { HostOperationLogger.Info("icon-cache", "Cache pruning was unavailable."); }
             finally { _refreshLock.Release(); }
-            PublishIfChanged(changed, cancellationToken, isCurrent);
+            PublishIfChanged(changed, isCurrent, cancellationToken);
         }
     }
 
@@ -234,7 +234,7 @@ public sealed class ProxyGroupIconCache
         }
     }
 
-    internal bool PruneCache(CancellationToken cancellationToken = default, Func<bool>? isCurrent = null)
+    internal bool PruneCache(Func<bool>? isCurrent = null, CancellationToken cancellationToken = default)
     {
         long retainedBytes = 0;
         HashSet<string> active;
@@ -351,4 +351,5 @@ public sealed class ProxyGroupIconCache
             : ".img";
     }
 
+    public void Dispose() => _refreshLock.Dispose();
 }

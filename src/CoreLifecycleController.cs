@@ -158,7 +158,7 @@ internal sealed class CoreLifecycleController : IDisposable
                 var current = _settings.Current.Profile(kind);
                 if (_core.IsRunning && Kind == kind && (before.ApiUrl != current.ApiUrl || before.Secret != current.Secret
                     || before.SecretDecryptionFailed != current.SecretDecryptionFailed))
-                    _ = Connect(current);
+                    _ = Connect(current, CancellationToken.None);
             }
             switch (request.Type)
             {
@@ -221,7 +221,7 @@ internal sealed class CoreLifecycleController : IDisposable
         lock (_sync) { _running = spec; _connection = spec.Profile; _routingInbound = inbound; }
         await _core.StartAsync(spec, token).ConfigureAwait(false);
         if (!_core.IsRunning) return CommandResult.Failed("processStartFailed", saved: saved);
-        _ = Connect(spec.Profile);
+        _ = Connect(spec.Profile, CancellationToken.None);
         return CommandResult.Completed("processStarted", saved);
     }
 
@@ -301,8 +301,8 @@ internal sealed class CoreLifecycleController : IDisposable
         var previousPid = _core.BeginSelfUpgrade();
         try
         {
-            var result = await MihomoApiUpdater.UpgradeAsync(profile.ApiUrl, profile.Secret, previousPid, token,
-                owner => _core.OwnsProcess(owner, previousPid)).ConfigureAwait(false);
+            var result = await MihomoApiUpdater.UpgradeAsync(profile.ApiUrl, profile.Secret, previousPid,
+                owner => _core.OwnsProcess(owner, previousPid), token).ConfigureAwait(false);
             if (result.IsAlreadyLatest) return CommandResult.Completed("alreadyLatest", saved);
             using var recovery = CancellationTokenSource.CreateLinkedTokenSource(token);
             var timing = ProbeTiming;

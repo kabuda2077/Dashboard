@@ -81,7 +81,7 @@ public sealed class ProxyGroupIconCacheTests : TemporaryDirectoryTest
         await cache.LoadExistingAsync(urls, isCurrent: () => false);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cache.LoadExistingAsync(urls, cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cache.LoadExistingAsync(urls, cancellationToken: cancelled.Token));
         Assert.False(published);
         Assert.Empty(cache.GetDashboardMap(DashboardUri));
     }
@@ -205,7 +205,7 @@ public sealed class ProxyGroupIconCacheTests : TemporaryDirectoryTest
         File.SetLastWriteTimeUtc(file, clock.GetUtcNow().UtcDateTime.AddDays(-31));
         blockDownload = true;
         using var cancellation = new CancellationTokenSource();
-        var oldRefresh = cache.RefreshAsync(urls, cancellation.Token);
+        var oldRefresh = cache.RefreshAsync(urls, cancellationToken: cancellation.Token);
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
         cache.ClearPublishedMap();

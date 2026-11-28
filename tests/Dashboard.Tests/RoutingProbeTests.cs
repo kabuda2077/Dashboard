@@ -241,7 +241,7 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
         api.ConnectionsResponse = _ => relay.Sources.Select(source => (object)new
         {
             id = "owned-" + source.Port,
-            metadata = new { sourceIP = source.Address.ToString(), sourcePort = source.Port.ToString(), destinationPort = origin.Port.ToString(), host = "localhost" },
+            metadata = new { sourceIP = source.Address.ToString(), sourcePort = source.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), destinationPort = origin.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), host = "localhost" },
             chains = new[] { "Node-0", "Group-0" }
         }).ToArray();
         var profile = new CoreProfile { ApiUrl = api.Origin };
@@ -293,7 +293,7 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
                 {
                     connections = round == 0 || (scenario == "shortConnection" && !origin.Requests.IsEmpty) ? Array.Empty<object>() : new object[] { new {
                     id = round > 1 && scenario == "idChanged" ? "other" : "fresh",
-                    metadata = new { sourceIP = "127.0.0.1", sourcePort = relay.Sources.Single().Port.ToString(), destinationPort = origin.Port.ToString(), host = "localhost" },
+                    metadata = new { sourceIP = "127.0.0.1", sourcePort = relay.Sources.Single().Port.ToString(System.Globalization.CultureInfo.InvariantCulture), destinationPort = origin.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), host = "localhost" },
                     chains = new[] { "leaf", round > 1 && scenario == "chainChanged" ? "other-group" : "group" },
                     providerChains = new[] { round > 1 && scenario == "providerChanged" ? "two" : "one", "" }
                 } }
@@ -578,7 +578,7 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
             var completed = await operation;
             if (selector)
             {
-                var report = Path.Combine(TestDirectory.ReportDirectory("routing-provider-evidence"), $"{name}-{completed.Routing!.First().Status}.json");
+                var report = Path.Combine(TestDirectory.ReportDirectory("routing-provider-evidence"), $"{name}-{completed.Routing![0].Status}.json");
                 using var proxyDocument = JsonDocument.Parse(proxies);
                 using var providerDocument = JsonDocument.Parse(providers);
                 using var observed = JsonDocument.Parse(observedConnections);
@@ -588,7 +588,7 @@ public sealed class RoutingProbeTests : TemporaryDirectoryTest
                     providers = providerDocument.RootElement,
                     connections = observed.RootElement,
                     routing = completed.Routing
-                }, new JsonSerializerOptions { WriteIndented = true }));
+                }, TestDirectory.IndentedJson));
                 var connections = observed.RootElement.GetProperty("connections").EnumerateArray();
                 Assert.Contains(connections, c => c.GetProperty("chains").EnumerateArray().Select(v => v.GetString())
                     .SequenceEqual(new[] { "observed-leaf", "observed-selector" }));

@@ -28,7 +28,8 @@ internal static class ManagedCoreListener
                 var ipv6 = family == 23;
                 var tableClass = peer is null ? 3 : 5; // OWNER_PID_LISTENER / OWNER_PID_ALL
                 var size = 0;
-                GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, tableClass, 0);
+                const uint ErrorInsufficientBuffer = 122;
+                if (GetExtendedTcpTable(IntPtr.Zero, ref size, false, family, tableClass, 0) is not (0 or ErrorInsufficientBuffer)) continue;
                 if (size <= 0 || size > 16 * 1024 * 1024) continue;
                 var buffer = Marshal.AllocHGlobal(size);
                 try

@@ -175,6 +175,6 @@ public sealed class DesktopPerformanceTests
             uiManifestSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(repository.FullName, "resources", "dashboard", ".vite", "manifest.json")))),
             scope = "Production host/MainForm in a fresh testhost process, real WebView, isolated real mihomo with deterministic synthetic API data. Host totals include test harness. Working-set sums may double-count shared pages. 25ms polling quantizes readiness; offscreen rendering is not physical display FPS. Cold recreate invokes production disposal directly; a separate accelerated real-timer test checks the 60-second production default and idle lifecycle.",
             samples
-        }, new JsonSerializerOptions { WriteIndented = true }));
+        }, TestDirectory.IndentedJson));
     }
 }

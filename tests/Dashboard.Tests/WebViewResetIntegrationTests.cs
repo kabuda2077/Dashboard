@@ -135,7 +135,7 @@ public sealed class WebViewResetIntegrationTests : TemporaryDirectoryTest
                             sameVersionResourceChangePreservesData = true,
                             hostSettingsAndIconCacheUnchanged = true,
                             scope = "Isolated temporary data and real WebView; no installed Dashboard, core or system setting modified."
-                        }, new JsonSerializerOptions { WriteIndented = true }));
+                        }, TestDirectory.IndentedJson));
                         done.TrySetResult();
                     }
                     catch (Exception error) { done.TrySetException(error); }
