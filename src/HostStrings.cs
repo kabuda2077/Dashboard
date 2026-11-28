@@ -33,6 +33,24 @@ internal static class HostStrings
     public static string TrayRestartCore => Pick("重启内核", "Restart Core");
     public static string TrayStopCore => Pick("停止内核", "Stop Core");
     public static string TrayExit => Pick("退出", "Exit");
+    public static string TrayTooltipRunning => Pick("Dashboard - 运行中", "Dashboard - Running");
+    public static string TrayTooltipStopped => Pick("Dashboard - 未运行", "Dashboard - Stopped");
+    public static string TrayCoreRestarted => Pick("内核已重启", "Core restarted");
+    public static string TrayCoreStopped => Pick("内核已停止", "Core stopped");
+    public static string TrayCoreActionFailed => Pick("内核操作失败，请打开窗口查看详情。", "Core operation failed. Open Dashboard for details.");
+    public static string TrayCoreStartFailed => Pick("开机自动启动内核失败，请检查内核与配置路径。", "Failed to start core automatically. Please check core and config paths.");
+    public static string TrayAutostartReconcileFailed => Pick("开机自启任务校验失败，请在核心页重新设置。", "Autostart task check failed. Please review it on the Core page.");
+
+    public static string ElevationFailedTitle => Pick("管理员提权失败", "Administrator Elevation Failed");
+    public static string ElevationAccountMismatchBody => Pick(
+        "管理员重启必须使用当前 Windows 账户。已拒绝跨账户提权并保留原 Dashboard 窗口。",
+        "Elevated restart must use the same Windows user account. Cross-account handoff was rejected and the current Dashboard window was kept.");
+    public static string ElevationHandoffRejectedBody => Pick(
+        "管理员进程未能确认同账户接力，原 Dashboard 窗口已保留。",
+        "The elevated process did not confirm same-user handoff. The current Dashboard window was kept.");
+    public static string ElevationFailedBody => Pick(
+        "无法以管理员权限重启 Dashboard，原窗口已保留。",
+        "Unable to restart Dashboard with administrator privileges. The current window was kept.");
 
     public static string SettingsLoadErrorTitle => Pick("Dashboard 设置需要恢复", "Dashboard Settings Recovery Required");
     public static string SettingsLoadErrorBody(string path, string detail) => Pick(

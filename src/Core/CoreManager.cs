@@ -37,6 +37,7 @@ internal sealed class CoreManager : IDisposable
     private static readonly TimeSpan ApiProbeRetryDelay = TimeSpan.FromMilliseconds(200);
 
     private readonly SettingsStore _settings;
+    private readonly Func<bool> _isAdministrator;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private readonly Lock _stateLock = new();
     private readonly Lock _logLock = new();
@@ -57,9 +58,10 @@ internal sealed class CoreManager : IDisposable
     private long _runtimeEpoch;
     private bool _disposed;
 
-    public CoreManager(SettingsStore settings)
+    public CoreManager(SettingsStore settings, Func<bool>? isAdministrator = null)
     {
         _settings = settings;
+        _isAdministrator = isAdministrator ?? Shell.ElevationHandoff.IsRunningAsAdministrator;
         _settings.Changed += OnSettingsChanged;
     }
 
@@ -223,6 +225,11 @@ internal sealed class CoreManager : IDisposable
         if (!string.IsNullOrEmpty(parsed.ErrorCode))
         {
             return (false, parsed.ErrorCode, profile.ConfigPath);
+        }
+
+        if (!_isAdministrator())
+        {
+            return (false, "elevation_required", null);
         }
 
         var startInfo = CreateStartInfo(kind, profile.ExePath, profile.ConfigPath);

@@ -11,10 +11,8 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
-        var diagnosticLog = HasArg(args, "--diagnostic-log");
-        var enableDevTools = HasArg(args, "--enable-devtools");
-
-        HostLogger.Configure(diagnosticLog);
+        var options = LaunchOptions.Parse(args);
+        HostLogger.Configure(options.DiagnosticLog);
 
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) => HandleUiException(e.Exception);
@@ -34,28 +32,91 @@ internal static class Program
         {
             ApplicationConfiguration.Initialize();
 
-            SettingsStore settingsStore;
-            try
+            if (options.ManageAutostartOperation is not null)
             {
-                settingsStore = new SettingsStore();
-            }
-            catch (AppSettingsLoadException ex)
-            {
-                HostLogger.Crash("settings", "Settings load failed; original file preserved.", ex);
-                MessageBox.Show(
-                    HostStrings.SettingsLoadErrorBody(ex.FilePath, ex.InnerException?.Message ?? ex.Message),
-                    HostStrings.SettingsLoadErrorTitle,
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
+                Environment.ExitCode = AutostartManager.RunManagementCommand(
+                    options.ManageAutostartOperation,
+                    options.ExpectedUserSid);
                 return;
             }
 
-            HostStrings.SetLanguage(settingsStore.Current.Language);
-            HostLogger.Info("startup", $"Dashboard V3 starting (language={HostStrings.Language}, devTools={enableDevTools}).");
+            if (options.ElevationHandoffPipe is not null)
+            {
+                if (!options.ElevatedRestart
+                    || string.IsNullOrWhiteSpace(options.ElevationHandoffPipe)
+                    || string.IsNullOrWhiteSpace(options.ExpectedUserSid))
+                {
+                    HostLogger.Warn("elevation", "Incomplete elevation handoff arguments; aborting replacement.");
+                    Environment.ExitCode = 2;
+                    return;
+                }
 
-            using var coreManager = new CoreManager(settingsStore);
-            using var mainForm = new MainForm(settingsStore, coreManager, enableDevTools);
-            Application.Run(mainForm);
+                try
+                {
+                    ElevationHandoff.ConfirmReplacement(options.ExpectedUserSid, options.ElevationHandoffPipe);
+                }
+                catch (ElevationHandoffException ex)
+                {
+                    HostLogger.Warn("elevation", $"Elevation handoff rejected ({ex.ErrorCode}): {ex.Message}");
+                    Environment.ExitCode = 3;
+                    return;
+                }
+            }
+
+            MainForm? activeForm = null;
+            var activationPending = 0;
+
+            if (!SingleInstance.TryCreate(
+                    () =>
+                    {
+                        var form = Volatile.Read(ref activeForm);
+                        if (form is null)
+                        {
+                            Interlocked.Exchange(ref activationPending, 1);
+                            return;
+                        }
+
+                        form.ShowFromTray();
+                    },
+                    waitForPreviousExit: options.ElevatedRestart,
+                    out var singleInstance))
+            {
+                return;
+            }
+
+            using (singleInstance!)
+            {
+                SettingsStore settingsStore;
+                try
+                {
+                    settingsStore = new SettingsStore();
+                }
+                catch (AppSettingsLoadException ex)
+                {
+                    HostLogger.Crash("settings", "Settings load failed; original file preserved.", ex);
+                    MessageBox.Show(
+                        HostStrings.SettingsLoadErrorBody(ex.FilePath, ex.InnerException?.Message ?? ex.Message),
+                        HostStrings.SettingsLoadErrorTitle,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                    return;
+                }
+
+                HostStrings.SetLanguage(settingsStore.Current.Language);
+                HostLogger.Info(
+                    "startup",
+                    $"Dashboard V3 starting (language={HostStrings.Language}, admin={ElevationHandoff.IsRunningAsAdministrator()}, minimized={options.StartMinimized}, devTools={options.EnableDevTools}).");
+
+                using var coreManager = new CoreManager(settingsStore);
+                using var mainForm = new MainForm(settingsStore, coreManager, options);
+                Volatile.Write(ref activeForm, mainForm);
+                if (Interlocked.Exchange(ref activationPending, 0) != 0)
+                {
+                    mainForm.ShowFromTray();
+                }
+
+                Application.Run(mainForm);
+            }
         }
         catch (Exception ex)
         {
@@ -66,9 +127,6 @@ internal static class Program
             HostLogger.Shutdown(TimeSpan.FromSeconds(2));
         }
     }
-
-    private static bool HasArg(string[] args, string flag) =>
-        args.Any(arg => string.Equals(arg, flag, StringComparison.OrdinalIgnoreCase));
 
     private static void HandleUiException(Exception exception)
     {

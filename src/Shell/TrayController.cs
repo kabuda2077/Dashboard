@@ -1,90 +1,164 @@
+using Microsoft.Win32;
+
 namespace Dashboard.Shell;
 
 internal sealed class TrayController : IDisposable
 {
+    private readonly Action _onShowWindow;
+    private readonly Func<Task> _onRestartCore;
+    private readonly Func<Task> _onStopCore;
+    private readonly Action _onExit;
+    private readonly Action<Action> _dispatchToUi;
+    private readonly Func<bool> _usesLightTheme;
     private readonly NotifyIcon _notifyIcon;
-    private readonly ContextMenuStrip _menu;
-    private readonly ToolStripMenuItem _showItem;
-    private readonly ToolStripMenuItem _restartItem;
-    private readonly ToolStripMenuItem _stopItem;
-    private readonly ToolStripMenuItem _exitItem;
-    private readonly Icon _trayIcon;
+    private readonly Icon _darkTaskbarIcon;
+    private readonly Icon _lightTaskbarIcon;
+
+    private TrayMenuForm? _menuForm;
+    private DateTime _lastLeftClickAt = DateTime.MinValue;
+    private bool _coreRunning;
     private bool _disposed;
 
     public TrayController(
         Action onShowWindow,
         Func<Task> onRestartCore,
         Func<Task> onStopCore,
-        Action onExit)
+        Action onExit,
+        Action<Action> dispatchToUi,
+        Func<bool>? usesLightTheme = null)
     {
-        _trayIcon = LoadTrayIcon();
-        _menu = new ContextMenuStrip();
+        _onShowWindow = onShowWindow;
+        _onRestartCore = onRestartCore;
+        _onStopCore = onStopCore;
+        _onExit = onExit;
+        _dispatchToUi = dispatchToUi;
+        _usesLightTheme = usesLightTheme ?? SystemUsesLightTheme;
 
-        _showItem = new ToolStripMenuItem();
-        _showItem.Click += (_, _) => onShowWindow();
-
-        _restartItem = new ToolStripMenuItem();
-        _restartItem.Click += async (_, _) => await onRestartCore();
-
-        _stopItem = new ToolStripMenuItem();
-        _stopItem.Click += async (_, _) => await onStopCore();
-
-        _exitItem = new ToolStripMenuItem();
-        _exitItem.Click += (_, _) => onExit();
-
-        _menu.Items.AddRange([_showItem, new ToolStripSeparator(), _restartItem, _stopItem, new ToolStripSeparator(), _exitItem]);
+        _darkTaskbarIcon = LoadIcon("tray.ico");
+        _lightTaskbarIcon = LoadIcon("tray-light.ico", fallback: _darkTaskbarIcon);
 
         _notifyIcon = new NotifyIcon
         {
-            Icon = _trayIcon,
-            Text = "Dashboard",
-            ContextMenuStrip = _menu,
             Visible = true
         };
 
-        _notifyIcon.MouseClick += (_, e) =>
+        _notifyIcon.MouseUp += (_, e) =>
         {
             if (e.Button == MouseButtons.Left)
             {
-                onShowWindow();
+                var now = DateTime.UtcNow;
+                if ((now - _lastLeftClickAt).TotalMilliseconds < 250) return;
+                _lastLeftClickAt = now;
+                _onShowWindow();
+            }
+            else if (e.Button == MouseButtons.Right)
+            {
+                ShowMenu(Cursor.Position);
             }
         };
 
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        RefreshTheme();
         RefreshText();
     }
 
     public void RefreshText()
     {
-        _showItem.Text = HostStrings.TrayShowWindow;
-        _restartItem.Text = HostStrings.TrayRestartCore;
-        _stopItem.Text = HostStrings.TrayStopCore;
-        _exitItem.Text = HostStrings.TrayExit;
+        if (_disposed) return;
+        _notifyIcon.Text = _coreRunning ? HostStrings.TrayTooltipRunning : HostStrings.TrayTooltipStopped;
     }
 
     public void UpdateCoreState(bool coreRunning)
     {
-        _stopItem.Enabled = coreRunning;
+        _coreRunning = coreRunning;
+        RefreshText();
     }
 
-    private static Icon LoadTrayIcon()
+    public void ShowBalloon(string message, ToolTipIcon icon = ToolTipIcon.Info)
     {
-        var path = Path.Combine(AppSettings.ResourcesDirectory, "tray.ico");
-        if (File.Exists(path))
-        {
-            return new Icon(path);
-        }
+        if (_disposed || string.IsNullOrWhiteSpace(message)) return;
+        _notifyIcon.ShowBalloonTip(2000, "Dashboard", message, icon);
+    }
 
-        var fallback = Path.Combine(AppSettings.ResourcesDirectory, "app.ico");
-        return File.Exists(fallback) ? new Icon(fallback) : SystemIcons.Application;
+    public void Hide()
+    {
+        if (_disposed) return;
+        _menuForm?.Close();
+        _notifyIcon.Visible = false;
+    }
+
+    private void ShowMenu(Point cursor)
+    {
+        if (_disposed) return;
+        _menuForm?.Close();
+
+        var items = new TrayMenuItem[]
+        {
+            new(HostStrings.TrayShowWindow, _onShowWindow),
+            new(HostStrings.TrayRestartCore, () => _ = _onRestartCore(), Enabled: _coreRunning),
+            new(HostStrings.TrayStopCore, () => _ = _onStopCore(), Enabled: _coreRunning),
+            TrayMenuItem.Separator(),
+            new(HostStrings.TrayExit, _onExit)
+        };
+
+        var darkMenu = !_usesLightTheme();
+        var menu = new TrayMenuForm(items, darkMenu);
+        menu.FormClosed += (sender, _) =>
+        {
+            if (ReferenceEquals(sender, _menuForm))
+            {
+                menu.Dispose();
+                _menuForm = null;
+            }
+        };
+
+        _menuForm = menu;
+        menu.ShowNear(cursor);
+    }
+
+    private void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        _dispatchToUi(RefreshTheme);
+    }
+
+    private void RefreshTheme()
+    {
+        if (_disposed) return;
+        var nextIcon = _usesLightTheme() ? _lightTaskbarIcon : _darkTaskbarIcon;
+        if (!ReferenceEquals(_notifyIcon.Icon, nextIcon))
+        {
+            _notifyIcon.Icon = nextIcon;
+        }
+    }
+
+    private static bool SystemUsesLightTheme()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("SystemUsesLightTheme") is int value && value != 0;
+    }
+
+    private static Icon LoadIcon(string fileName, Icon? fallback = null)
+    {
+        var path = Path.Combine(AppSettings.ResourcesDirectory, fileName);
+        if (File.Exists(path)) return new Icon(path);
+        if (fallback is not null) return (Icon)fallback.Clone();
+
+        var appIconPath = Path.Combine(AppSettings.ResourcesDirectory, "app.ico");
+        return File.Exists(appIconPath) ? new Icon(appIconPath) : (Icon)SystemIcons.Application.Clone();
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        _menuForm?.Close();
+        _menuForm?.Dispose();
+        _menuForm = null;
         _notifyIcon.Visible = false;
+        _notifyIcon.Icon = null;
         _notifyIcon.Dispose();
-        _menu.Dispose();
-        _trayIcon.Dispose();
+        _darkTaskbarIcon.Dispose();
+        _lightTaskbarIcon.Dispose();
     }
 }

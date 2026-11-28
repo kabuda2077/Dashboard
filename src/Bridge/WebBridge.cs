@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Dashboard.Core;
 using Dashboard.Diagnostics;
+using Dashboard.Shell;
 
 namespace Dashboard.Bridge;
 
@@ -26,6 +27,7 @@ internal sealed record HostStatePayload(
     CoreProfileDto Mihomo,
     CoreProfileDto SingBox,
     bool AutoStart,
+    bool AutoStartUpdating,
     bool StartCoreOnLaunch,
     bool CloseToTray,
     string Language,
@@ -39,6 +41,7 @@ internal sealed record HostStatePayload(
     long RuntimeEpoch,
     int? ProcessId,
     bool WindowMaximized,
+    bool IsAdministrator,
     string Logs);
 
 internal sealed record BridgeEventMessage(
@@ -66,30 +69,39 @@ internal sealed class WebBridge
     private readonly SettingsStore _settings;
     private readonly CoreManager _core;
     private readonly Func<bool> _isWindowMaximized;
+    private readonly Func<bool> _isAutoStartUpdating;
     private readonly Action<string> _postJson;
     private readonly Func<CoreKind, bool, string?> _chooseFile;
     private readonly Action<CoreKind, bool> _openLocation;
     private readonly Action<string, string?> _windowCommand;
     private readonly Action<string> _languageChanged;
+    private readonly Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> _setAutoStart;
+    private readonly Func<Task<(bool Ok, string? ErrorCode, string? Detail)>> _relaunchElevated;
 
     public WebBridge(
         SettingsStore settings,
         CoreManager core,
         Func<bool> isWindowMaximized,
+        Func<bool> isAutoStartUpdating,
         Action<string> postJson,
         Func<CoreKind, bool, string?> chooseFile,
         Action<CoreKind, bool> openLocation,
         Action<string, string?> windowCommand,
-        Action<string> languageChanged)
+        Action<string> languageChanged,
+        Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> setAutoStart,
+        Func<Task<(bool Ok, string? ErrorCode, string? Detail)>> relaunchElevated)
     {
         _settings = settings;
         _core = core;
         _isWindowMaximized = isWindowMaximized;
+        _isAutoStartUpdating = isAutoStartUpdating;
         _postJson = postJson;
         _chooseFile = chooseFile;
         _openLocation = openLocation;
         _windowCommand = windowCommand;
         _languageChanged = languageChanged;
+        _setAutoStart = setAutoStart;
+        _relaunchElevated = relaunchElevated;
     }
 
     public HostStatePayload BuildStatePayload(bool includeLogs = true)
@@ -102,6 +114,7 @@ internal sealed class WebBridge
             Mihomo: new CoreProfileDto(settings.Mihomo.ExePath, settings.Mihomo.ConfigPath),
             SingBox: new CoreProfileDto(settings.SingBox.ExePath, settings.SingBox.ConfigPath),
             AutoStart: settings.AutoStart,
+            AutoStartUpdating: _isAutoStartUpdating(),
             StartCoreOnLaunch: settings.StartCoreOnLaunch,
             CloseToTray: settings.CloseToTray,
             Language: HostStrings.Language,
@@ -121,6 +134,7 @@ internal sealed class WebBridge
             RuntimeEpoch: runtime.RuntimeEpoch,
             ProcessId: runtime.ProcessId,
             WindowMaximized: _isWindowMaximized(),
+            IsAdministrator: ElevationHandoff.IsRunningAsAdministrator(),
             Logs: includeLogs ? _core.GetLogTail() : "");
     }
 
@@ -161,7 +175,7 @@ internal sealed class WebBridge
                     break;
 
                 case "setOption":
-                    HandleSetOption(request);
+                    await HandleSetOptionAsync(request);
                     break;
 
                 case "setLanguage":
@@ -169,11 +183,8 @@ internal sealed class WebBridge
                     break;
 
                 case "startCore":
-                    {
-                        var (ok, code, detail) = await _core.StartAsync();
-                        Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
-                        break;
-                    }
+                    await HandleCoreStartActionAsync(request.Id, () => _core.StartAsync());
+                    break;
 
                 case "stopCore":
                     {
@@ -183,17 +194,13 @@ internal sealed class WebBridge
                     }
 
                 case "restartCore":
-                    {
-                        var (ok, code, detail) = await _core.RestartAsync();
-                        Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
-                        break;
-                    }
+                    await HandleCoreStartActionAsync(request.Id, () => _core.RestartAsync());
+                    break;
 
                 case "switchCore":
                     {
                         var target = AppSettings.ParseCoreKind(request.Core);
-                        var (ok, code, detail) = await _core.SwitchCoreAsync(target);
-                        Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
+                        await HandleCoreStartActionAsync(request.Id, () => _core.SwitchCoreAsync(target));
                         break;
                     }
 
@@ -253,6 +260,27 @@ internal sealed class WebBridge
         }
     }
 
+    private async Task HandleCoreStartActionAsync(
+        string? requestId,
+        Func<Task<(bool Ok, string? ErrorCode, string? Detail)>> action)
+    {
+        var (ok, code, detail) = await action();
+        if (!ok && string.Equals(code, "elevation_required", StringComparison.Ordinal))
+        {
+            var elevated = await _relaunchElevated();
+            if (elevated.Ok)
+            {
+                Reply(requestId, true, errorCode: "elevation_relaunching", state: BuildStatePayload(includeLogs: false));
+                return;
+            }
+
+            Reply(requestId, false, elevated.ErrorCode, elevated.Detail, state: BuildStatePayload(includeLogs: false));
+            return;
+        }
+
+        Reply(requestId, ok, code, detail, state: BuildStatePayload(includeLogs: false));
+    }
+
     private void HandleSaveProfile(BridgeRequest request)
     {
         var kind = AppSettings.ParseCoreKind(request.Core);
@@ -267,7 +295,7 @@ internal sealed class WebBridge
         Reply(request.Id, true, state: BuildStatePayload(includeLogs: false));
     }
 
-    private void HandleSetOption(BridgeRequest request)
+    private async Task HandleSetOptionAsync(BridgeRequest request)
     {
         if (request.Value is null || string.IsNullOrWhiteSpace(request.Option))
         {
@@ -280,19 +308,25 @@ internal sealed class WebBridge
         {
             case "startCoreOnLaunch":
                 _settings.Update(s => s with { StartCoreOnLaunch = value });
+                Reply(request.Id, true, state: BuildStatePayload(includeLogs: false));
                 break;
+
             case "closeToTray":
                 _settings.Update(s => s with { CloseToTray = value });
+                Reply(request.Id, true, state: BuildStatePayload(includeLogs: false));
                 break;
+
             case "autoStart":
-                _settings.Update(s => s with { AutoStart = value });
-                break;
+                {
+                    var (ok, code, detail) = await _setAutoStart(value);
+                    Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
+                    break;
+                }
+
             default:
                 Reply(request.Id, false, "unknown_option", request.Option);
-                return;
+                break;
         }
-
-        Reply(request.Id, true, state: BuildStatePayload(includeLogs: false));
     }
 
     private void HandleSetLanguage(BridgeRequest request)

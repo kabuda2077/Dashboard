@@ -6,8 +6,6 @@ import { RouterView } from 'vue-router'
 import ConfirmDialogHost from './components/common/ConfirmDialogHost.vue'
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useKeyboard } from './composables/use-keyboard'
-import { useOverscrollLock } from './composables/use-overscroll-lock'
-import { useThemeColor } from './composables/use-theme-color'
 import { EMOJIS, FONTS } from './constant'
 import {
   hostState,
@@ -20,7 +18,6 @@ import { backgroundImage } from './helper/indexeddb'
 import { initNotification } from './helper/notification'
 import { emoji, font, language, theme } from './store/settings'
 
-const app = ref<HTMLElement>()
 const toast = ref<HTMLElement>()
 
 initNotification(toast as Ref<HTMLElement>)
@@ -42,15 +39,10 @@ const fontClassName = computed(() => {
   )
 })
 
-const { setThemeColor } = useThemeColor(app)
-
-useOverscrollLock()
-
 watch(
   theme,
   () => {
     document.documentElement.setAttribute('data-theme', theme.value)
-    setThemeColor()
   },
   {
     immediate: true,
@@ -134,7 +126,6 @@ useKeyboard()
 
 <template>
   <div
-    ref="app"
     id="app-content"
     :class="[
       'bg-base-100 flex h-screen w-screen flex-col overflow-hidden',
