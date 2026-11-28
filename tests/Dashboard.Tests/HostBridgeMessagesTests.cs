@@ -4,6 +4,28 @@ namespace Dashboard.Tests;
 
 public sealed class HostBridgeMessagesTests
 {
+    private static readonly string FixturesDirectory = Path.Combine(TestDirectory.RepositoryRoot, "tests", "fixtures", "bridge-v2");
+    private const string UpdateFixturesEnvVar = "DASHBOARD_UPDATE_BRIDGE_FIXTURES";
+
+    private static void AssertOrUpdateFixture(string fileName, string actualJson)
+    {
+        var path = Path.Combine(FixturesDirectory, fileName);
+        if (string.Equals(Environment.GetEnvironmentVariable(UpdateFixturesEnvVar), "1", StringComparison.Ordinal))
+        {
+            Directory.CreateDirectory(FixturesDirectory);
+            File.WriteAllText(path, actualJson + Environment.NewLine);
+            return;
+        }
+
+        Assert.True(
+            File.Exists(path),
+            $"Committed bridge fixture is missing: {path}. Regenerate with {UpdateFixturesEnvVar}=1 dotnet test tests/Dashboard.Tests/Dashboard.Tests.csproj --filter FullyQualifiedName~HostBridgeMessagesTests");
+        var expectedJson = File.ReadAllText(path).TrimEnd('\r', '\n');
+        Assert.True(
+            string.Equals(expectedJson, actualJson, StringComparison.Ordinal),
+            $"Committed bridge fixture '{fileName}' does not match current HostBridgeJson output. Regenerate with {UpdateFixturesEnvVar}=1 dotnet test tests/Dashboard.Tests/Dashboard.Tests.csproj --filter FullyQualifiedName~HostBridgeMessagesTests");
+    }
+
     [Fact]
     public void BootstrapHasRequiredEmptyPreferencesAndExplicitNullableRuntimeFields()
     {
@@ -25,14 +47,10 @@ public sealed class HostBridgeMessagesTests
         Assert.False(root.GetProperty("state").GetProperty("runtime").GetProperty("apiIsManaged").GetBoolean());
         Assert.Equal("unknown", root.GetProperty("state").GetProperty("runtime").GetProperty("coreUpdateMode").GetString());
         Assert.Equal("", root.GetProperty("state").GetProperty("runtime").GetProperty("coreReleaseUrl").GetString());
-        // Frontend integration tests consume output of the production serializer, not hand-written JSON.
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Dashboard.csproj"))) directory = directory.Parent;
-        Assert.NotNull(directory);
-        var output = TestDirectory.ReportDirectory("bridge-fixtures-v2");
-        Directory.CreateDirectory(output);
-        File.WriteAllText(Path.Combine(output, "bootstrap.json"), json);
-        File.WriteAllText(Path.Combine(output, "stopped.json"), HostBridgeJson.Serialize(HostOutboundMessage.Runtime(new() { CoreType = CoreKind.Mihomo, ProcessId = null, RuntimeEpoch = 2 })));
+        // Frontend tests read the committed fixtures produced by the real C# serializer;
+        // this verifies they match current output and fails with regeneration instructions if drifted.
+        AssertOrUpdateFixture("bootstrap.json", json);
+        AssertOrUpdateFixture("stopped.json", HostBridgeJson.Serialize(HostOutboundMessage.Runtime(new() { CoreType = CoreKind.Mihomo, ProcessId = null, RuntimeEpoch = 2 })));
     }
 
     [Fact]
@@ -67,12 +85,10 @@ public sealed class HostBridgeMessagesTests
         Assert.Equal("observed-leaf", routing[1].GetProperty("node").GetString());
         Assert.False(routing[1].GetProperty("direct").GetBoolean());
         Assert.False(routing[2].TryGetProperty("direct", out _));
-        var output = TestDirectory.ReportDirectory("bridge-fixtures-v2");
-        Directory.CreateDirectory(output);
-        File.WriteAllText(Path.Combine(output, "routing.json"), json);
-        File.WriteAllText(Path.Combine(output, "routing-single.json"), HostBridgeJson.Serialize(
+        AssertOrUpdateFixture("routing.json", json);
+        AssertOrUpdateFixture("routing-single.json", HostBridgeJson.Serialize(
             new HostReply("fixture-routing-single", new("completed", "routingTested", Routing: [rows[7]]), state)));
-        var testedAt = (double)DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        const double testedAt = 1780272000000;
         var snapshot = new NetworkDiagnosticsSnapshot("{\"mode\":\"rule\",\"selector\":\"leaf\"}",
             [new("tencent", [0, 10, 20, 30, 60000], testedAt - 1000, Invalidated: true)],
             rows.Select(row => new DiagnosticRoutingSnapshot(row.Id, row, testedAt - 1000, Invalidated: row.Id == "github")).ToArray());
@@ -89,8 +105,8 @@ public sealed class HostBridgeMessagesTests
         Assert.False(payload.GetProperty("routing")[0].GetProperty("invalidated").GetBoolean());
         Assert.False(cached.RootElement.GetProperty("state").TryGetProperty("networkDiagnostics", out _));
         Assert.Equal(0, cached.RootElement.GetProperty("state").GetProperty("runtime").GetProperty("networkRevision").GetInt64());
-        File.WriteAllText(Path.Combine(output, "network-diagnostics.json"), cachedJson);
-        File.WriteAllText(Path.Combine(output, "network-diagnostics-empty.json"), HostBridgeJson.Serialize(
+        AssertOrUpdateFixture("network-diagnostics.json", cachedJson);
+        AssertOrUpdateFixture("network-diagnostics-empty.json", HostBridgeJson.Serialize(
             new HostReply("fixture-network-diagnostics-empty", new("completed", "networkDiagnosticsLoaded"), state)));
     }
 

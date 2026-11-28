@@ -6,7 +6,7 @@ import type {
   HostState,
 } from '@/composables/hostBridge'
 import { vi, type Mock } from 'vitest'
-import wireFixture from '../../../.tmp/reports/bridge-fixtures-v2/bootstrap.json'
+import wireFixture from '../../../tests/fixtures/bridge-v2/bootstrap.json'
 
 type PostedHostCommand = HostCommand & {
   protocolVersion?: number

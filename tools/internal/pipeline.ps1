@@ -114,7 +114,7 @@ function Test-Host {
 }
 
 function Test-Frontend {
-    if (-not (Test-Path (Join-Path $script:RepositoryRoot '.tmp\reports\bridge-fixtures-v2\bootstrap.json'))) { throw 'Production bridge fixture is missing; run host tests first.' }
+    if (-not (Test-Path (Join-Path $script:RepositoryRoot 'tests\fixtures\bridge-v2\bootstrap.json'))) { throw 'Committed bridge fixture is missing: tests\fixtures\bridge-v2\bootstrap.json.' }
     Push-Location (Join-Path $script:RepositoryRoot 'dashboard-src')
     $previousNodeEnv = $env:NODE_ENV
     try {
