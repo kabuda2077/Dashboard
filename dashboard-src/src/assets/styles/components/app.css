@@ -9,11 +9,6 @@
   @apply bg-base-100 overflow-hidden rounded-xl shadow-xs;
 }
 
-/* 页面包裹层的底色。刻意不用 bg-base-200 工具类：见 utilities/appearance.css 里的说明。 */
-.home-page {
-  @apply bg-base-200;
-}
-
 @utility floating-menu-panel {
   @apply border-base-border bg-base-100 text-base-content fixed z-[100000] overflow-y-auto rounded-lg border p-1 shadow-lg;
 }
@@ -40,19 +35,6 @@
   .floating-menu-leave-active {
     transition: none;
   }
-}
-
-/* ---------- 底部 dock ---------- */
-
-.dock {
-  @apply absolute right-2 left-2 z-30 rounded-3xl;
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  border: 1px solid color-mix(in srgb, var(--color-base-content) 8%, transparent);
-  box-shadow:
-    0 4px 16px color-mix(in srgb, var(--color-base-content) 6%, transparent),
-    inset 0 1px 0 color-mix(in srgb, white 35%, transparent),
-    inset 0 0 0 1px color-mix(in srgb, white 6%, transparent);
 }
 
 .nav-menu {

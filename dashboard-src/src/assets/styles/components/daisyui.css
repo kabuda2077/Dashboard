@@ -134,19 +134,6 @@
 }
 
 /*
- * 行不再是实色之后，横向固定列得自己不透明，否则滚到它下面的单元格会透出来。
- * 底色跟容器一致，斑马纹用一层等色渐变叠上去 —— 壁纸模式下 appearance.css 会把
- * background-color 清成透明、换成一层玻璃，渐变不受影响，斑马纹依然在。
- */
-.pinned-td {
-  background-color: var(--color-base-100);
-}
-
-tr.table-row-stripe > .pinned-td {
-  background-image: linear-gradient(var(--table-stripe), var(--table-stripe));
-}
-
-/*
  * 窄布局弹窗使用底部抽屉：贴底、撑满宽度、只保留顶部圆角，高度随内容自适应。
  *
  * 压暗层用回 daisyUI 默认的 40%，不再覆写成透明 —— 压暗表达的是「这一层被禁用了」，
@@ -172,19 +159,4 @@ tr.table-row-stripe > .pinned-td {
 .btn.btn-sm,
 .tabs.tabs-xs .tab {
   @apply text-sm;
-}
-
-/* ---------- loading ---------- */
-
-/*
- * daisyUI 5.7 起 .loading-dots 拆成了两条：基础规则是 dur=3s 的降级版，
- * 只有 @media (prefers-reduced-motion: no-preference) 里那条 dur=1.05s 才是正常速度。
- * 但两条同层同权重，构建产物里 media 那条被排到了基础规则前面，于是 3s 永远赢——
- * 表现就是圆点跳得明显偏慢。这里把正常速度的 mask 原样补一遍压回去。
- * daisyUI 侧修好排序后可以删掉。
- */
-@media (prefers-reduced-motion: no-preference) {
-  .loading-dots {
-    mask-image: url("data:image/svg+xml,%3Csvg width='24' height='24' viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='4' cy='12' r='3'%3E%3Canimate attributeName='cy' values='12;6;12;12' keyTimes='0;0.286;0.571;1' dur='1.05s' repeatCount='indefinite' keySplines='.33,0,.66,.33;.33,.66,.66,1'/%3E%3C/circle%3E%3Ccircle cx='12' cy='12' r='3'%3E%3Canimate attributeName='cy' values='12;6;12;12' keyTimes='0;0.286;0.571;1' dur='1.05s' repeatCount='indefinite' keySplines='.33,0,.66,.33;.33,.66,.66,1' begin='0.1s'/%3E%3C/circle%3E%3Ccircle cx='20' cy='12' r='3'%3E%3Canimate attributeName='cy' values='12;6;12;12' keyTimes='0;0.286;0.571;1' dur='1.05s' repeatCount='indefinite' keySplines='.33,0,.66,.33;.33,.66,.66,1' begin='0.2s'/%3E%3C/circle%3E%3C/svg%3E");
-  }
 }
