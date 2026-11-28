@@ -135,8 +135,12 @@ const navigate = async (event: KeyboardEvent, value: string) => {
   if (!length || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
   const index = props.options.findIndex((option) => option.value === value)
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? length - 1
-    : (index + (event.key === 'ArrowRight' ? 1 : -1) + length) % length
+  const next =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? length - 1
+        : (index + (event.key === 'ArrowRight' ? 1 : -1) + length) % length
   const selected = props.options[next].value
   if (selected !== props.modelValue) emit('update:modelValue', selected)
   await nextTick()

@@ -30,7 +30,9 @@ it('current desktop 401 opens Core without clearing profile identity; acknowledg
     })
   await expect(unauthorized()).rejects.toBeInstanceOf(AxiosError)
   await nextTick()
-  await vi.waitFor(() => expect(push).toHaveBeenCalledWith(expect.objectContaining({ name: 'core' })))
+  await vi.waitFor(() =>
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ name: 'core' })),
+  )
   expect(notification).toHaveBeenCalledOnce()
   expect(setup.activeUuid.value).toBe('desktop:mihomo')
   expect(session.backendSessionReady.value).toBe(false)

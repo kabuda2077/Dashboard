@@ -12,7 +12,11 @@
     @keydown.space.self.prevent="handlerGroupClick"
   >
     <Transition name="proxy-group-backdrop">
-      <div v-if="modalMode" class="fixed inset-0 z-40 overflow-hidden bg-black/40" aria-hidden="true" />
+      <div
+        v-if="modalMode"
+        class="fixed inset-0 z-40 overflow-hidden bg-black/40"
+        aria-hidden="true"
+      />
     </Transition>
     <div
       class="base-container proxy-group-card absolute flex flex-col gap-2 overflow-hidden p-2 will-change-transform"
@@ -190,7 +194,8 @@ const handlerGroupClick = async () => {
     await nextTick()
     cardRef.value?.focus({ preventScroll: true })
   } else {
-    const target = returnFocus?.isConnected && returnFocus !== document.body ? returnFocus : cardWrapperRef.value
+    const target =
+      returnFocus?.isConnected && returnFocus !== document.body ? returnFocus : cardWrapperRef.value
     target?.focus({ preventScroll: true })
   }
   contentOpacity.value = 0
@@ -204,10 +209,17 @@ const handleCardKeydown = (event: KeyboardEvent) => {
     event.stopPropagation()
     void handlerGroupClick()
   } else if (event.key === 'Tab') {
-    const targets = [...(cardRef.value?.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]') ?? [])]
-      .filter((element) => !element.hasAttribute('disabled'))
-    const first = targets[0], last = targets.at(-1)
-    if (!first || (event.shiftKey && (document.activeElement === first || document.activeElement === cardRef.value))) {
+    const targets = [
+      ...(cardRef.value?.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]') ??
+        []),
+    ].filter((element) => !element.hasAttribute('disabled'))
+    const first = targets[0],
+      last = targets.at(-1)
+    if (
+      !first ||
+      (event.shiftKey &&
+        (document.activeElement === first || document.activeElement === cardRef.value))
+    ) {
       event.preventDefault()
       ;(last ?? cardRef.value)?.focus()
     } else if (!event.shiftKey && document.activeElement === last) {
@@ -216,7 +228,9 @@ const handleCardKeydown = (event: KeyboardEvent) => {
     }
   }
 }
-useEventListener(window, 'resize', () => { if (modalMode.value) calcCardStyle() })
+useEventListener(window, 'resize', () => {
+  if (modalMode.value) calcCardStyle()
+})
 
 const handlerLatencyTest = async () => {
   if (isLatencyTesting.value) return
@@ -247,14 +261,25 @@ useBounceOnVisible(cardRef)
   transition: opacity 0.25s ease-out;
 }
 .proxy-group-backdrop-enter-from,
-.proxy-group-backdrop-leave-to { opacity: 0; }
+.proxy-group-backdrop-leave-to {
+  opacity: 0;
+}
 .proxy-group-card {
   --proxy-group-card-motion: 0.2s cubic-bezier(0, 0, 0.2, 1);
-  transition: width var(--proxy-group-card-motion), transform var(--proxy-group-card-motion), max-height var(--proxy-group-card-motion);
+  transition:
+    width var(--proxy-group-card-motion),
+    transform var(--proxy-group-card-motion),
+    max-height var(--proxy-group-card-motion);
 }
-.proxy-group-card-content { transition: opacity var(--proxy-group-card-motion); }
+.proxy-group-card-content {
+  transition: opacity var(--proxy-group-card-motion);
+}
 @media (prefers-reduced-motion: reduce) {
-  .proxy-group-card, .proxy-group-card-content,
-  .proxy-group-backdrop-enter-active, .proxy-group-backdrop-leave-active { transition: none; }
+  .proxy-group-card,
+  .proxy-group-card-content,
+  .proxy-group-backdrop-enter-active,
+  .proxy-group-backdrop-leave-active {
+    transition: none;
+  }
 }
 </style>

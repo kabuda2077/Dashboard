@@ -55,9 +55,7 @@
       >
         <template #item="{ element: sourceIP }">
           <div class="border-base-content/10 rounded-box border p-2.5">
-            <SourceIPInput
-              v-model="labelDrafts[sourceIP.id]"
-            >
+            <SourceIPInput v-model="labelDrafts[sourceIP.id]">
               <template #prefix>
                 <ChevronUpDownIcon class="drag-handle h-4 w-4 shrink-0 cursor-grab" />
               </template>

@@ -1,6 +1,6 @@
 import { fetchMemoryAPI, fetchTrafficAPI } from '@/assembly/overview'
-import { ref, watch } from 'vue'
 import { captureBackendSession } from '@/helper/backendSession'
+import { ref, watch } from 'vue'
 import { activeConnectionCount, downloadTotal, uploadTotal } from './connections'
 
 export interface HistoryPoint {

@@ -91,5 +91,7 @@ it('a backend navigation supersedes the pending settings target', async () => {
   await nextTick()
   await nextTick()
   expect(scroll).toHaveBeenCalledWith('settings-content-backendSettings', true)
-  expect(scroll.mock.calls.every(([target]) => target === 'settings-content-backendSettings')).toBe(true)
+  expect(scroll.mock.calls.every(([target]) => target === 'settings-content-backendSettings')).toBe(
+    true,
+  )
 })

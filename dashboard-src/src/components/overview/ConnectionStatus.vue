@@ -55,7 +55,9 @@
         <LatencyChart
           :data="target.ref.value"
           :progress="target.progress.value"
-          :status="target.checking.value ? (target.started.value ? 'checking' : 'waiting') : undefined"
+          :status="
+            target.checking.value ? (target.started.value ? 'checking' : 'waiting') : undefined
+          "
           :attempt="target.attempt.value"
           :rounds="ROUNDS"
           :name="target.name"

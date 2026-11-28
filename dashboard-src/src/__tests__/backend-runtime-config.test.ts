@@ -48,7 +48,12 @@ it('refreshes a loaded TUN snapshot while sharing an in-flight read across recov
   await state.fetchConfigs()
   expect(view.tunState.value.enabled).toBe(false)
   let finish!: (value: unknown) => void
-  get.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+  get.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  )
   const coreEntry = state.fetchConfigs(false, true)
   const visibilityRecovery = state.fetchConfigs(false, true)
   expect(visibilityRecovery).toBe(coreEntry)
@@ -125,26 +130,36 @@ const loadTun = async (enable = true, stack: unknown = 'System', hostPatch = {})
   return { host, state, view, useBackendRuntimeConfig }
 }
 
-it.each([true, false])('preserves confirmed TUN enable=%s and verifies the post-write GET case-insensitively', async (enable) => {
-  const { view, state } = await loadTun(enable)
-  expect(view.tunStack.value).toBe('system')
-  expect(view.tunStackOptions.value.map((option) => option.value)).toEqual(['system', 'gvisor', 'mixed'])
-  patch.mockResolvedValue({})
-  get.mockResolvedValueOnce({ data: stackConfig(enable, 'gVisor') })
-  expect(await view.updateTunStack('gvisor')).toBe(true)
-  expect(patch).toHaveBeenCalledWith({ tun: { enable, stack: 'gvisor' } })
-  expect(get).toHaveBeenCalledTimes(2)
-  expect(state.configs.value.tun.enable).toBe(enable)
-  expect(view.tunStack.value).toBe('gvisor')
-})
+it.each([true, false])(
+  'preserves confirmed TUN enable=%s and verifies the post-write GET case-insensitively',
+  async (enable) => {
+    const { view, state } = await loadTun(enable)
+    expect(view.tunStack.value).toBe('system')
+    expect(view.tunStackOptions.value.map((option) => option.value)).toEqual([
+      'system',
+      'gvisor',
+      'mixed',
+    ])
+    patch.mockResolvedValue({})
+    get.mockResolvedValueOnce({ data: stackConfig(enable, 'gVisor') })
+    expect(await view.updateTunStack('gvisor')).toBe(true)
+    expect(patch).toHaveBeenCalledWith({ tun: { enable, stack: 'gvisor' } })
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(state.configs.value.tun.enable).toBe(enable)
+    expect(view.tunStack.value).toBe('gvisor')
+  },
+)
 
-it.each([undefined, '', '  ', null, false, 7])('does not infer stack capability from an absent or malformed stack (%s)', async (stack) => {
-  const { view, state } = await loadTun(true, stack === undefined ? null : stack)
-  if (stack === undefined) delete state.configs.value.tun.stack
-  expect(view.canShowTunStack.value).toBe(false)
-  await view.updateTunStack('mixed')
-  expect(patch).not.toHaveBeenCalled()
-})
+it.each([undefined, '', '  ', null, false, 7])(
+  'does not infer stack capability from an absent or malformed stack (%s)',
+  async (stack) => {
+    const { view, state } = await loadTun(true, stack === undefined ? null : stack)
+    if (stack === undefined) delete state.configs.value.tun.stack
+    expect(view.canShowTunStack.value).toBe(false)
+    await view.updateTunStack('mixed')
+    expect(patch).not.toHaveBeenCalled()
+  },
+)
 
 it('keeps an unknown current stack without selecting or sending an unsupported value', async () => {
   const { view } = await loadTun(true, 'FutureStack')
@@ -155,22 +170,35 @@ it('keeps an unknown current stack without selecting or sending an unsupported v
   expect(patch).not.toHaveBeenCalled()
 })
 
-it.each([null, true, false])('does not grant desktop sing-box TUN writes from same-named API fields (host=%s)', async (readOnlyTunEnabled) => {
-  const { view } = await loadTun(true, 'System', { coreType: 'sing-box', readOnlyTunEnabled })
-  expect(view.canShowTunStack.value).toBe(false)
-  expect(view.tunState.value.writable).toBe(false)
-  await view.updateTunStack('mixed')
-  await view.updateTunEnabled(false)
-  expect(patch).not.toHaveBeenCalled()
-})
+it.each([null, true, false])(
+  'does not grant desktop sing-box TUN writes from same-named API fields (host=%s)',
+  async (readOnlyTunEnabled) => {
+    const { view } = await loadTun(true, 'System', { coreType: 'sing-box', readOnlyTunEnabled })
+    expect(view.canShowTunStack.value).toBe(false)
+    expect(view.tunState.value.writable).toBe(false)
+    await view.updateTunStack('mixed')
+    await view.updateTunEnabled(false)
+    expect(patch).not.toHaveBeenCalled()
+  },
+)
 
 it('serializes TUN writes across consumers through the post-write GET without optimistic changes', async () => {
   const { view, state, useBackendRuntimeConfig } = await loadTun()
   const other = useBackendRuntimeConfig()
   let finishPatch!: () => void
   let finishGet!: (value: unknown) => void
-  patch.mockImplementationOnce(() => new Promise<void>((resolve) => { finishPatch = resolve }))
-  get.mockImplementationOnce(() => new Promise((resolve) => { finishGet = resolve }))
+  patch.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finishPatch = resolve
+      }),
+  )
+  get.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishGet = resolve
+      }),
+  )
   const write = view.updateTunStack('mixed')
   expect(other.isTunUpdating.value).toBe(true)
   expect(other.tunState.value.writable).toBe(false)
@@ -227,7 +255,12 @@ it('rejects an obsolete post-write GET even after the new session has loaded the
   const { view, host, state } = await loadTun()
   let finishOldGet!: (value: unknown) => void
   patch.mockResolvedValueOnce({})
-  get.mockImplementationOnce(() => new Promise((resolve) => { finishOldGet = resolve }))
+  get.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishOldGet = resolve
+      }),
+  )
   const write = view.updateTunStack('mixed')
   await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   host.runtime({ processId: 2, runtimeEpoch: 2 })
@@ -245,8 +278,18 @@ it('does not confirm an old write or let its finally clear a restarted session w
   let finishOld!: () => void
   let finishNew!: () => void
   patch
-    .mockImplementationOnce(() => new Promise<void>((resolve) => { finishOld = resolve }))
-    .mockImplementationOnce(() => new Promise<void>((resolve) => { finishNew = resolve }))
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishOld = resolve
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishNew = resolve
+        }),
+    )
   const oldWrite = view.updateTunStack('mixed')
   host.runtime({ processId: 2, runtimeEpoch: 2 })
   state.resetConfigs()
@@ -280,7 +323,15 @@ it('blocks writes while the host operates or TUN enable is unknown', async () =>
 
 it('honors browser disableTunMode and blocks unready or failed API configurations', async () => {
   const { activeBackend, addBackend } = await import('@/store/setup')
-  addBackend({ type: 'clash', protocol: 'http', host: '127.0.0.1', port: '9090', secondaryPath: '', password: '', disableTunMode: true })
+  addBackend({
+    type: 'clash',
+    protocol: 'http',
+    host: '127.0.0.1',
+    port: '9090',
+    secondaryPath: '',
+    password: '',
+    disableTunMode: true,
+  })
   const state = await import('@/assembly/config')
   const { useBackendRuntimeConfig } = await import('@/composables/useBackendRuntimeConfig')
   const view = useBackendRuntimeConfig()

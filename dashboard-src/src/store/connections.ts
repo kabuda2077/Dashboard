@@ -3,6 +3,7 @@ import {
   fetchConnectionsAPI,
   getConnectionVisibleSearchValues,
 } from '@/assembly/connections'
+import { useDashboardStorage as useStorage } from '@/composables/use-storage'
 import {
   CONNECTION_SEARCHABLE_KEYS,
   CONNECTION_TAB_TYPE,
@@ -23,7 +24,6 @@ import {
 } from '@/helper'
 import { captureBackendSession } from '@/helper/backendSession'
 import { toSearchRegex } from '@/helper/search'
-import { useDashboardStorage as useStorage } from '@/composables/use-storage'
 import type { Connection } from '@/types'
 import { watchOnce } from '@vueuse/core'
 import dayjs from 'dayjs'

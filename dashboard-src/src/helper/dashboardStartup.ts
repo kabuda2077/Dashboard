@@ -58,7 +58,8 @@ export const restoreDashboardSettings = async () => {
   if (hasHostBridge) {
     for (let index = localStorage.length - 1; index >= 0; index--) {
       const key = localStorage.key(index)
-      if (key?.startsWith('config/') && !Object.hasOwn(preferences, key)) localStorage.removeItem(key)
+      if (key?.startsWith('config/') && !Object.hasOwn(preferences, key))
+        localStorage.removeItem(key)
     }
   }
   for (const [key, value] of Object.entries(preferences)) localStorage.setItem(key, value)

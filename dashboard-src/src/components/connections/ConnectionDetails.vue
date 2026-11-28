@@ -213,7 +213,9 @@ const proxyChainStart = computed(() => {
 const availableTabs = computed<TabType[]>(() =>
   proxyChainStart.value ? ['overview', 'raw', 'proxies'] : ['overview', 'raw'],
 )
-const tabOptions = computed(() => availableTabs.value.map((value) => ({ value, label: t(tabLabel[value]) })))
+const tabOptions = computed(() =>
+  availableTabs.value.map((value) => ({ value, label: t(tabLabel[value]) })),
+)
 
 const sectionDefs: { id: string; keys: CONNECTIONS_TABLE_ACCESSOR_KEY[] }[] = [
   {

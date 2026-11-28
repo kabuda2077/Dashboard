@@ -9,30 +9,56 @@ vi.mock('@/store/setup', async () => ({ backendList: (await import('vue')).ref([
 vi.mock('@/store/connections', async () => ({ connections: (await import('vue')).ref([]) }))
 vi.mock('@/helper', () => ({ getConnectionSourceIP: vi.fn() }))
 vi.mock('@/helper/notification', () => ({ showNotification: vi.fn() }))
-vi.mock('@/helper/tooltip', () => ({ checkTruncation: vi.fn(), useTooltip: () => ({ showTip: vi.fn() }) }))
+vi.mock('@/helper/tooltip', () => ({
+  checkTruncation: vi.fn(),
+  useTooltip: () => ({ showTip: vi.fn() }),
+}))
 vi.mock('@/helper/utils', () => ({ getLabelFromBackend: vi.fn() }))
-vi.mock('@/composables/use-swipe-router', async () => ({ disableSwipe: (await import('vue')).ref(false) }))
+vi.mock('@/composables/use-swipe-router', async () => ({
+  disableSwipe: (await import('vue')).ref(false),
+}))
 vi.mock('@/components/common/TextInput.vue', async () => {
   const { defineComponent, h } = await import('vue')
-  return { default: defineComponent({
-    props: ['modelValue'],
-    emits: ['update:modelValue'],
-    setup: (props, { emit }) => () => h('input', {
-      value: props.modelValue,
-      onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value),
+  return {
+    default: defineComponent({
+      props: ['modelValue'],
+      emits: ['update:modelValue'],
+      setup:
+        (props, { emit }) =>
+        () =>
+          h('input', {
+            value: props.modelValue,
+            onInput: (event: Event) =>
+              emit('update:modelValue', (event.target as HTMLInputElement).value),
+          }),
     }),
-  }) }
+  }
 })
 vi.mock('@/components/common/DialogWrapper.vue', async () => {
   const { defineComponent, h } = await import('vue')
-  return { default: defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) }) }
+  return {
+    default: defineComponent({
+      setup:
+        (_, { slots }) =>
+        () =>
+          h('div', slots.default?.()),
+    }),
+  }
 })
 vi.mock('vuedraggable', async () => {
   const { defineComponent, h } = await import('vue')
-  return { default: defineComponent({
-    props: ['modelValue'],
-    setup: (props, { slots }) => () => h('div', props.modelValue.map((element: unknown) => slots.item?.({ element }))),
-  }) }
+  return {
+    default: defineComponent({
+      props: ['modelValue'],
+      setup:
+        (props, { slots }) =>
+        () =>
+          h(
+            'div',
+            props.modelValue.map((element: unknown) => slots.item?.({ element })),
+          ),
+    }),
+  }
 })
 
 afterEach(() => {

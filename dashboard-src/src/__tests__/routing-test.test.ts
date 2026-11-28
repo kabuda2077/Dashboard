@@ -139,7 +139,10 @@ it('rechecks the automatic cooldown after dequeue while a manual request stays i
   await Promise.all([first, automatic])
   expect(host).toHaveBeenCalledTimes(1)
   expect(routingTargets.find(({ id }) => id === 'google')!.checking.value).toBe(false)
-  host.mockResolvedValueOnce({ ...results(), routing: [results().routing!.find(({ id }) => id === 'google')!] })
+  host.mockResolvedValueOnce({
+    ...results(),
+    routing: [results().routing!.find(({ id }) => id === 'google')!],
+  })
   await getRouting(['google'])
   expect(host).toHaveBeenCalledTimes(2)
 })

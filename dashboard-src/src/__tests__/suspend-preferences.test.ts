@@ -52,11 +52,17 @@ it.each(['mihomo', 'sing-box'] as const)(
     host.emit({ type: 'flushPreferences', requestId: 'dirty' })
     await vi.advanceTimersByTimeAsync(0)
     expect(host.post.mock.lastCall![0]).toMatchObject({
-      type: 'preferencesFlushed', requestId: 'dirty', value: false,
+      type: 'preferencesFlushed',
+      requestId: 'dirty',
+      value: false,
     })
     expect(draft.values.apiUrl).toBe('http://127.0.0.1:19999')
     // Accepting an acknowledged profile is different from merely sending Save.
-    acceptCoreDraft(draft, { ...draft.values }, { ...profile, apiUrl: draft.values.apiUrl, revision: profile.revision + 1 })
+    acceptCoreDraft(
+      draft,
+      { ...draft.values },
+      { ...profile, apiUrl: draft.values.apiUrl, revision: profile.revision + 1 },
+    )
     host.emit({ type: 'flushPreferences', requestId: 'saved' })
     await vi.advanceTimersByTimeAsync(0)
     expect(host.post.mock.lastCall![0]).toMatchObject({ requestId: 'saved', value: true })
@@ -84,7 +90,9 @@ it('an edit made during a slow preference commit still blocks native release', a
   host.ack(host.post.mock.calls[0][0].requestId)
   await vi.advanceTimersByTimeAsync(0)
   expect(host.post.mock.lastCall![0]).toMatchObject({
-    type: 'preferencesFlushed', requestId: 'slow', value: false,
+    type: 'preferencesFlushed',
+    requestId: 'slow',
+    value: false,
   })
 })
 it('native flush waits for local database owners before acknowledging preferences', async () => {
@@ -94,7 +102,12 @@ it('native flush waits for local database owners before acknowledging preference
   const host = await startMockHost()
   const { registerPersistenceFlusher } = await import('@/helper/persistenceBarrier')
   let finish!: () => void
-  registerPersistenceFlusher(() => new Promise<void>((resolve) => { finish = resolve }))
+  registerPersistenceFlusher(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve
+      }),
+  )
   const { installDashboardSettingsSync } = await import('@/helper/dashboardSettingsSync')
   installDashboardSettingsSync()
   host.emit({ type: 'flushPreferences', requestId: 'database' })
@@ -102,7 +115,11 @@ it('native flush waits for local database owners before acknowledging preference
   expect(host.post).not.toHaveBeenCalled()
   finish()
   await vi.advanceTimersByTimeAsync(0)
-  expect(host.post.mock.lastCall![0]).toMatchObject({ type: 'preferencesFlushed', requestId: 'database', value: true })
+  expect(host.post.mock.lastCall![0]).toMatchObject({
+    type: 'preferencesFlushed',
+    requestId: 'database',
+    value: true,
+  })
 })
 it('failed persistence tells the native owner not to discard the view', async () => {
   vi.resetModules()

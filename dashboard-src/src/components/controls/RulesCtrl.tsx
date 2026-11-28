@@ -8,8 +8,8 @@ import {
 } from '@/assembly/rules'
 import { useCtrlsBar } from '@/composables/use-ctrls-bar'
 import { LIST_DISPLAY_STYLE, RULE_TAB_TYPE } from '@/constant'
-import { showNotification } from '@/helper/notification'
 import { captureBackendSession } from '@/helper/backendSession'
+import { showNotification } from '@/helper/notification'
 import { notifyRequestErrorForSession } from '@/helper/request-error'
 import {
   disconnectOnRuleDisable,

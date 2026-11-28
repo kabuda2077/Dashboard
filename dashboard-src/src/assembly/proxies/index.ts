@@ -1,7 +1,7 @@
 // 组装层 · Clash-compatible proxies 门面。
 import { isSingBoxCore } from '@/assembly/version'
-import { NOT_CONNECTED, PROXY_TAB_TYPE, PROXY_TYPE, TEST_URL } from '@/constant'
 import { useStorage } from '@/composables/use-storage'
+import { NOT_CONNECTED, PROXY_TAB_TYPE, PROXY_TYPE, TEST_URL } from '@/constant'
 import { groupTestUrls, independentLatencyTest, speedtestUrl } from '@/store/settings'
 import type { Proxy, ProxyProvider } from '@/types'
 import { last } from 'lodash'
@@ -149,11 +149,8 @@ export {
   proxyGroupLatencyTest,
 } from './clash'
 
-export const proxyLatencyTest = async (
-  proxyName: string,
-  url?: string,
-  timeout?: number,
-) => clashProxyLatencyTest(proxyName, url, timeout)
+export const proxyLatencyTest = async (proxyName: string, url?: string, timeout?: number) =>
+  clashProxyLatencyTest(proxyName, url, timeout)
 
 let proxyRequest = 0
 let proxyRuntime = 0

@@ -15,7 +15,10 @@
       ref="swiperRef"
       class="relative min-w-0 flex-1 overflow-hidden"
     >
-      <div ref="pageRef" class="absolute flex h-full w-full flex-col overflow-hidden">
+      <div
+        ref="pageRef"
+        class="absolute flex h-full w-full flex-col overflow-hidden"
+      >
         <RouterView v-slot="{ Component }">
           <Transition
             :name="pageTransitionName"
@@ -36,7 +39,11 @@
           '--tab-index': Math.max(renderRoutes.indexOf(route.name as ROUTE_NAME), 0),
         }"
       >
-        <span v-if="renderRoutes.includes(route.name as ROUTE_NAME)" class="tab-bar-indicator" aria-hidden="true" />
+        <span
+          v-if="renderRoutes.includes(route.name as ROUTE_NAME)"
+          class="tab-bar-indicator"
+          aria-hidden="true"
+        />
         <button
           v-for="name in renderRoutes"
           :key="name"

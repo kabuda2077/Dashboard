@@ -1,7 +1,7 @@
 import { backendSessionGeneration, backendSessionReady } from '@/helper/backendSession'
+import { showNotification } from '@/helper/notification'
 import { isResolvableIP, reverseName } from '@/helper/reverse-dns'
 import { getIPLabelFromMap } from '@/helper/source-ip'
-import { showNotification } from '@/helper/notification'
 import { resolveClientHostname, sourceIPLabelList } from '@/store/settings'
 import { activeBackend } from '@/store/setup'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'

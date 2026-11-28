@@ -48,7 +48,8 @@ axios.interceptors.request.use(
         requests.delete(controller)
         originalSignal?.removeEventListener?.('abort', abort)
       }
-      if (!config.timeout || !Number.isFinite(config.timeout) || config.timeout < 0) config.timeout = 30000
+      if (!config.timeout || !Number.isFinite(config.timeout) || config.timeout < 0)
+        config.timeout = 30000
       config.baseURL = getUrlFromBackend(activeBackend.value)
       if (activeBackend.value.password) {
         config.headers.set('Authorization', 'Bearer ' + activeBackend.value.password)

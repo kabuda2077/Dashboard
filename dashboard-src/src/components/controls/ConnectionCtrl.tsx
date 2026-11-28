@@ -1,4 +1,7 @@
 import { disconnectByIdAPI } from '@/assembly/connections'
+import { useCtrlsBar } from '@/composables/use-ctrls-bar'
+import { ROUTE_NAME, SETTINGS_MENU_KEY, SORT_DIRECTION, SORT_TYPE } from '@/constant'
+import { captureBackendSession } from '@/helper/backendSession'
 import {
   CONNECTION_CARD_GROUPABLE_KEYS,
   connectionCardGroupKey,
@@ -7,14 +10,6 @@ import {
   toggleAllConnectionCardGroups,
   type ConnectionCardGroupKey,
 } from '@/helper/connection-card-groups'
-import { useCtrlsBar } from '@/composables/use-ctrls-bar'
-import {
-  ROUTE_NAME,
-  SETTINGS_MENU_KEY,
-  SORT_DIRECTION,
-  SORT_TYPE,
-} from '@/constant'
-import { captureBackendSession } from '@/helper/backendSession'
 import { runManualRequest } from '@/helper/request-error'
 import { useTooltip } from '@/helper/tooltip'
 import {
@@ -68,17 +63,16 @@ watch(
 
 const closeTargets = computed(() => {
   // Wait for a fresh list after resuming: frozen snapshots cannot prove current identity.
-  if (
-    isPaused.value ||
-    pausedSnapshot.value === activeConnections.value ||
-    isClosedOnlyView.value
-  ) return []
+  if (isPaused.value || pausedSnapshot.value === activeConnections.value || isClosedOnlyView.value)
+    return []
 
   const active = new Set(activeConnections.value)
 
-  return [...new Set(
-    renderConnections.value.filter((conn) => active.has(conn) && !isClosedConnection(conn)),
-  )]
+  return [
+    ...new Set(
+      renderConnections.value.filter((conn) => active.has(conn) && !isClosedConnection(conn)),
+    ),
+  ]
 })
 
 const handlerClickCloseAll = () => {

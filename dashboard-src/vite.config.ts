@@ -76,7 +76,12 @@ export default defineConfig({
             if (id.includes('tippy')) {
               return 'tooltip-vendor'
             }
-            if (id.includes('axios') || id.includes('dayjs') || id.includes('lodash') || id.includes('dompurify')) {
+            if (
+              id.includes('axios') ||
+              id.includes('dayjs') ||
+              id.includes('lodash') ||
+              id.includes('dompurify')
+            ) {
               return 'utils-vendor'
             }
             if (id.includes('@tanstack')) {

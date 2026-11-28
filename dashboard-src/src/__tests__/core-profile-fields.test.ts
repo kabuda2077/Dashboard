@@ -34,13 +34,18 @@ const mount = () => {
   root = document.createElement('div')
   document.body.append(root)
   app = createApp({
-    render: () => h(Fields, {
-      draft: state.draft,
-      idPrefix: 'profile',
-      busy: false,
-      onEdit: (field, value) => { state.draft.values[field] = value },
-      onReplaceSecret: (value) => { state.draft.replaceSecret = value },
-    }),
+    render: () =>
+      h(Fields, {
+        draft: state.draft,
+        idPrefix: 'profile',
+        busy: false,
+        onEdit: (field, value) => {
+          state.draft.values[field] = value
+        },
+        onReplaceSecret: (value) => {
+          state.draft.replaceSecret = value
+        },
+      }),
   })
   app.mount(root)
   return state

@@ -30,7 +30,8 @@ const useIndexedDB = (dbKey: string) => {
             for (const [key, value] of loaded) cacheMap.set(key, value)
             resolve(db)
           }
-          transaction.onabort = () => fail(transaction.error ?? new Error('Local database initialization aborted.'))
+          transaction.onabort = () =>
+            fail(transaction.error ?? new Error('Local database initialization aborted.'))
           transaction.onerror = () => fail(transaction.error ?? cursorRequest.error)
           cursorRequest.onsuccess = (event) => {
             const cursor = (event.target as IDBRequest<IDBCursorWithValue>).result
@@ -70,7 +71,8 @@ const useIndexedDB = (dbKey: string) => {
 
       // Request success precedes transaction commit and can still be rolled back.
       transaction.oncomplete = () => resolve(request.result)
-      transaction.onabort = () => reject(transaction.error ?? new Error('Local database transaction aborted.'))
+      transaction.onabort = () =>
+        reject(transaction.error ?? new Error('Local database transaction aborted.'))
       transaction.onerror = () => reject(transaction.error ?? request.error)
       request.onerror = () => reject(request.error)
     })
@@ -81,32 +83,39 @@ const useIndexedDB = (dbKey: string) => {
   const write = <T>(key: string, operation: () => Promise<T>) => {
     const result = writes.then(operation)
     writes = result.then(
-      () => { failures.delete(key) },
-      (error) => { failures.set(key, error) },
+      () => {
+        failures.delete(key)
+      },
+      (error) => {
+        failures.set(key, error)
+      },
     )
     return result
   }
   registerPersistenceFlusher(async () => {
     await writes
-    if (failures.size) throw new Error(`Local ${dbKey} data has not been saved. Retry before closing.`)
+    if (failures.size)
+      throw new Error(`Local ${dbKey} data has not been saved. Retry before closing.`)
   })
-  const put = (key: string, value: string) => write(key, async () => {
-    const result = await executeTransaction('readwrite', (store) => store.put({ key, value }))
-    cacheMap.set(key, value)
-    return result
-  })
+  const put = (key: string, value: string) =>
+    write(key, async () => {
+      const result = await executeTransaction('readwrite', (store) => store.put({ key, value }))
+      cacheMap.set(key, value)
+      return result
+    })
 
   const get = async (key: string) => {
     await getDatabase()
     return cacheMap.get(key)
   }
 
-  const clear = () => write('*', async () => {
-    const result = await executeTransaction('readwrite', (store) => store.clear())
-    cacheMap.clear()
-    failures.clear()
-    return result
-  })
+  const clear = () =>
+    write('*', async () => {
+      const result = await executeTransaction('readwrite', (store) => store.clear())
+      cacheMap.clear()
+      failures.clear()
+      return result
+    })
 
   return {
     put,

@@ -47,10 +47,11 @@ export const useBackendRuntimeConfig = () => {
   const isTunUpdating = computed(() => pendingTunWrite.value?.isCurrent() ?? false)
   const isDesktopSingBox = computed(() => hasHostBridge && hostState.value.coreType === 'sing-box')
   const isHostBusy = computed(
-    () => hasHostBridge && (
-      !!hostState.value.isCoreUpgrading || !!hostState.value.isCoreSwitching ||
-      (hostState.value.operation !== undefined && hostState.value.operation !== 'idle')
-    ),
+    () =>
+      hasHostBridge &&
+      (!!hostState.value.isCoreUpgrading ||
+        !!hostState.value.isCoreSwitching ||
+        (hostState.value.operation !== undefined && hostState.value.operation !== 'idle')),
   )
   const apiTunEnabled = computed(() =>
     (configStatus.value === 'ready' || (isTunUpdating.value && isActiveConfigLoaded.value)) &&
@@ -65,8 +66,10 @@ export const useBackendRuntimeConfig = () => {
   )
   const hasWritableApiTun = computed(
     () =>
-      typeof apiTunEnabled.value === 'boolean' && backendSessionReady.value &&
-      !isDesktopSingBox.value && !activeBackend.value?.disableTunMode,
+      typeof apiTunEnabled.value === 'boolean' &&
+      backendSessionReady.value &&
+      !isDesktopSingBox.value &&
+      !activeBackend.value?.disableTunMode,
   )
   const isTunBusy = computed(() => isTunUpdating.value || isHostBusy.value)
   const canWriteTun = computed(() => hasWritableApiTun.value && !isTunBusy.value)
@@ -78,8 +81,9 @@ export const useBackendRuntimeConfig = () => {
   })
   const canShowTunStack = computed(() => hasWritableApiTun.value && !!tunStack.value)
   const tunStackOptions = computed(() => {
-    const options: { value: string; label: string; disabled?: boolean }[] =
-      supportedTunStacks.map((value) => ({ value, label: value }))
+    const options: { value: string; label: string; disabled?: boolean }[] = supportedTunStacks.map(
+      (value) => ({ value, label: value }),
+    )
     if (tunStack.value && !supportedTunStacks.includes(tunStack.value))
       options.unshift({ value: tunStack.value, label: tunStack.value, disabled: true })
     return options
@@ -92,11 +96,11 @@ export const useBackendRuntimeConfig = () => {
       await updateConfigs({ tun: stack === undefined ? { enable } : { enable, stack } })
       if (!session.isCurrent()) return
       return (
-        configStatus.value === 'ready' && configs.value.tun?.enable === enable &&
-        (stack === undefined || (
-          typeof configs.value.tun.stack === 'string' &&
-          normalizeTunStack(configs.value.tun.stack) === stack
-        ))
+        configStatus.value === 'ready' &&
+        configs.value.tun?.enable === enable &&
+        (stack === undefined ||
+          (typeof configs.value.tun.stack === 'string' &&
+            normalizeTunStack(configs.value.tun.stack) === stack))
       )
     } finally {
       if (pendingTunWrite.value === session) pendingTunWrite.value = undefined
@@ -148,9 +152,12 @@ export const useBackendRuntimeConfig = () => {
     },
     updateTunStack: async (stack: string) => {
       if (
-        !canWriteTun.value || !canShowTunStack.value || !supportedTunStacks.includes(stack) ||
+        !canWriteTun.value ||
+        !canShowTunStack.value ||
+        !supportedTunStacks.includes(stack) ||
         stack === tunStack.value
-      ) return
+      )
+        return
       return writeTun(apiTunEnabled.value!, stack)
     },
     updateAllowLan: async (enabled: boolean) => {

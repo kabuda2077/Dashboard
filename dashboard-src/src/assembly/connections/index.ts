@@ -4,7 +4,7 @@ import { connectionAccessor as clashConnectionAccessor } from './clash'
 
 export type { ConnectionsSnapshot }
 
-export { disconnectByIdAPI, disconnectAllAPI, fetchConnectionsAPI } from './clash'
+export { disconnectAllAPI, disconnectByIdAPI, fetchConnectionsAPI } from './clash'
 
 // 当前后端的连接字段访问器(直接读取原始数据,不做 clash 形状化)。
 export const connectionAccessor = () => clashConnectionAccessor

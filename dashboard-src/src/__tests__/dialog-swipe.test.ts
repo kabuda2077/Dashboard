@@ -1,3 +1,6 @@
+import DialogWrapper from '@/components/common/DialogWrapper.vue'
+import { useSwipeRouter } from '@/composables/use-swipe-router'
+import { isMiddleScreen } from '@/helper/utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, ref, type App } from 'vue'
 
@@ -6,15 +9,25 @@ vi.mock('@/store/settings', async () => {
   return { blurIntensity: ref(5), swipeInPages: ref(true), swipeInTabs: ref(false) }
 })
 const navigation = vi.hoisted(() => ({ route: { name: 'proxies' }, push: vi.fn() }))
-vi.mock('vue-router', () => ({ useRoute: () => navigation.route, useRouter: () => ({ push: navigation.push }) }))
-vi.mock('@/assembly/proxies', async () => ({ proxiesTabShow: (await import('vue')).ref('proxies'), proxyProviederList: (await import('vue')).ref([]) }))
-vi.mock('@/assembly/rules', async () => ({ rulesTabShow: (await import('vue')).ref('rules'), ruleProviderList: (await import('vue')).ref([]) }))
-vi.mock('@/store/connections', async () => ({ connectionTabShow: (await import('vue')).ref('allConnections') }))
-vi.mock('@/helper', async () => ({ renderRoutes: (await import('vue')).ref(['proxies', 'connections', 'overview']) }))
+vi.mock('vue-router', () => ({
+  useRoute: () => navigation.route,
+  useRouter: () => ({ push: navigation.push }),
+}))
+vi.mock('@/assembly/proxies', async () => ({
+  proxiesTabShow: (await import('vue')).ref('proxies'),
+  proxyProviederList: (await import('vue')).ref([]),
+}))
+vi.mock('@/assembly/rules', async () => ({
+  rulesTabShow: (await import('vue')).ref('rules'),
+  ruleProviderList: (await import('vue')).ref([]),
+}))
+vi.mock('@/store/connections', async () => ({
+  connectionTabShow: (await import('vue')).ref('allConnections'),
+}))
+vi.mock('@/helper', async () => ({
+  renderRoutes: (await import('vue')).ref(['proxies', 'connections', 'overview']),
+}))
 vi.mock('@/helper/utils', async () => ({ isMiddleScreen: (await import('vue')).ref(true) }))
-import DialogWrapper from '@/components/common/DialogWrapper.vue'
-import { useSwipeRouter } from '@/composables/use-swipe-router'
-import { isMiddleScreen } from '@/helper/utils'
 
 let app: App | undefined
 let host: HTMLDivElement
@@ -50,20 +63,32 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   mobile = true
   reducedMotion = false
-  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
-    matches: query.includes('prefers-reduced-motion') ? reducedMotion : mobile,
-  }) as MediaQueryList)
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) =>
+      ({
+        matches: query.includes('prefers-reduced-motion') ? reducedMotion : mobile,
+      }) as MediaQueryList,
+  )
   isOpen = ref(true)
   host = document.createElement('div')
   host.id = 'app-content'
   document.body.append(host)
-  app = createApp(defineComponent({
-    setup: () => () => h(DialogWrapper, {
-      modelValue: isOpen.value,
-      'onUpdate:modelValue': (value: boolean) => { isOpen.value = value },
-      title: 'Test dialog',
-    }, () => h('div', { class: 'scroll-content', style: 'overflow-y:auto' }, 'Contents')),
-  }))
+  app = createApp(
+    defineComponent({
+      setup: () => () =>
+        h(
+          DialogWrapper,
+          {
+            modelValue: isOpen.value,
+            'onUpdate:modelValue': (value: boolean) => {
+              isOpen.value = value
+            },
+            title: 'Test dialog',
+          },
+          () => h('div', { class: 'scroll-content', style: 'overflow-y:auto' }, 'Contents'),
+        ),
+    }),
+  )
   app.mount(host)
   await nextTick()
   box = host.querySelector('.modal-box')!
@@ -211,15 +236,21 @@ describe('desktop page swipe', () => {
     navigation.push.mockResolvedValue(undefined)
     navigation.route.name = 'proxies'
     isMiddleScreen.value = true
-    app = createApp(defineComponent({
-      setup() {
-        const { swiperRef, pageRef } = useSwipeRouter()
-        return () => h('main', { ref: swiperRef }, [h('div', { ref: pageRef }, [
-          h('div', { class: 'page-space' }), h('input'),
-          h('div', { class: 'horizontal', style: 'overflow-x:auto' }),
-        ])])
-      },
-    }))
+    app = createApp(
+      defineComponent({
+        setup() {
+          const { swiperRef, pageRef } = useSwipeRouter()
+          return () =>
+            h('main', { ref: swiperRef }, [
+              h('div', { ref: pageRef }, [
+                h('div', { class: 'page-space' }),
+                h('input'),
+                h('div', { class: 'horizontal', style: 'overflow-x:auto' }),
+              ]),
+            ])
+        },
+      }),
+    )
     app.mount(host)
     await nextTick()
     const page = host.querySelector<HTMLElement>('main > div')!
