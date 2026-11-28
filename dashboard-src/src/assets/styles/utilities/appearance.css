@@ -88,19 +88,6 @@
     );
   }
 
-  .proxy-active-card .latency-tag {
-    @apply bg-base-100;
-  }
-
-  /*
-   * 页面包裹层只负责透出壁纸。它是所有内容的祖先，所以底色不能挂 bg-base-200 那类
-   * 已注册的类（见 components/app.css）——否则整屏都会被当成一层玻璃磨砂，还会把内层
-   * 面板的玻璃全部压掉。
-   */
-  .home-page {
-    background-color: transparent;
-  }
-
   /* ---------- 毛玻璃 ---------- */
 
   /*
@@ -114,8 +101,7 @@
   :is(.bg-base-100, .bg-base-150, .bg-base-200, .card, .collapse, .modal-box, .base-container, .settings-grid, .floating-menu-panel, .surface):not(
     tr, .badge, .latency-tag, .home-page,
     .custom-background :is(.bg-base-100, .bg-base-150, .bg-base-200, .card, .collapse, .modal-box, .base-container, .settings-grid, .floating-menu-panel, .surface):not(.home-page) *
-  ),
-  .glass-over-content {
+  ) {
     -webkit-backdrop-filter: var(--app-glass, none);
     backdrop-filter: var(--app-glass, none);
   }
@@ -129,13 +115,6 @@
   .tab-bar {
     -webkit-backdrop-filter: var(--app-glass-overlay) saturate(180%);
     backdrop-filter: var(--app-glass-overlay) saturate(180%);
-  }
-
-  /* 横向固定列本身不上底色，自己出一层玻璃把滚过它下面的单元格糊掉 */
-  .pinned-td {
-    @apply bg-transparent!;
-    -webkit-backdrop-filter: var(--app-glass, none);
-    backdrop-filter: var(--app-glass, none);
   }
 
   /*
