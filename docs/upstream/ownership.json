@@ -1,659 +1,98 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "upstream": {
     "repository": "https://github.com/Zephyruso/zashboard.git",
     "tag": "v3.30.0",
     "revision": "bf4f00bb8d905f8a78f627af7cf84457c4db53c4",
     "localPrefix": "dashboard-src/"
   },
-  "historicalReference": {
-    "tag": "v1.3.2",
-    "revision": "3089aca1c8075b751842347bd8c8637cc13a89b6"
-  },
-  "forkOwnedPaths": [
-    "src/*",
-    "tests/*",
-    "tools/*",
+  "excludedPaths": [
+    "public/*",
+    "scripts/gen-icon.mjs",
     "docs/*",
-    ".github/*",
-    "resources/*",
-    ".gitattributes",
-    ".gitignore",
-    ".node-version",
-    "Dashboard.csproj",
-    "AGENTS.md",
-    "LICENSE",
-    "README.md",
-    "README.en.md",
-    "app.manifest",
-    "global.json",
-    "dashboard-src/bench/latency.bench.test.ts",
-    "dashboard-src/bench/report.ts",
-    "dashboard-src/bench/top-downloads.bench.test.ts",
-    "dashboard-src/bench/vitest.config.ts",
-    "dashboard-src/src/__tests__/*",
-    "dashboard-src/src/appEntry.ts",
-    "dashboard-src/src/assets/images/sing-box.svg",
-    "dashboard-src/src/assets/styles/dashboard-desktop.css",
-    "dashboard-src/src/components/common/WindowControls.vue",
-    "dashboard-src/src/components/overview/MiniSparkline.vue",
-    "dashboard-src/src/components/overview/RoutingCheck.vue",
-    "dashboard-src/src/components/settings/backend/EditBackendModal.vue",
-    "dashboard-src/src/components/settings/backend/TopDownloadConnections.vue",
-    "dashboard-src/src/components/settings/CoreProfileFields.vue",
-    "dashboard-src/src/components/settings/general/AboutDashboardSettings.vue",
-    "dashboard-src/src/components/settings/general/appUpdateFeedback.ts",
-    "dashboard-src/src/components/settings/SettingsContent.vue",
-    "dashboard-src/src/composables/coreHostActions.ts",
-    "dashboard-src/src/composables/hostBridge.ts",
-    "dashboard-src/src/composables/useBackendRuntimeConfig.ts",
-    "dashboard-src/src/constant/routeIcons.ts",
-    "dashboard-src/src/helper/appStartup.ts",
-    "dashboard-src/src/helper/backendRuntime.ts",
-    "dashboard-src/src/helper/backendSession.ts",
-    "dashboard-src/src/helper/backgroundUpdates.ts",
-    "dashboard-src/src/helper/clipboard.ts",
-    "dashboard-src/src/helper/connectionFields.ts",
-    "dashboard-src/src/helper/dashboardSettingsSync.ts",
-    "dashboard-src/src/helper/dashboardStartup.ts",
-    "dashboard-src/src/helper/hostDraft.ts",
-    "dashboard-src/src/helper/hostNotice.ts",
-    "dashboard-src/src/helper/networkDiagnostics.ts",
-    "dashboard-src/src/helper/routing-test.ts",
-    "dashboard-src/src/helper/persistenceBarrier.ts",
-    "dashboard-src/src/helper/preferenceValues.ts",
-    "dashboard-src/src/helper/settingsChanges.ts",
-    "dashboard-src/src/helper/topConnections.ts",
-    "dashboard-src/src/hostBootstrap.ts",
-    "dashboard-src/src/i18n/desktop.ts",
-    "dashboard-src/src/router/pageLoaders.ts",
-    "dashboard-src/src/shims/net.ts",
-    "dashboard-src/src/views/CorePage.vue"
+    "Caddyfile",
+    "Dockerfile",
+    "CHANGELOG.md",
+    "README*",
+    "src/views/SettingsPage.vue",
+    "src/views/ToolsPage.vue",
+    "src/views/TerminalPage.vue",
+    "src/views/DnsQueryPage.vue",
+    "src/components/settings/SettingsSearch.vue",
+    "src/config/settingsItems.ts",
+    "src/config/settings-items.ts",
+    "src/composables/use-overscroll-lock.ts",
+    "src/composables/useOverscrollLock.ts",
+    "src/composables/use-theme-color.ts",
+    "src/composables/useThemeColor.ts",
+    "src/assembly/driver/dae*",
+    "src/api/dae*",
+    "*dae*",
+    "*Dae*",
+    "*Earth*",
+    "*earth*",
+    "*Honk*",
+    "*honk*",
+    "*Terminal*",
+    "*Tailscale*",
+    "*OpenVPN*",
+    "*UsbIp*"
   ],
-  "mirrors": [
+  "skippedCommits": [
     {
-      "path": "dashboard-src/src/components/common/SelectInput.vue",
-      "sha256": "ac4f1eb1edf285df11a02c653da79965c0fdbc39d553f4e099cb5c47df428a01",
-      "revision": "e5b48b4e8fe5c727170a57444c969f01aca3fbad"
+      "sha": "f0f47e85ccf97a2b2529209f052ef55e361b36b0",
+      "subject": "feat: update icon components and add icon generation script",
+      "reason": "上游图标链与独立设置页搜索不在桌面产品范围，本地保留自有品牌与图标链"
     },
     {
-      "path": "dashboard-src/src/assets/styles/base/elements.css",
-      "sha256": "83740ef598b6d2cb718332f8713a0783165fd3cda050e4dd1de82cec9bbc6a64",
-      "revision": "e5b48b4e8fe5c727170a57444c969f01aca3fbad"
+      "sha": "50c873c8d75da33222391e265c311657be3c8091",
+      "subject": "feat: add overscroll lock functionality for iOS to prevent page bounce",
+      "reason": "iOS 移动端防橡皮筋专属逻辑，不适用于 Windows 桌面"
     },
     {
-      "path": "dashboard-src/src/assets/styles/components/tooltip.css",
-      "sha256": "90f4e094948aa48594f9090e7aef936d8b19a481df7ac4935a1e76dddce0ea62",
-      "revision": "bf4f00bb8d905f8a78f627af7cf84457c4db53c4"
-    }
-  ],
-  "contracts": [
-    {
-      "id": "desktop-shell",
-      "paths": [
-        "dashboard-src/src/views/CorePage.vue",
-        "dashboard-src/src/components/settings/CoreProfileFields.vue",
-        "dashboard-src/src/components/settings/SettingsContent.vue",
-        "dashboard-src/src/components/settings/backend/*",
-        "dashboard-src/src/components/sidebar/*",
-        "dashboard-src/src/router/*"
-      ],
-      "watch": [
-        "dashboard-src/src/components/common/CtrlsBar.vue",
-        "dashboard-src/src/composables/use-padding-for-views.ts",
-        "dashboard-src/src/assets/styles/*",
-        "dashboard-src/package.json",
-        "dashboard-src/pnpm-lock.yaml"
-      ],
-      "checks": [
-        "tests/Dashboard.Tests/CoreLayoutTests.cs",
-        "tests/Dashboard.Tests/CoreSetupLayoutTests.cs",
-        "dashboard-src/src/__tests__/core-operation-controls.test.ts",
-        "dashboard-src/src/__tests__/core-draft.test.ts",
-        "dashboard-src/src/__tests__/core-profile-fields.test.ts",
-        "dashboard-src/src/__tests__/settings-async-layout.test.ts"
-      ],
-      "risk": "high",
-      "rule": "docs/development.md#desktop-shell"
+      "sha": "f0dbc2aa1b95b0460ab8b4c99bade14abee283a9",
+      "subject": "refactor: remove all comments",
+      "reason": "纯清理注释重构（已按需同步仅差注释的 8 个共享文件，其余本地注释保留）"
     },
     {
-      "id": "desktop-visuals",
-      "paths": [
-        "dashboard-src/src/assets/styles/*",
-        "dashboard-src/src/assets/main.css",
-        "dashboard-src/src/assets/images/sing-box.svg",
-        "dashboard-src/src/composables/use-appearance-vars.ts",
-        "dashboard-src/src/helper/theme.ts",
-        "dashboard-src/src/components/common/CtrlsBar.vue",
-        "dashboard-src/src/components/common/WindowControls.vue",
-        "dashboard-src/src/composables/use-padding-for-views.ts",
-        "dashboard-src/src/assets/load-fonts.ts"
-      ],
-      "watch": [
-        "dashboard-src/src/components/common/*",
-        "dashboard-src/src/components/controls/*",
-        "dashboard-src/src/views/HomePage.vue",
-        "dashboard-src/src/helper/utils.ts",
-        "dashboard-src/src/store/settings.ts",
-        "dashboard-src/src/components/settings/general/*",
-        "dashboard-src/tailwind.config.ts",
-        "dashboard-src/postcss.config.js",
-        "dashboard-src/package.json",
-        "dashboard-src/pnpm-lock.yaml"
-      ],
-      "checks": [
-        "tests/Dashboard.Tests/CoreLayoutTests.cs"
-      ],
-      "risk": "medium",
-      "rule": "docs/development.md#desktop-visuals"
+      "sha": "00e56c7c64a153d583084073c237ab5f256a8e48",
+      "subject": "refactor: assembly layer",
+      "reason": "纯架构目录重组，本地已确认保留现有 assembly 布局不对齐"
     },
     {
-      "id": "shared-controls",
-      "paths": [
-        "dashboard-src/src/components/common/*",
-        "dashboard-src/src/components/controls/*",
-        "dashboard-src/src/composables/use-floating-menu.ts",
-        "dashboard-src/src/composables/use-keyboard.ts",
-        "dashboard-src/src/composables/use-swipe-router.ts",
-        "dashboard-src/src/composables/dialog.ts",
-        "dashboard-src/src/composables/pageTransition.ts",
-        "dashboard-src/src/helper/clipboard.ts",
-        "dashboard-src/src/helper/confirm-dialog.ts",
-        "dashboard-src/src/helper/tooltip.ts",
-        "dashboard-src/src/composables/use-bounce-on-visible.ts",
-        "dashboard-src/src/composables/use-collapse-motion.ts",
-        "dashboard-src/src/composables/use-collapse-transition.ts",
-        "dashboard-src/src/composables/use-ctrls-bar.ts",
-        "dashboard-src/src/composables/use-dialog-state.ts",
-        "dashboard-src/src/composables/use-overscroll-lock.ts",
-        "dashboard-src/src/composables/use-padding-for-views.ts",
-        "dashboard-src/src/composables/use-tooltip.ts",
-        "dashboard-src/src/composables/use-virtual-row-shift.ts",
-        "dashboard-src/src/helper/dialog.ts",
-        "dashboard-src/src/helper/keyboard.ts",
-        "dashboard-src/src/helper/padding-views.ts",
-        "dashboard-src/src/helper/page-transition.ts",
-        "dashboard-src/src/helper/virtual-row-shift.ts"
-      ],
-      "watch": [
-        "dashboard-src/src/assets/styles/*",
-        "dashboard-src/package.json",
-        "dashboard-src/pnpm-lock.yaml"
-      ],
-      "checks": [
-        "dashboard-src/src/__tests__/segmented-control.test.ts",
-        "dashboard-src/src/__tests__/clipboard.test.ts",
-        "dashboard-src/src/__tests__/confirm-dialog.test.ts",
-        "dashboard-src/src/__tests__/dialog-swipe.test.ts",
-        "dashboard-src/src/__tests__/tooltip-text.test.ts"
-      ],
-      "risk": "medium",
-      "rule": "docs/development.md#shared-controls"
+      "sha": "67f74d7582b7170188c8ca8a8e22109e6bc9c577",
+      "subject": "refactor: rename ts files to kebab-case",
+      "reason": "纯文件重命名重构，本地共享层已有对应命名与目录结构"
     },
     {
-      "id": "host-session",
-      "paths": [
-        "src/*",
-        "dashboard-src/src/App.vue",
-        "dashboard-src/src/main.ts",
-        "dashboard-src/src/appEntry.ts",
-        "dashboard-src/src/hostBootstrap.ts",
-        "dashboard-src/src/views/HomePage.vue",
-        "dashboard-src/src/views/SetupPage.vue",
-        "dashboard-src/src/composables/hostBridge.ts",
-        "dashboard-src/src/composables/coreHostActions.ts",
-        "dashboard-src/src/helper/appStartup.ts",
-        "dashboard-src/src/helper/connectivity.ts",
-        "dashboard-src/src/composables/useBackendRuntimeConfig.ts",
-        "dashboard-src/src/api/*",
-        "dashboard-src/src/assembly/*",
-        "dashboard-src/src/helper/backend*",
-        "dashboard-src/src/helper/host*",
-        "dashboard-src/src/store/setup.ts",
-        "dashboard-src/src/helper/cache.ts"
-      ],
-      "watch": [
-        "dashboard-src/src/views/*",
-        "dashboard-src/src/components/settings/backend/*",
-        "dashboard-src/src/helper/request-error.ts",
-        "dashboard-src/src/constant/*"
-      ],
-      "checks": [
-        "tests/Dashboard.Tests/HostMessageRouterTests.cs",
-        "tests/Dashboard.Tests/CoreLifecycleBoundaryTests.cs",
-        "tests/Dashboard.Tests/CoreLayoutTests.cs",
-        "dashboard-src/src/__tests__/backend-session.test.ts",
-        "dashboard-src/src/__tests__/home-session.test.ts",
-        "dashboard-src/src/__tests__/stream-lifecycle.test.ts",
-        "tests/Dashboard.Tests/RealCoreIntegrationTests.cs",
-        "dashboard-src/src/__tests__/backend-state-ui.test.ts",
-        "dashboard-src/src/__tests__/backend-runtime-config.test.ts",
-        "dashboard-src/src/__tests__/http-cancellation.test.ts",
-        "dashboard-src/src/__tests__/core-draft.test.ts",
-        "dashboard-src/src/__tests__/core-update-source.test.ts"
-      ],
-      "risk": "high",
-      "rule": "docs/development.md#host-session"
+      "sha": "d1adea49250a40cbde2cdfd6b2b6b9a47c951e6a",
+      "subject": "refactor: split composables and helper by use-prefix, drop unused exports",
+      "reason": "纯目录与导出拆分重构，本地已独立清理无用导出"
     },
     {
-      "id": "preferences",
-      "paths": [
-        "dashboard-src/src/components/settings/*",
-        "dashboard-src/src/helper/dashboard*",
-        "dashboard-src/src/composables/use-storage.ts",
-        "dashboard-src/src/helper/settings*",
-        "dashboard-src/src/helper/preference*",
-        "dashboard-src/src/helper/persistenceBarrier.ts",
-        "dashboard-src/src/helper/backgroundUpdates.ts",
-        "dashboard-src/src/helper/indexeddb.ts",
-        "dashboard-src/src/helper/auto-import-settings.ts",
-        "dashboard-src/src/composables/settings.ts",
-        "dashboard-src/src/composables/settingsSection.ts",
-        "dashboard-src/src/helper/utils.ts",
-        "dashboard-src/src/store/settings.ts",
-        "dashboard-src/src/i18n/*",
-        "dashboard-src/src/config/*",
-        "dashboard-src/src/composables/use-setting-visibility.ts",
-        "dashboard-src/src/composables/use-settings-section.ts"
-      ],
-      "watch": [
-        "dashboard-src/src/components/common/SelectInput.vue",
-        "dashboard-src/src/components/settings/SettingItem.vue",
-        "dashboard-src/src/composables/hostBridge.ts",
-        "dashboard-src/src/constant/*"
-      ],
-      "checks": [
-        "tests/Dashboard.Tests/SettingsSchemaTests.cs",
-        "tests/Dashboard.Tests/WebViewDataMaintenanceTests.cs",
-        "dashboard-src/src/__tests__/preference-transaction.test.ts",
-        "dashboard-src/src/__tests__/suspend-preferences-race.test.ts",
-        "dashboard-src/src/__tests__/settings-observer.test.ts"
-      ],
-      "risk": "high",
-      "rule": "docs/development.md#preferences"
+      "sha": "b54e3575e2178aa2eee8a86704d476eeaae114d4",
+      "subject": "feat: support dae API",
+      "reason": "dae 后端不在桌面产品范围"
     },
     {
-      "id": "notifications",
-      "paths": [
-        "dashboard-src/src/helper/notification.ts",
-        "dashboard-src/src/helper/request-error.ts",
-        "dashboard-src/src/helper/hostNotice.ts",
-        "dashboard-src/src/helper/connectivity.ts"
-      ],
-      "watch": [
-        "dashboard-src/src/api/*",
-        "dashboard-src/src/assets/styles/components/toast.css",
-        "dashboard-src/src/i18n/*"
-      ],
-      "checks": [
-        "dashboard-src/src/__tests__/notification-text.test.ts",
-        "dashboard-src/src/__tests__/http-error-notification.test.ts"
-      ],
-      "risk": "high",
-      "rule": "docs/development.md#notifications"
+      "sha": "0d682591d9056dc7a24b3610f83f29abe4969413",
+      "subject": "fix: sync iOS status bar tint with theme and overlay dimming",
+      "reason": "iOS 状态栏着色专属适配，不适用于 Windows 桌面"
     },
     {
-      "id": "proxy-experience",
-      "paths": [
-        "dashboard-src/src/views/ProxiesPage.vue",
-        "dashboard-src/src/components/proxies/*",
-        "dashboard-src/src/composables/use-render-proxy-list.ts",
-        "dashboard-src/src/composables/proxies*",
-        "dashboard-src/src/helper/proxy-group-chain.ts",
-        "dashboard-src/src/store/smart.ts",
-        "dashboard-src/src/store/proxy*",
-        "dashboard-src/src/helper/proxy*",
-        "dashboard-src/src/helper/proxy-group-traffic.ts",
-        "dashboard-src/src/helper/proxy-search.ts",
-        "dashboard-src/src/helper/proxies-scroll.ts",
-        "dashboard-src/src/helper/proxies.ts",
-        "dashboard-src/src/helper/render-proxies.ts",
-        "dashboard-src/src/store/proxies.ts"
-      ],
-      "watch": [
-        "dashboard-src/src/assembly/proxies/*",
-        "dashboard-src/src/components/common/Virtual*",
-        "dashboard-src/src/assets/styles/*"
-      ],
-      "checks": [
-        "dashboard-src/src/__tests__/proxy-folders.test.ts",
-        "dashboard-src/src/__tests__/proxies-content.test.ts",
-        "dashboard-src/src/__tests__/provider-latency.test.ts",
-        "dashboard-src/src/__tests__/proxy-request-lifecycle.test.ts"
-      ],
-      "risk": "medium",
-      "rule": "docs/development.md#proxy-experience"
+      "sha": "9b867b76a8cbca014423e93af59f7ce0996bc4f4",
+      "subject": "feat: sync dae native API contract",
+      "reason": "dae 后端不在桌面产品范围"
     },
     {
-      "id": "tables-history",
-      "paths": [
-        "dashboard-src/src/views/ConnectionsPage.vue",
-        "dashboard-src/src/views/LogsPage.vue",
-        "dashboard-src/src/views/RulesPage.vue",
-        "dashboard-src/src/components/connections/*",
-        "dashboard-src/src/components/logs/*",
-        "dashboard-src/src/components/rules/*",
-        "dashboard-src/src/components/overview/ConnectionHistory.vue",
-        "dashboard-src/src/composables/connection*",
-        "dashboard-src/src/composables/rules*",
-        "dashboard-src/src/store/connections.ts",
-        "dashboard-src/src/store/conn-history.ts",
-        "dashboard-src/src/store/logs.ts",
-        "dashboard-src/src/helper/connection*",
-        "dashboard-src/src/helper/source-ip.ts",
-        "dashboard-src/src/helper/reverse-dns.ts",
-        "dashboard-src/src/helper/ansi.ts",
-        "dashboard-src/src/helper/topConnections.ts",
-        "dashboard-src/src/composables/use-connections.ts",
-        "dashboard-src/src/composables/use-rule-hit-tooltip.ts",
-        "dashboard-src/src/helper/dayjs.ts",
-        "dashboard-src/src/helper/geoip-chunk-store.ts",
-        "dashboard-src/src/helper/mmdb.ts",
-        "dashboard-src/src/helper/rules.ts",
-        "dashboard-src/src/store/rules.ts"
-      ],
-      "watch": [
-        "dashboard-src/src/components/common/VirtualTable.vue",
-        "dashboard-src/src/assembly/connections/*",
-        "dashboard-src/src/assembly/logs/*",
-        "dashboard-src/src/assembly/rules/*",
-        "dashboard-src/src/helper/indexeddb.ts"
-      ],
-      "checks": [
-        "dashboard-src/src/__tests__/connection-presentation.test.ts",
-        "dashboard-src/src/__tests__/connection-history.test.ts",
-        "dashboard-src/src/__tests__/rules-request-lifecycle.test.ts",
-        "dashboard-src/src/__tests__/logs-accumulator.test.ts",
-        "dashboard-src/src/__tests__/stream-lifecycle.test.ts",
-        "dashboard-src/src/__tests__/connection-search-scope.test.ts",
-        "dashboard-src/src/__tests__/connection-close-all.test.ts",
-        "dashboard-src/src/__tests__/connection-table-geometry.test.ts",
-        "dashboard-src/src/__tests__/rules-table-tooltip.test.ts",
-        "dashboard-src/src/__tests__/rules-controls.test.ts",
-        "dashboard-src/src/__tests__/history-save-recovery.test.ts",
-        "dashboard-src/src/__tests__/connection-history-domains.test.ts",
-        "dashboard-src/src/__tests__/source-ip-labels.test.ts"
-      ],
-      "risk": "high",
-      "rule": "docs/development.md#tables-history"
+      "sha": "4e13b0cf485b514ef03b288b5c04ad5c898c22e7",
+      "subject": "fix: give the fixed top bar a status-bar inset on Android (#806)",
+      "reason": "Android 状态栏安全区内边距专属适配，不适用于 Windows 桌面"
     },
     {
-      "id": "overview-charts",
-      "paths": [
-        "dashboard-src/src/views/OverviewPage.vue",
-        "dashboard-src/src/components/overview/*",
-        "dashboard-src/src/components/charts/*",
-        "dashboard-src/src/composables/use-echart.ts",
-        "dashboard-src/src/helper/overview.ts",
-        "dashboard-src/src/store/overview.ts",
-        "dashboard-src/src/helper/sidebar-stats.ts"
-      ],
-      "watch": [
-        "dashboard-src/src/assembly/overview/*",
-        "dashboard-src/src/assets/styles/*",
-        "dashboard-src/package.json",
-        "dashboard-src/pnpm-lock.yaml"
-      ],
-      "checks": [
-        "dashboard-src/src/__tests__/overview-chart-lifecycle.test.ts",
-        "dashboard-src/src/__tests__/use-echart.test.ts",
-        "dashboard-src/src/__tests__/ip-check.test.ts",
-        "dashboard-src/src/__tests__/connection-status-latency-rounds.test.ts"
-      ],
-      "risk": "medium",
-      "rule": "docs/development.md#overview-charts"
-    },
-    {
-      "id": "excluded-product-scope",
-      "paths": [
-        "dashboard-src/src/views/SettingsPage.vue",
-        "dashboard-src/src/views/Tools*.vue",
-        "dashboard-src/src/views/Terminal*.vue",
-        "dashboard-src/src/views/Dns*.vue",
-        "dashboard-src/src/views/Earth*.vue",
-        "dashboard-src/src/views/Honk*.vue",
-        "dashboard-src/src/components/tools/*",
-        "dashboard-src/src/components/dns/*",
-        "dashboard-src/src/components/overview/Earth*",
-        "dashboard-src/src/components/overview/Honk*",
-        "dashboard-src/src/api/singbox*",
-        "dashboard-src/src/types/singbox*",
-        "dashboard-src/src/proto/*",
-        "dashboard-src/src/assets/images/earth/*",
-        "dashboard-src/src/assets/images/honk.svg",
-        "dashboard-src/src/composables/backendActions.ts",
-        "dashboard-src/src/composables/backendListProbe.ts",
-        "dashboard-src/src/composables/backendReachability.ts",
-        "dashboard-src/src/composables/terminalConfig.ts",
-        "dashboard-src/src/assets/images/dae.jpg",
-        "dashboard-src/src/components/dae/*",
-        "dashboard-src/src/api/dae*.ts",
-        "dashboard-src/src/assembly/dae.ts",
-        "dashboard-src/src/assembly/driver/dae.ts",
-        "dashboard-src/src/composables/use-backend-list-probe.ts",
-        "dashboard-src/src/composables/use-backend-reachability.ts",
-        "dashboard-src/src/composables/useThemeColor.ts",
-        "dashboard-src/src/composables/use-theme-color.ts",
-        "dashboard-src/public/apple-touch-icon.png"
-      ],
-      "watch": [
-        "dashboard-src/src/router/*",
-        "dashboard-src/src/constant/*",
-        "dashboard-src/src/App.vue",
-        "dashboard-src/src/appEntry.ts",
-        "dashboard-src/src/helper/index.ts",
-        "dashboard-src/src/helper/theme.ts",
-        "dashboard-src/index.html",
-        "dashboard-src/package.json",
-        "dashboard-src/pnpm-lock.yaml"
-      ],
-      "checks": [
-        "tests/scripts/DesktopSources.Tests.ps1",
-        "dashboard-src/src/__tests__/product-routes.test.ts"
-      ],
-      "risk": "high",
-      "rule": "docs/upstream.md#excluded-product-scope"
-    },
-    {
-      "id": "local-tooling",
-      "paths": [
-        "dashboard-src/src/__tests__/*",
-        "dashboard-src/scripts/gen-icon.mjs",
-        "dashboard-src/bench/*",
-        "dashboard-src/package.json",
-        "dashboard-src/pnpm-*.yaml",
-        "dashboard-src/tsconfig*.json",
-        "dashboard-src/vite.config.ts",
-        "dashboard-src/tailwind.config.ts",
-        "dashboard-src/postcss.config.js",
-        "dashboard-src/eslint.config.js",
-        "dashboard-src/env.d.ts",
-        "dashboard-src/index.html",
-        "dashboard-src/README*",
-        "dashboard-src/LICENSE",
-        "dashboard-src/CHANGELOG.md",
-        "dashboard-src/Caddyfile",
-        "dashboard-src/Dockerfile",
-        "dashboard-src/docs/*",
-        "dashboard-src/test/*",
-        "dashboard-src/.*",
-        "dashboard-src/public/*",
-        "dashboard-src/src/types/*",
-        "dashboard-src/src/shims/*",
-        "dashboard-src/src/constant/*",
-        "dashboard-src/src/helper/index.ts",
-        "Dashboard.csproj",
-        "tools/*",
-        "tests/*"
-      ],
-      "watch": [],
-      "checks": [
-        "tools/check.ps1"
-      ],
-      "risk": "high",
-      "rule": "docs/development.md#local-tooling"
-    }
-  ],
-  "pending": [],
-  "knownGaps": [
-    {
-      "id": "system-acceptance-boundary",
-      "contract": "desktop-shell",
-      "expected": "Real UAC, logon tasks, cross-account credentials, physical DPI/touch and TUN sleep recovery are checked in an isolated system environment.",
-      "observed": "Automated tests cover injected OS boundaries and isolated real WebView/core processes; no dedicated system environment was available for these manual scenarios.",
-      "coverage": "Do not infer these system results from passing unit, WebView, real-core or performance suites. Follow docs/development.md#system-boundaries."
-    }
-  ],
-  "adaptations": [
-    {
-      "path": "dashboard-src/src/assembly/config/index.ts",
-      "upstreamPath": "dashboard-src/src/assembly/config/index.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/config/clash.ts",
-      "upstreamPath": "dashboard-src/src/assembly/config/clash.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/connections/accessor.ts",
-      "upstreamPath": "dashboard-src/src/assembly/connections/accessor.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/connections/clash.ts",
-      "upstreamPath": "dashboard-src/src/assembly/connections/clash.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/connections/index.ts",
-      "upstreamPath": "dashboard-src/src/assembly/connections/index.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/logs/accumulator.ts",
-      "upstreamPath": "dashboard-src/src/assembly/logs/accumulator.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/logs/clash.ts",
-      "upstreamPath": "dashboard-src/src/assembly/logs/clash.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/logs/index.ts",
-      "upstreamPath": "dashboard-src/src/assembly/logs/index.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/logs/types.ts",
-      "upstreamPath": "dashboard-src/src/assembly/logs/types.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/overview/clash.ts",
-      "upstreamPath": "dashboard-src/src/assembly/overview/clash.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/overview/index.ts",
-      "upstreamPath": "dashboard-src/src/assembly/overview/index.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/proxies/clash.ts",
-      "upstreamPath": "dashboard-src/src/assembly/proxies/clash.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/rules/clash.ts",
-      "upstreamPath": "dashboard-src/src/assembly/rules/clash.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assembly/rules/index.ts",
-      "upstreamPath": "dashboard-src/src/assembly/rules/index.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/assets/styles/components/toast.css",
-      "upstreamPath": "dashboard-src/src/assets/styles/components/toast.css",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/components/overview/ruleHitCount.ts",
-      "upstreamPath": "dashboard-src/src/components/overview/ruleHitCount.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/components/proxies/folders/folderName.ts",
-      "upstreamPath": "dashboard-src/src/components/proxies/folders/folderName.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/helper/ansi.ts",
-      "upstreamPath": "dashboard-src/src/helper/ansi.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/store/overview.ts",
-      "upstreamPath": "dashboard-src/src/store/overview.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/store/smart.ts",
-      "upstreamPath": "dashboard-src/src/store/smart.ts",
-      "revision": "98aa6e00a2217af141196f4439b91e184a55df23"
-    },
-    {
-      "path": "dashboard-src/src/helper/reverse-dns.ts",
-      "upstreamPath": "dashboard-src/src/helper/reverse-dns.ts",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/bench.mjs",
-      "upstreamPath": "dashboard-src/test/bench.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/collapse.mjs",
-      "upstreamPath": "dashboard-src/test/collapse.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/lib/cdp.mjs",
-      "upstreamPath": "dashboard-src/test/lib/cdp.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/lib/chrome.mjs",
-      "upstreamPath": "dashboard-src/test/lib/chrome.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/lib/harness.mjs",
-      "upstreamPath": "dashboard-src/test/lib/harness.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/lib/ports.mjs",
-      "upstreamPath": "dashboard-src/test/lib/ports.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/lib/static-server.mjs",
-      "upstreamPath": "dashboard-src/test/lib/static-server.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/mock-server.mjs",
-      "upstreamPath": "dashboard-src/test/mock-server.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
-    },
-    {
-      "path": "dashboard-src/test/verify.mjs",
-      "upstreamPath": "dashboard-src/test/verify.mjs",
-      "revision": "50717b02dac68425cdc5b80cb754bea768ee4fc9"
+      "sha": "63cb0e04994866c6537b8a3dd70a0630aa558648",
+      "subject": "feat: auto-connect to same-origin backend on initial setup (#810)",
+      "reason": "纯 Web 自托管同源后端自动连接（桌面版由宿主管理后端；其中 Clash /version 响应校验已在本地采纳）"
     }
   ]
 }

@@ -16,6 +16,5 @@ if (Test-Path -LiteralPath (Join-Path $repository 'docs/upstream/local-changes.j
     throw 'Retired local-changes.json reappeared; ownership.json must remain the sole upstream register.'
 }
 $policy = Read-ForkPolicy -Root $repository
-Test-ForkMirrors -Root $repository -Policy $policy
-Write-Host "Ownership contracts/mirrors passed; $(@($policy.pending).Count) decisions and $(@($policy.knownGaps).Count) known gaps remain (not a conformance pass)."
+Write-Host "Upstream register validated ($($policy.upstream.tag), $(@($policy.excludedPaths).Count) excluded patterns, $(@($policy.skippedCommits).Count) skipped commits)."
 Write-Host 'Desktop packaging source boundaries passed. Runtime behavior is covered by the unit/integration suites.'
