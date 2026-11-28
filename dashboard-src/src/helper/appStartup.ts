@@ -1,3 +1,4 @@
+import { hasHostBridge } from '@/composables/hostBridge'
 import { autoImportSettings, importSettingsFromUrl } from '@/helper/auto-import-settings'
 import { notifyRequestError } from '@/helper/request-error'
 
@@ -6,7 +7,7 @@ import { notifyRequestError } from '@/helper/request-error'
 let started = false
 
 export const importStartupSettings = async () => {
-  if (started || !autoImportSettings.value) return
+  if (hasHostBridge || started || !autoImportSettings.value) return
   started = true
   try {
     await importSettingsFromUrl()
