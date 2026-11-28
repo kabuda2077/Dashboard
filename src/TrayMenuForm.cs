@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Dashboard;
 
-public sealed class TrayMenuForm : Form
+internal sealed class TrayMenuForm : Form
 {
     private const int CsDropShadow = 0x00020000;
     private const int CornerRadius = 14;
@@ -295,7 +295,7 @@ public sealed class TrayMenuForm : Form
     private static extern IntPtr CreateRoundRectRgnNative(int left, int top, int right, int bottom, int width, int height);
 }
 
-public sealed record TrayMenuItem(string Text, Action? Action = null, bool Enabled = true, bool IsSeparator = false)
+internal sealed record TrayMenuItem(string Text, Action? Action = null, bool Enabled = true, bool IsSeparator = false)
 {
     public static TrayMenuItem Separator() => new(string.Empty, IsSeparator: true);
 }

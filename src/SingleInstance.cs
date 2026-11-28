@@ -5,7 +5,7 @@ using System.Text;
 
 namespace Dashboard;
 
-public sealed class SingleInstance : IDisposable
+internal sealed class SingleInstance : IDisposable
 {
     private const int ActivationTimeoutMs = 5000;
     private readonly Mutex _mutex;

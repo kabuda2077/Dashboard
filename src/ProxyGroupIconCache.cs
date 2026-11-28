@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Dashboard;
 
-public sealed class ProxyGroupIconCache : IDisposable
+internal sealed class ProxyGroupIconCache : IDisposable
 {
     private const int MaxIconBytes = 2 * 1024 * 1024;
     internal const int MaxCacheFiles = 256;

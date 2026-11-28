@@ -6,7 +6,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace Dashboard;
 
-public sealed class MainForm : Form
+internal sealed class MainForm : Form
 {
     internal event EventHandler? ExitRequested;
     private readonly DashboardHost _host;

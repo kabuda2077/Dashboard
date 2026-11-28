@@ -11,7 +11,7 @@ public enum CoreKind
     [JsonStringEnumMemberName("sing-box")] SingBox
 }
 
-public sealed record CoreProfile
+internal sealed record CoreProfile
 {
     [JsonRequired] public long Revision { get; init; }
     [JsonRequired] public string ExePath { get; init; } = "";
@@ -22,13 +22,13 @@ public sealed record CoreProfile
     [JsonIgnore] public bool SecretDecryptionFailed { get; init; }
 }
 
-public sealed record CoreProfiles
+internal sealed record CoreProfiles
 {
     [JsonRequired] public CoreProfile Mihomo { get; init; } = new();
     [JsonRequired] public CoreProfile SingBox { get; init; } = new();
 }
 
-public sealed record DesktopOptions
+internal sealed record DesktopOptions
 {
     [JsonRequired] public bool StartCoreOnLaunch { get; init; }
     [JsonRequired] public bool MinimizeToTray { get; init; } = true;
@@ -36,7 +36,7 @@ public sealed record DesktopOptions
     [JsonRequired] public bool Autostart { get; init; }
 }
 
-public sealed record AppSettings
+internal sealed record AppSettings
 {
     public const int CurrentSchemaVersion = 2;
     [JsonRequired] public int SchemaVersion { get; init; } = CurrentSchemaVersion;
@@ -92,18 +92,18 @@ public sealed record AppSettings
     };
 }
 
-public sealed class AppSettingsLoadException(string path, Exception inner)
+internal sealed class AppSettingsLoadException(string path, Exception inner)
     : Exception($"无法读取新版设置文件 {path}。原文件未修改；请使用全新目录或恢复有效的 schemaVersion=2 设置。", inner);
 
-public sealed class SettingsConflictException() : Exception("配置已被其他操作修改，请重新读取后再提交。");
+internal sealed class SettingsConflictException() : Exception("配置已被其他操作修改，请重新读取后再提交。");
 
-public sealed record SecretEdit
+internal sealed record SecretEdit
 {
     public string Action { get; init; } = "keep";
     public string? Value { get; init; }
 }
 
-public sealed record CoreProfileEdit
+internal sealed record CoreProfileEdit
 {
     public required string ExePath { get; init; }
     public required string ConfigPath { get; init; }
