@@ -337,9 +337,6 @@ const en = {
     'Duplicate shortcuts detected: {keys}. Only the first one will take effect.',
   resetKeyboardShortcuts: 'Reset shortcuts',
   pressAnyKey: 'Press a key',
-  displayAllFeatures: 'Show all features',
-  displayAllFeaturesTip:
-    "Show all features, including those not supported by the official sing-box version. If you're using a forked version of sing-box that supports some of these features, you can try enabling them.",
   blurIntensity: 'Blur intensity',
   scrollAnimationEffect: 'Scroll animation effect',
 
