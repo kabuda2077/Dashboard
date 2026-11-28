@@ -46,6 +46,7 @@
 
 .dock {
   @apply absolute right-2 left-2 z-30 rounded-3xl;
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
   backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid color-mix(in srgb, var(--color-base-content) 8%, transparent);
   box-shadow:

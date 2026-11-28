@@ -17,7 +17,7 @@
         class="ctrls-bar pointer-events-auto relative min-w-0 overflow-visible!"
         :class="[
           pageAligned || !showWindowControls ? 'w-full' : 'w-fit',
-          solid && 'ctrls-bar-solid',
+          solid && 'ctrls-bar-solid overlay-glass',
         ]"
         :style="ctrlsBarContentStyle"
       >

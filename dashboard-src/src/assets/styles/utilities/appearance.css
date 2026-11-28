@@ -134,6 +134,7 @@
   /* 横向固定列本身不上底色，自己出一层玻璃把滚过它下面的单元格糊掉 */
   .pinned-td {
     @apply bg-transparent!;
+    -webkit-backdrop-filter: var(--app-glass, none);
     backdrop-filter: var(--app-glass, none);
   }
 

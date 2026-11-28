@@ -127,15 +127,16 @@ const { width: windowWidth, height: windowHeight } = useWindowSize()
 const { colors, fontFamily } = useChartTheme(chartRef)
 
 const isPaused = computed(() => isManuallyPaused.value || isTooltipVisible.value)
-const chartSurfaceStyle = computed<CSSProperties>(() =>
-  isFullScreen.value
-    ? {
-        backdropFilter: `blur(${blurIntensity.value}px)`,
-        height: '100%',
-        width: '100%',
-      }
-    : {},
-)
+const chartSurfaceStyle = computed<CSSProperties>(() => {
+  if (!isFullScreen.value) return {}
+
+  return {
+    backdropFilter: 'var(--app-glass, none)',
+    WebkitBackdropFilter: 'var(--app-glass, none)',
+    height: '100%',
+    width: '100%',
+  }
+})
 
 const topologyData = computed(() =>
   buildTopologyData(
