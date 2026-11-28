@@ -41,7 +41,7 @@ internal sealed class DashboardApplicationContext : ApplicationContext
         _trayIcon.Visible = true;
         UpdateTrayStatus();
         var shouldStartCore = _host.Settings.DesktopOptions.StartCoreOnLaunch || startCoreAfterLaunch;
-        var isAdministrator = DashboardHost.IsRunningAsAdministrator();
+        var isAdministrator = WindowsIdentityHelper.IsRunningAsAdministrator();
         // Avoid a window flash before elevation; an earlier launch failure restores visible recovery.
         var willRelaunchElevated = WillRelaunchElevated(shouldStartCore, isAdministrator);
         var resumeSetup = startCoreAfterLaunch && !_host.Settings.SetupCompleted && !willRelaunchElevated;

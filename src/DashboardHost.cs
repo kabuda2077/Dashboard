@@ -1,5 +1,4 @@
 using System.Net.NetworkInformation;
-using System.Security.Principal;
 using Microsoft.Win32;
 
 namespace Dashboard;
@@ -590,11 +589,6 @@ internal sealed class DashboardHost : IDisposable
     private void OnIcons(object? sender, EventArgs args) => IconCacheChanged?.Invoke(this, args);
     private void PublishState() { if (!_disposed) StateChanged?.Invoke(this, EventArgs.Empty); }
     public void ShowNotice(string text) => NoticeRequested?.Invoke(this, text);
-    public static bool IsRunningAsAdministrator()
-    {
-        using var identity = WindowsIdentity.GetCurrent();
-        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-    }
 
     public Task<bool> ShutdownAsync() => ShutdownAsync(TimeSpan.FromSeconds(10));
     internal Task<bool> ShutdownAsync(TimeSpan timeout) => _shutdownTask ??= ShutdownOwnedAsync(timeout);

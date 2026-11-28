@@ -12,7 +12,6 @@ internal sealed record RoutingProbeResult(string Id, string Status, string? Node
 internal sealed record RoutingProbeSession(CoreKind Kind, CoreProfile Connection, long Epoch,
     int ProcessId, RoutingProbeInbound? Inbound);
 internal sealed record RoutingProbeInbound(IPAddress Address, int Port, bool Socks, bool Authentication);
-internal sealed record RoutingProbeTarget(string Id, string Host, string Path, int Port = 443);
 
 // Independent HTTPS streams: the socket's source tuple belongs to this process,
 // not to a browser request or a predicted rule/group selection.

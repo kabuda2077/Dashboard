@@ -24,7 +24,7 @@ internal static class CoreUpdateChecker
         var root = document.RootElement;
         var target = root.GetProperty("tag_name").GetString() ?? "";
         var available = prerelease ? !ReleaseContainsBuild(root, installed)
-            : AppUpdateChecker.CompareVersions(target, installed) > 0;
+            : DashboardVersion.CompareVersions(target, installed) > 0;
         return new(installed, target, available);
     }
 

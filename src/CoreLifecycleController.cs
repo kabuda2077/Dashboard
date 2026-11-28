@@ -48,7 +48,7 @@ internal sealed class CoreLifecycleController : IDisposable
         _settings = settings;
         _core = core;
         _readCoreVersion = readCoreVersion ?? CoreVersionReader.ReadAsync;
-        _isAdministrator = isAdministrator ?? DashboardHost.IsRunningAsAdministrator;
+        _isAdministrator = isAdministrator ?? WindowsIdentityHelper.IsRunningAsAdministrator;
         _core.StatusChanged += OnProcessChanged;
     }
 

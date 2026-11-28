@@ -1,5 +1,7 @@
 namespace Dashboard;
 
+internal sealed record RoutingProbeTarget(string Id, string Host, string Path, int Port = 443);
+
 internal static class DiagnosticTargets
 {
     internal static readonly HashSet<string> LatencyIds =
