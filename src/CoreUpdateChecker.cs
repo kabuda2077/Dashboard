@@ -12,8 +12,8 @@ internal static class CoreUpdateChecker
     {
         var kind = isSingBox ? CoreKind.SingBox : CoreKind.Mihomo;
         var source = CoreUpdateSource.Resolve(versionOutput, kind);
-        if (source.Mode != "automatic")
-            throw new InvalidOperationException(source.Mode == "manual" ? "manualCoreUpdate" : "unknownCoreSource");
+        if (source.Mode != CoreUpdateModeKind.Automatic)
+            throw new InvalidOperationException(source.Mode == CoreUpdateModeKind.Manual ? HostResultCode.ManualCoreUpdate : HostResultCode.UnknownCoreSource);
         var version = CoreUpdateSource.VersionField(versionOutput, kind);
         var prerelease = !version.StartsWith('v') && !version.StartsWith('V');
         var installed = prerelease ? version[(version.IndexOf('-') + 1)..] : version[1..];

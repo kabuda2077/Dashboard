@@ -131,12 +131,12 @@ public sealed class MainForm : Form
             {
                 switch (type)
                 {
-                    case "windowDrag": BeginWindowDrag(); break;
-                    case "windowResize": BeginWindowResize(edge!); break;
-                    case "windowToggleMaximize": ToggleMaximize(); SendWindowChromeState(); break;
-                    case "windowMinimize": MinimizeToTaskbar(); break;
-                    case "windowClose": Close(); break;
-                    case "requestWindowState": SendWindowChromeState(); break;
+                    case HostCommandType.WindowDrag: BeginWindowDrag(); break;
+                    case HostCommandType.WindowResize: BeginWindowResize(edge!); break;
+                    case HostCommandType.WindowToggleMaximize: ToggleMaximize(); SendWindowChromeState(); break;
+                    case HostCommandType.WindowMinimize: MinimizeToTaskbar(); break;
+                    case HostCommandType.WindowClose: Close(); break;
+                    case HostCommandType.RequestWindowState: SendWindowChromeState(); break;
                 }
             },
             CheckAppUpdateAsync = () => _host.CheckForAppUpdateAsync(manual: true),
@@ -761,7 +761,7 @@ public sealed class MainForm : Form
         _preferenceFlushId = "flush-" + Guid.NewGuid().ToString("N");
         try
         {
-            PostDashboardMessage(new { protocolVersion = 2, type = "flushPreferences", requestId = _preferenceFlushId });
+            PostDashboardMessage(HostOutboundMessage.FlushPreferences(_preferenceFlushId));
             var saved = await pending.Task.WaitAsync(TimeSpan.FromSeconds(5));
             if (!saved) _host.ShowNotice("存在未保存修改或保存尚未确认，暂时保留界面。请保存或放弃核心草稿后重试。");
             return saved;

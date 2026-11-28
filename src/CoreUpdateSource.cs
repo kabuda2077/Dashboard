@@ -5,7 +5,7 @@ namespace Dashboard;
 // Version output identifies a known distribution, not the authenticity of a binary.
 internal sealed record CoreUpdateSource(string Mode, string ReleaseUrl)
 {
-    internal static CoreUpdateSource Unknown { get; } = new("unknown", "");
+    internal static CoreUpdateSource Unknown { get; } = new(CoreUpdateModeKind.Unknown, "");
 
     internal static string RepositoryUrlFor(string releaseUrl) => releaseUrl switch
     {
@@ -21,18 +21,18 @@ internal sealed record CoreUpdateSource(string Mode, string ReleaseUrl)
         if (kind == CoreKind.SingBox)
         {
             if (Regex.IsMatch(version, @"(?:^|-)reF1nd(?:[.-]|$)", RegexOptions.IgnoreCase))
-                return new("manual", "https://github.com/reF1nd/sing-box-releases/releases");
+                return new(CoreUpdateModeKind.Manual, "https://github.com/reF1nd/sing-box-releases/releases");
             return Regex.IsMatch(version, @"^v?\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$", RegexOptions.IgnoreCase)
-                ? new("manual", "https://github.com/SagerNet/sing-box/releases") : Unknown;
+                ? new(CoreUpdateModeKind.Manual, "https://github.com/SagerNet/sing-box/releases") : Unknown;
         }
 
         if (version.StartsWith("TanakaLun-", StringComparison.OrdinalIgnoreCase))
-            return new("manual", "https://github.com/TanakaLun/mihomo/releases");
+            return new(CoreUpdateModeKind.Manual, "https://github.com/TanakaLun/mihomo/releases");
         if (version.StartsWith("alpha-smart", StringComparison.OrdinalIgnoreCase)
             || Regex.IsMatch(output, @"\A\s*Mihomo Smart\s+", RegexOptions.IgnoreCase))
-            return new("manual", "https://github.com/vernesong/mihomo/releases");
+            return new(CoreUpdateModeKind.Manual, "https://github.com/vernesong/mihomo/releases");
         return Regex.IsMatch(version, @"^(?:v\d+\.\d+\.\d+|(?:alpha|beta|meta)-[0-9a-f]{6,40})$", RegexOptions.IgnoreCase)
-            ? new("automatic", "https://github.com/MetaCubeX/mihomo/releases") : Unknown;
+            ? new(CoreUpdateModeKind.Automatic, "https://github.com/MetaCubeX/mihomo/releases") : Unknown;
     }
 
     // Read only the core's version field (or a standalone version), never Go/build metadata.

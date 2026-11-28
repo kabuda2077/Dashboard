@@ -122,9 +122,9 @@ internal sealed class DashboardHost : IDisposable
             SecretDecryptionFailed = connection.SecretDecryptionFailed,
             Operation = _lifecycle.Operation,
             RequiresRestart = _lifecycle.RequiresRestart,
-            CanUpgradeCore = source.Mode == "automatic" && !_lifecycle.IsBusy && !_lifecycle.RequiresRestart
+            CanUpgradeCore = source.Mode == CoreUpdateModeKind.Automatic && !_lifecycle.IsBusy && !_lifecycle.RequiresRestart
                 && !connection.SecretDecryptionFailed && _core.IsRunning
-                && _lifecycle.ApiStatus == "ready" && _lifecycle.ApiIsManaged,
+                && _lifecycle.ApiStatus == HostApiStatus.Ready && _lifecycle.ApiIsManaged,
             IsWindowMaximized = isWindowMaximized,
             ReadOnlyTunEnabled = kind == CoreKind.SingBox && metadata?.ConfigKey == FileMetadataKey(profile.ConfigPath)
                 ? metadata?.Tun : null
@@ -135,7 +135,7 @@ internal sealed class DashboardHost : IDisposable
     {
         var settings = Settings;
         var runtime = BuildRuntimeState(isWindowMaximized);
-        var currentUpdate = runtime.CoreUpdateMode == "automatic"
+        var currentUpdate = runtime.CoreUpdateMode == CoreUpdateModeKind.Automatic
             && _coreUpdateMetadataKey == MetadataKey(EffectiveProfile(runtime.CoreType));
         return new()
         {
@@ -167,13 +167,15 @@ internal sealed class DashboardHost : IDisposable
 
     public async Task<CommandResult> ExecuteAsync(HostRequest request)
     {
-        if (_disposed || _tasks.IsClosing) return CommandResult.Rejected("closing");
-        if (request.Type == "testRouting") return await TestRoutingAsync(request).ConfigureAwait(false);
-        if (request.Type is "getNetworkDiagnostics" or "setNetworkDiagnostics") return _lifecycle.NetworkDiagnostics(request);
-        if (request.Type is "saveProfile" or "start" or "restart" or "switchCore" or "stop" or "upgradeCore" or "completeSetup")
+        if (_disposed || _tasks.IsClosing) return CommandResult.Rejected(HostResultCode.Closing);
+        if (request.Type == HostCommandType.TestRouting) return await TestRoutingAsync(request).ConfigureAwait(false);
+        if (request.Type is HostCommandType.GetNetworkDiagnostics or HostCommandType.SetNetworkDiagnostics) return _lifecycle.NetworkDiagnostics(request);
+        if (request.Type is HostCommandType.SaveProfile or HostCommandType.Start or HostCommandType.Restart
+            or HostCommandType.SwitchCore or HostCommandType.Stop or HostCommandType.UpgradeCore or HostCommandType.CompleteSetup)
         {
             var result = await _lifecycle.ExecuteAsync(request).ConfigureAwait(false);
-            if (result.Status == "completed" && request.Type is ("start" or "restart" or "switchCore" or "upgradeCore" or "saveProfile"))
+            if (result.Status == HostCommandStatus.Completed && request.Type is (HostCommandType.Start or HostCommandType.Restart
+                or HostCommandType.SwitchCore or HostCommandType.UpgradeCore or HostCommandType.SaveProfile))
             {
                 // Metadata is a separate owner, not a prerequisite for acknowledging a committed command.
                 _ = RefreshMetadataAsync();
@@ -181,33 +183,33 @@ internal sealed class DashboardHost : IDisposable
             }
             return result;
         }
-        var response = CommandResult.Rejected("closing");
+        var response = CommandResult.Rejected(HostResultCode.Closing);
         await _tasks.Run(async token =>
         {
             try
             {
                 switch (request.Type)
                 {
-                    case "saveDashboardPreferences":
+                    case HostCommandType.SaveDashboardPreferences:
                         await _settings.SavePreferencesAsync(request.Preferences!, token).ConfigureAwait(false);
-                        response = CommandResult.Completed("preferencesSaved", saved: true); break;
-                    case "setDesktopOption":
-                        response = request.Option == "autostart"
+                        response = CommandResult.Completed(HostResultCode.PreferencesSaved, saved: true); break;
+                    case HostCommandType.SetDesktopOption:
+                        response = request.Option == DesktopOptionName.Autostart
                             ? await SetAutostartAsync(request.Value!.Value, token).ConfigureAwait(false)
                             : await SaveOptionAsync(request.Option!, request.Value!.Value, token).ConfigureAwait(false); break;
-                    case "refreshCoreMetadata":
+                    case HostCommandType.RefreshCoreMetadata:
                         await RefreshMetadataAsync(force: true).ConfigureAwait(false);
                         response = _lifecycle.RefreshConnection(); break;
-                    case "cacheProxyIcons":
+                    case HostCommandType.CacheProxyIcons:
                         response = CacheProxyIcons(request); break;
-                    default: response = CommandResult.Rejected("unknownCommand"); break;
+                    default: response = CommandResult.Rejected(HostResultCode.UnknownCommand); break;
                 }
             }
-            catch (OperationCanceledException) { response = new("cancelled", "cancelled"); }
+            catch (OperationCanceledException) { response = CommandResult.Cancelled(); }
             catch (Exception error)
             {
                 HostOperationLogger.Error("host", "Host command failed.", error);
-                response = CommandResult.Failed("saveFailed", error.Message);
+                response = CommandResult.Failed(HostResultCode.SaveFailed, error.Message);
             }
         }).ConfigureAwait(false);
         return response;
@@ -216,9 +218,9 @@ internal sealed class DashboardHost : IDisposable
     private async Task<CommandResult> TestRoutingAsync(HostRequest request)
     {
         if (request.CoreType is not { } kind || request.ExpectedRuntimeEpoch is not { } epoch
-            || request.Draft is not null || !RoutingProbe.ValidTargetIds(request.TargetIds)) return CommandResult.Rejected("invalidInput");
-        if (Interlocked.CompareExchange(ref _routingBusy, 1, 0) != 0) return CommandResult.Rejected("busy");
-        var result = CommandResult.Rejected("closing");
+            || request.Draft is not null || !RoutingProbe.ValidTargetIds(request.TargetIds)) return CommandResult.Rejected(HostResultCode.InvalidInput);
+        if (Interlocked.CompareExchange(ref _routingBusy, 1, 0) != 0) return CommandResult.Rejected(HostResultCode.Busy);
+        var result = CommandResult.Rejected(HostResultCode.Closing);
         try
         {
             await _tasks.Run(async lifetime =>
@@ -239,13 +241,13 @@ internal sealed class DashboardHost : IDisposable
                     var rows = await Task.Run(() => _routingProbe.RunAsync(session!, cancel.Token, request.TargetIds), cancel.Token).ConfigureAwait(false);
                     var stale = _lifecycle.CaptureRoutingSession(kind, epoch, out _);
                     result = cancel.IsCancellationRequested || stale is not null
-                        ? new("cancelled", "cancelled") : new("completed", "routingTested", Routing: rows);
+                        ? CommandResult.Cancelled() : new(HostCommandStatus.Completed, HostResultCode.RoutingTested, Routing: rows);
                 }
-                catch (OperationCanceledException) { result = new("cancelled", "cancelled"); }
+                catch (OperationCanceledException) { result = CommandResult.Cancelled(); }
                 catch (Exception)
                 {
                     // Exceptions may contain endpoints or API secrets. Never log their text.
-                    result = CommandResult.Failed("routingProbeFailed");
+                    result = CommandResult.Failed(HostResultCode.RoutingProbeFailed);
                 }
                 finally
                 {
@@ -274,20 +276,20 @@ internal sealed class DashboardHost : IDisposable
     private async Task<CommandResult> SaveOptionAsync(string name, bool value, CancellationToken token)
     {
         await _settings.SetOptionAsync(name, value, token).ConfigureAwait(false);
-        return CommandResult.Completed("optionSaved", saved: true);
+        return CommandResult.Completed(HostResultCode.OptionSaved, saved: true);
     }
 
     // Native entry points share the same command path as the WebView.
-    public Task<CommandResult> StartCoreAsync(bool showTrayNotification = false) => ExecuteNativeCoreAsync("start", showTrayNotification);
-    public Task<CommandResult> StopCoreAsync(bool showTrayNotification = false) => ExecuteNativeCoreAsync("stop", showTrayNotification);
+    public Task<CommandResult> StartCoreAsync(bool showTrayNotification = false) => ExecuteNativeCoreAsync(HostCommandType.Start, showTrayNotification);
+    public Task<CommandResult> StopCoreAsync(bool showTrayNotification = false) => ExecuteNativeCoreAsync(HostCommandType.Stop, showTrayNotification);
     public async Task<bool> RestartCoreAsync(bool showTrayNotification = false) =>
-        (await ExecuteNativeCoreAsync("restart", showTrayNotification).ConfigureAwait(false)).Status == "completed";
+        (await ExecuteNativeCoreAsync(HostCommandType.Restart, showTrayNotification).ConfigureAwait(false)).Status == HostCommandStatus.Completed;
     private async Task<CommandResult> ExecuteNativeCoreAsync(string type, bool showTrayNotification)
     {
-        var result = await ExecuteAsync(new() { ProtocolVersion = 2, Type = type, CoreType = Settings.ActiveCoreKind }).ConfigureAwait(false);
-        if (result.Status == "elevationRequired") RequestElevation();
+        var result = await ExecuteAsync(new() { ProtocolVersion = HostBridgeJson.ProtocolVersion, Type = type, CoreType = Settings.ActiveCoreKind }).ConfigureAwait(false);
+        if (result.Status == HostCommandStatus.ElevationRequired) RequestElevation();
         if (showTrayNotification) TrayNotificationRequested?.Invoke(this,
-            result.Status == "completed" ? "内核操作已完成。" : result.Message ?? result.Code);
+            result.Status == HostCommandStatus.Completed ? "内核操作已完成。" : result.Message ?? result.Code);
         return result;
     }
 
@@ -318,27 +320,27 @@ internal sealed class DashboardHost : IDisposable
         if (!status.IsValid)
         {
             var result = await SetAutostartAsync(true, token).ConfigureAwait(false);
-            if (result.Status != "completed") NoticeRequested?.Invoke(this, result.Message ?? result.Code);
+            if (result.Status != HostCommandStatus.Completed) NoticeRequested?.Invoke(this, result.Message ?? result.Code);
         }
     });
 
     private async Task<CommandResult> SetAutostartAsync(bool value, CancellationToken token)
     {
-        if (!await _autostartGate.WaitAsync(0, token).ConfigureAwait(false)) return CommandResult.Rejected("busy");
+        if (!await _autostartGate.WaitAsync(0, token).ConfigureAwait(false)) return CommandResult.Rejected(HostResultCode.Busy);
         try
         {
             token.ThrowIfCancellationRequested();
-            if (_disposed) return CommandResult.Rejected("closing");
+            if (_disposed) return CommandResult.Rejected(HostResultCode.Closing);
             IsAutostartUpdating = true;
             PublishState();
             var previous = Settings.DesktopOptions.Autostart;
             var result = await _setAutostart(value).ConfigureAwait(false);
-            if (!result.Success) return CommandResult.Failed("autostartFailed", result.Message);
+            if (!result.Success) return CommandResult.Failed(HostResultCode.AutostartFailed, result.Message);
             try
             {
                 // The OS operation completed: persist its verified result even during shutdown.
-                await _settings.SetOptionAsync("autostart", value, CancellationToken.None).ConfigureAwait(false);
-                return CommandResult.Completed("optionSaved", saved: true);
+                await _settings.SetOptionAsync(DesktopOptionName.Autostart, value, CancellationToken.None).ConfigureAwait(false);
+                return CommandResult.Completed(HostResultCode.OptionSaved, saved: true);
             }
             catch (Exception error)
             {
@@ -347,11 +349,11 @@ internal sealed class DashboardHost : IDisposable
                 catch (Exception rollbackError)
                 {
                     HostOperationLogger.Error("autostart", "Unable to restore autostart after settings commit failed.", rollbackError);
-                    return CommandResult.Failed("autostartRollbackFailed", "设置未保存，系统自启状态也未能恢复，请检查任务计划程序：" + error.Message + "；" + rollbackError.Message);
+                    return CommandResult.Failed(HostResultCode.AutostartRollbackFailed, "设置未保存，系统自启状态也未能恢复，请检查任务计划程序：" + error.Message + "；" + rollbackError.Message);
                 }
                 if (!rollback.Success)
-                    return CommandResult.Failed("autostartRollbackFailed", "设置未保存，系统自启状态也未能恢复，请检查任务计划程序：" + error.Message + "；" + rollback.Message);
-                return CommandResult.Failed("autostartNotSaved", "设置未保存，系统自启状态已恢复：" + error.Message);
+                    return CommandResult.Failed(HostResultCode.AutostartRollbackFailed, "设置未保存，系统自启状态也未能恢复，请检查任务计划程序：" + error.Message + "；" + rollback.Message);
+                return CommandResult.Failed(HostResultCode.AutostartNotSaved, "设置未保存，系统自启状态已恢复：" + error.Message);
             }
         }
         finally { IsAutostartUpdating = false; _autostartGate.Release(); PublishState(); }
@@ -472,7 +474,7 @@ internal sealed class DashboardHost : IDisposable
             Metadata? metadata;
             lock (_metadataSync) _metadata.TryGetValue(kind, out metadata);
             if (metadata is null || metadata.Key != MetadataKey(EffectiveProfile(kind))
-                || CoreUpdateSource.Resolve(metadata.RawVersion, kind).Mode != "automatic") return;
+                || CoreUpdateSource.Resolve(metadata.RawVersion, kind).Mode != CoreUpdateModeKind.Automatic) return;
             var result = await CoreUpdateChecker.CheckReleaseAsync(CoreUpgradeSupport.SharedClient, metadata.RawVersion, kind == CoreKind.SingBox, token).ConfigureAwait(false);
             if (kind == _lifecycle.Kind && epoch == _lifecycle.Epoch && !_disposed
                 && metadata.Key == MetadataKey(EffectiveProfile(kind)))
@@ -537,9 +539,9 @@ internal sealed class DashboardHost : IDisposable
         lock (_metadataSync)
         {
             if (command.CoreType != _lifecycle.Kind || command.ExpectedRuntimeEpoch != _lifecycle.Epoch)
-                return CommandResult.Rejected("staleSession");
+                return CommandResult.Rejected(HostResultCode.StaleSession);
             scanExisting = _iconUrls is null || !_iconUrls.SequenceEqual(urls);
-            if (!scanExisting && _iconCancellation is not null) return CommandResult.Completed("iconsQueued");
+            if (!scanExisting && _iconCancellation is not null) return CommandResult.Completed(HostResultCode.IconsQueued);
             _iconUrls = urls;
             generation = Interlocked.Increment(ref _iconGeneration);
             _iconCancellation?.Cancel();
@@ -570,7 +572,7 @@ internal sealed class DashboardHost : IDisposable
                 finally { lock (_metadataSync) { if (ReferenceEquals(_iconCancellation, request)) _iconCancellation = null; } }
             }
         });
-        return CommandResult.Completed("iconsQueued");
+        return CommandResult.Completed(HostResultCode.IconsQueued);
     }
 
     private void ResetIconCache()

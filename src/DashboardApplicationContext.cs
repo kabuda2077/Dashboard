@@ -65,12 +65,12 @@ internal sealed class DashboardApplicationContext : ApplicationContext
             var result = await ResumeSetupCoreAsync(
                 () => _host.StartCoreAsync(), () => _host.IsRunning,
                 () => _host.BuildRuntimeState(false).ApiStatus,
-                () => _host.ExecuteAsync(new() { ProtocolVersion = 2, Type = "completeSetup" }),
+                () => _host.ExecuteAsync(new() { ProtocolVersion = HostBridgeJson.ProtocolVersion, Type = HostCommandType.CompleteSetup }),
                 _lifetimeCancellation.Token);
             if (!_exiting)
             {
                 ShowMainWindow();
-                if (result.Status != "completed")
+                if (result.Status != HostCommandStatus.Completed)
                     MessageBox.Show(_mainForm, result.Message ?? result.Code, "首次启动未完成", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             await _host.ReconcileAutostartAsync();
@@ -93,13 +93,13 @@ internal sealed class DashboardApplicationContext : ApplicationContext
     {
         token.ThrowIfCancellationRequested();
         var result = await start();
-        if (result.Status != "completed") return result;
+        if (result.Status != HostCommandStatus.Completed) return result;
         var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(20));
-        while (isRunning() && apiStatus() != "ready" && DateTime.UtcNow < deadline)
+        while (isRunning() && apiStatus() != HostApiStatus.Ready && DateTime.UtcNow < deadline)
             await Task.Delay(100, token);
         token.ThrowIfCancellationRequested();
-        if (!isRunning() || apiStatus() != "ready")
-            return CommandResult.Failed("apiNotReady", "内核 API 尚未就绪，请检查 API 地址和 Secret。");
+        if (!isRunning() || apiStatus() != HostApiStatus.Ready)
+            return CommandResult.Failed(HostResultCode.ApiNotReady, "内核 API 尚未就绪，请检查 API 地址和 Secret。");
         return await complete();
     }
 
@@ -121,8 +121,8 @@ internal sealed class DashboardApplicationContext : ApplicationContext
         if (shouldStartCore)
         {
             var result = await startCore();
-            if (result.Status == "elevationRequired") return;
-            if (result.Status != "completed") reportStartFailure(result);
+            if (result.Status == HostCommandStatus.ElevationRequired) return;
+            if (result.Status != HostCommandStatus.Completed) reportStartFailure(result);
         }
         await reconcileAutostartAsync();
     }

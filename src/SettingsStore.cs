@@ -90,10 +90,10 @@ internal sealed class SettingsStore : IDisposable
         {
             DesktopOptions = option switch
             {
-                "startCoreOnLaunch" => current.DesktopOptions with { StartCoreOnLaunch = value },
-                "minimizeToTray" => current.DesktopOptions with { MinimizeToTray = value },
-                "lightweightMode" => current.DesktopOptions with { LightweightMode = value },
-                "autostart" => current.DesktopOptions with { Autostart = value },
+                DesktopOptionName.StartCoreOnLaunch => current.DesktopOptions with { StartCoreOnLaunch = value },
+                DesktopOptionName.MinimizeToTray => current.DesktopOptions with { MinimizeToTray = value },
+                DesktopOptionName.LightweightMode => current.DesktopOptions with { LightweightMode = value },
+                DesktopOptionName.Autostart => current.DesktopOptions with { Autostart = value },
                 _ => throw new ArgumentException("Unknown desktop option.")
             }
         }, token);
