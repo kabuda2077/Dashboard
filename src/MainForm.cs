@@ -32,6 +32,7 @@ internal sealed class MainForm : Form
     internal bool IsTrayTransitionInProgress => _trayTransitionInProgress;
     private bool _allowClose;
     private bool _initialized;
+    private bool _pendingInitialMaximize;
     private bool _dashboardInitialized;
     private Task? _dashboardInitializationTask;
     private int _dashboardInitializationVersion;
@@ -105,14 +106,29 @@ internal sealed class MainForm : Form
         Text = "Dashboard";
         FormBorderStyle = FormBorderStyle.None;
         BackColor = Color.FromArgb(244, 244, 245);
-        var initialWorkingArea = (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
-        var sizing = WindowLayoutHelper.CalculateMainWindowSizing(DeviceDpi, initialWorkingArea.Size);
+        var primaryWorkingArea = (Screen.PrimaryScreen ?? Screen.FromPoint(Cursor.Position)).WorkingArea;
+        var allWorkingAreas = Screen.AllScreens.Select(screen => screen.WorkingArea).ToArray();
+        var placement = WindowLayoutHelper.ResolveInitialWindowPlacement(
+            _settings.WindowPlacement,
+            DeviceDpi,
+            primaryWorkingArea,
+            allWorkingAreas);
         _resizeBorderThickness = WindowLayoutHelper.ScalePixels(WindowLayoutHelper.BaseResizeBorderThickness, DeviceDpi);
         _maximizedContentPadding = WindowLayoutHelper.ScalePixels(WindowLayoutHelper.BaseMaximizedContentPadding, DeviceDpi);
-        MinimumSize = sizing.MinimumSize;
-        Size = sizing.DefaultSize;
-        _trayRestoreBounds = Bounds;
-        StartPosition = FormStartPosition.CenterScreen;
+        MinimumSize = placement.MinimumSize;
+        if (placement.RestoredFromSaved)
+        {
+            StartPosition = FormStartPosition.Manual;
+            Bounds = placement.NormalBounds;
+            _pendingInitialMaximize = placement.IsMaximized;
+        }
+        else
+        {
+            Size = placement.NormalBounds.Size;
+            StartPosition = FormStartPosition.CenterScreen;
+        }
+        _trayRestoreBounds = placement.NormalBounds;
+        _trayRestoreWindowState = placement.IsMaximized ? FormWindowState.Maximized : FormWindowState.Normal;
         _appIcon = DesktopUiHelper.LoadAppIcon();
         Icon = _appIcon;
 
@@ -159,6 +175,16 @@ internal sealed class MainForm : Form
         }
 
         _initialized = true;
+        if (_pendingInitialMaximize)
+        {
+            _pendingInitialMaximize = false;
+            UpdateMaximizedBounds();
+            WindowState = FormWindowState.Maximized;
+        }
+        else if (WindowState == FormWindowState.Normal)
+        {
+            RememberTrayRestoreState();
+        }
         RefreshStatus();
         await EnsureDashboardInitializedAsync("window-shown");
 
@@ -1113,9 +1139,35 @@ internal sealed class MainForm : Form
         _trayRestoreWindowState = WindowState == FormWindowState.Maximized
             ? FormWindowState.Maximized
             : FormWindowState.Normal;
-        _trayRestoreBounds = WindowState == FormWindowState.Normal
-            ? Bounds
-            : RestoreBounds;
+        if (WindowState == FormWindowState.Normal)
+        {
+            _trayRestoreBounds = Bounds;
+        }
+        else if (!RestoreBounds.IsEmpty && RestoreBounds.Width > 0 && RestoreBounds.Height > 0)
+        {
+            _trayRestoreBounds = RestoreBounds;
+        }
+    }
+
+    internal WindowPlacement? CaptureCurrentWindowPlacement()
+    {
+        var allWorkingAreas = Screen.AllScreens.Select(screen => screen.WorkingArea).ToArray();
+        return WindowLayoutHelper.CaptureWindowPlacement(
+            WindowState,
+            Visible,
+            Bounds,
+            RestoreBounds,
+            _trayRestoreBounds,
+            _trayRestoreWindowState,
+            allWorkingAreas);
+    }
+
+    internal Task PersistWindowPlacementAsync(CancellationToken token = default)
+    {
+        var placement = CaptureCurrentWindowPlacement();
+        return placement is null
+            ? Task.CompletedTask
+            : _host.SaveWindowPlacementAsync(placement, token);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -1137,6 +1189,12 @@ internal sealed class MainForm : Form
             ExitRequested?.Invoke(this, EventArgs.Empty);
             return;
         }
+        if (!_allowClose)
+        {
+            // OS shutdown / Task Manager close path bypasses DashboardApplicationContext.FinishExitAsync;
+            // track best-effort save under host shutdown tracker so disposal waits for completion.
+            _ = _host.SaveWindowPlacementTrackedAsync(CaptureCurrentWindowPlacement());
+        }
         base.OnFormClosing(e);
     }
 
@@ -1153,6 +1211,7 @@ internal sealed class MainForm : Form
         }
 
         RememberTrayRestoreState();
+        _ = _host.SaveWindowPlacementTrackedAsync(CaptureCurrentWindowPlacement());
         _trayTransitionInProgress = true;
         try
         {

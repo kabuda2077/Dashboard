@@ -2,6 +2,12 @@ namespace Dashboard;
 
 internal readonly record struct WindowSizing(Size MinimumSize, Size DefaultSize);
 
+internal readonly record struct ResolvedWindowPlacement(
+    Rectangle NormalBounds,
+    Size MinimumSize,
+    bool IsMaximized,
+    bool RestoredFromSaved);
+
 internal readonly record struct TrayMenuMetrics(
     int CornerRadius,
     int HoverCornerRadius,
@@ -20,6 +26,8 @@ internal static class WindowLayoutHelper
     internal const int BaseMinimumHeight = 720;
     internal const int BaseResizeBorderThickness = 8;
     internal const int BaseMaximizedContentPadding = 8;
+    private const int MinVisibleOverlapWidth = 100;
+    private const int MinVisibleOverlapHeight = 60;
 
     private const int BaseTrayCornerRadius = 14;
     private const int BaseTrayHoverCornerRadius = 9;
@@ -62,6 +70,156 @@ internal static class WindowLayoutHelper
         return new WindowSizing(
             new Size(minimumWidth, minimumHeight),
             new Size(defaultWidth, defaultHeight));
+    }
+
+    internal static Rectangle CenterInWorkingArea(Size size, Rectangle workingArea)
+    {
+        var width = workingArea.Width > 0 ? Math.Min(size.Width, workingArea.Width) : size.Width;
+        var height = workingArea.Height > 0 ? Math.Min(size.Height, workingArea.Height) : size.Height;
+        var x = workingArea.Left + (workingArea.Width - width) / 2;
+        var y = workingArea.Top + (workingArea.Height - height) / 2;
+        return new Rectangle(x, y, width, height);
+    }
+
+    internal static ResolvedWindowPlacement ResolveInitialWindowPlacement(
+        WindowPlacement? saved,
+        int deviceDpi,
+        Rectangle primaryWorkingArea,
+        IReadOnlyList<Rectangle> allWorkingAreas)
+    {
+        var defaultSizing = CalculateMainWindowSizing(deviceDpi, primaryWorkingArea.Size);
+        if (saved is null || saved.Width <= 0 || saved.Height <= 0)
+        {
+            return new ResolvedWindowPlacement(
+                CenterInWorkingArea(defaultSizing.DefaultSize, primaryWorkingArea),
+                defaultSizing.MinimumSize,
+                IsMaximized: false,
+                RestoredFromSaved: false);
+        }
+
+        var savedBounds = new Rectangle(saved.X, saved.Y, saved.Width, saved.Height);
+        Rectangle? bestWorkingArea = null;
+        long bestOverlapArea = 0;
+
+        foreach (var workArea in allWorkingAreas)
+        {
+            if (workArea.Width <= 0 || workArea.Height <= 0)
+            {
+                continue;
+            }
+
+            var intersection = Rectangle.Intersect(savedBounds, workArea);
+            if (intersection.Width <= 0 || intersection.Height <= 0)
+            {
+                continue;
+            }
+
+            var requiredWidth = Math.Min(MinVisibleOverlapWidth, Math.Min(savedBounds.Width, workArea.Width));
+            var requiredHeight = Math.Min(MinVisibleOverlapHeight, Math.Min(savedBounds.Height, workArea.Height));
+            if (intersection.Width < requiredWidth || intersection.Height < requiredHeight)
+            {
+                continue;
+            }
+
+            var area = (long)intersection.Width * intersection.Height;
+            if (area > bestOverlapArea)
+            {
+                bestOverlapArea = area;
+                bestWorkingArea = workArea;
+            }
+        }
+
+        if (bestWorkingArea is not { } targetWorkArea)
+        {
+            return new ResolvedWindowPlacement(
+                CenterInWorkingArea(defaultSizing.DefaultSize, primaryWorkingArea),
+                defaultSizing.MinimumSize,
+                IsMaximized: false,
+                RestoredFromSaved: false);
+        }
+
+        var targetSizing = CalculateMainWindowSizing(deviceDpi, targetWorkArea.Size);
+        var width = Math.Clamp(savedBounds.Width, targetSizing.MinimumSize.Width, targetWorkArea.Width);
+        var height = Math.Clamp(savedBounds.Height, targetSizing.MinimumSize.Height, targetWorkArea.Height);
+        var maxX = targetWorkArea.Right - width;
+        var maxY = targetWorkArea.Bottom - height;
+        var x = maxX >= targetWorkArea.Left ? Math.Clamp(savedBounds.X, targetWorkArea.Left, maxX) : targetWorkArea.Left;
+        var y = maxY >= targetWorkArea.Top ? Math.Clamp(savedBounds.Y, targetWorkArea.Top, maxY) : targetWorkArea.Top;
+
+        return new ResolvedWindowPlacement(
+            new Rectangle(x, y, width, height),
+            targetSizing.MinimumSize,
+            saved.IsMaximized,
+            RestoredFromSaved: true);
+    }
+
+    internal static WindowPlacement? CaptureWindowPlacement(
+        FormWindowState currentState,
+        bool isVisible,
+        Rectangle currentBounds,
+        Rectangle restoreBounds,
+        Rectangle trayRestoreBounds,
+        FormWindowState trayRestoreState,
+        IReadOnlyList<Rectangle> allWorkingAreas)
+    {
+        Rectangle normalBounds;
+        bool isMaximized;
+
+        if (!isVisible || currentState == FormWindowState.Minimized)
+        {
+            isMaximized = trayRestoreState == FormWindowState.Maximized;
+            normalBounds = !trayRestoreBounds.IsEmpty
+                ? trayRestoreBounds
+                : (!restoreBounds.IsEmpty ? restoreBounds : currentBounds);
+        }
+        else if (currentState == FormWindowState.Maximized)
+        {
+            isMaximized = true;
+            normalBounds = !restoreBounds.IsEmpty
+                ? restoreBounds
+                : (!trayRestoreBounds.IsEmpty ? trayRestoreBounds : currentBounds);
+        }
+        else
+        {
+            isMaximized = false;
+            normalBounds = currentBounds;
+        }
+
+        if (normalBounds.Width <= 0 || normalBounds.Height <= 0)
+        {
+            return null;
+        }
+
+        // Guard against persisting off-screen test windows (e.g. (-15000, -15000)) or detached coordinates.
+        var intersectsAnyScreen = false;
+        foreach (var workArea in allWorkingAreas)
+        {
+            if (workArea.Width <= 0 || workArea.Height <= 0)
+            {
+                continue;
+            }
+
+            var intersection = Rectangle.Intersect(normalBounds, workArea);
+            if (intersection.Width > 0 && intersection.Height > 0)
+            {
+                intersectsAnyScreen = true;
+                break;
+            }
+        }
+
+        if (!intersectsAnyScreen)
+        {
+            return null;
+        }
+
+        return new WindowPlacement
+        {
+            X = normalBounds.X,
+            Y = normalBounds.Y,
+            Width = normalBounds.Width,
+            Height = normalBounds.Height,
+            IsMaximized = isMaximized
+        };
     }
 
     internal static TrayMenuMetrics CalculateTrayMenuMetrics(int deviceDpi) => new(

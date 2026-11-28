@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Windows.Forms;
 
 namespace Dashboard.Tests;
 
@@ -86,5 +87,133 @@ public sealed class WindowLayoutHelperTests
 
         var nearTopLeft = WindowLayoutHelper.CalculateTrayMenuLocation(new Point(0, 0), menuSize, workArea, 12);
         Assert.Equal(new Point(12, 12), nearTopLeft);
+    }
+
+    [Fact]
+    public void ResolveInitialWindowPlacementFallsBackToCenteredDpiDefaultWhenMissingOrInvalid()
+    {
+        var primary = new Rectangle(0, 0, 1920, 1040);
+
+        var missing = WindowLayoutHelper.ResolveInitialWindowPlacement(null, 96, primary, [primary]);
+        Assert.False(missing.RestoredFromSaved);
+        Assert.False(missing.IsMaximized);
+        Assert.Equal(new Size(1120, 720), missing.MinimumSize);
+        Assert.Equal(new Rectangle(280, 100, 1360, 840), missing.NormalBounds);
+
+        var zeroSize = WindowLayoutHelper.ResolveInitialWindowPlacement(
+            new WindowPlacement { X = 100, Y = 100, Width = 0, Height = 800, IsMaximized = true },
+            96,
+            primary,
+            [primary]);
+        Assert.False(zeroSize.RestoredFromSaved);
+        Assert.False(zeroSize.IsMaximized);
+        Assert.Equal(new Rectangle(280, 100, 1360, 840), zeroSize.NormalBounds);
+    }
+
+    [Fact]
+    public void ResolveInitialWindowPlacementFallsBackWhenMonitorIsDisconnectedOrOverlapTooSmall()
+    {
+        var primary = new Rectangle(0, 0, 1920, 1040);
+
+        // Saved on a disconnected secondary monitor to the right.
+        var disconnected = WindowLayoutHelper.ResolveInitialWindowPlacement(
+            new WindowPlacement { X = 2100, Y = 120, Width = 1400, Height = 900, IsMaximized = false },
+            96,
+            primary,
+            [primary]);
+        Assert.False(disconnected.RestoredFromSaved);
+        Assert.Equal(new Rectangle(280, 100, 1360, 840), disconnected.NormalBounds);
+
+        // Barely intersecting (only 40px visible horizontally, below MinVisibleOverlapWidth).
+        var barelyVisible = WindowLayoutHelper.ResolveInitialWindowPlacement(
+            new WindowPlacement { X = 1880, Y = 100, Width = 1400, Height = 900, IsMaximized = false },
+            96,
+            primary,
+            [primary]);
+        Assert.False(barelyVisible.RestoredFromSaved);
+        Assert.Equal(new Rectangle(280, 100, 1360, 840), barelyVisible.NormalBounds);
+    }
+
+    [Fact]
+    public void ResolveInitialWindowPlacementRestoresOnSecondaryMonitorAndClampsOversizedBounds()
+    {
+        var primary = new Rectangle(0, 0, 1920, 1040);
+        var secondary = new Rectangle(1920, 0, 2560, 1400);
+
+        var onSecondary = WindowLayoutHelper.ResolveInitialWindowPlacement(
+            new WindowPlacement { X = 2100, Y = 120, Width = 1500, Height = 920, IsMaximized = true },
+            96,
+            primary,
+            [primary, secondary]);
+        Assert.True(onSecondary.RestoredFromSaved);
+        Assert.True(onSecondary.IsMaximized);
+        Assert.Equal(new Rectangle(2100, 120, 1500, 920), onSecondary.NormalBounds);
+
+        // Saved size exceeds current screen working area -> clamped to screen working area.
+        var oversized = WindowLayoutHelper.ResolveInitialWindowPlacement(
+            new WindowPlacement { X = 500, Y = 400, Width = 2400, Height = 1500, IsMaximized = false },
+            96,
+            primary,
+            [primary]);
+        Assert.True(oversized.RestoredFromSaved);
+        Assert.Equal(new Rectangle(0, 0, 1920, 1040), oversized.NormalBounds);
+
+        // Saved size smaller than minimum -> expanded to minimum and kept within working area.
+        var undersized = WindowLayoutHelper.ResolveInitialWindowPlacement(
+            new WindowPlacement { X = 1500, Y = 800, Width = 600, Height = 400, IsMaximized = false },
+            96,
+            primary,
+            [primary]);
+        Assert.True(undersized.RestoredFromSaved);
+        Assert.Equal(new Size(1120, 720), undersized.NormalBounds.Size);
+        Assert.Equal(new Point(800, 320), undersized.NormalBounds.Location);
+    }
+
+    [Fact]
+    public void CaptureWindowPlacementPreservesNormalBoundsAcrossNormalMaximizedAndTrayHiddenStates()
+    {
+        var primary = new Rectangle(0, 0, 1920, 1040);
+
+        var normal = WindowLayoutHelper.CaptureWindowPlacement(
+            FormWindowState.Normal,
+            isVisible: true,
+            currentBounds: new Rectangle(100, 80, 1400, 880),
+            restoreBounds: Rectangle.Empty,
+            trayRestoreBounds: new Rectangle(50, 50, 1360, 840),
+            trayRestoreState: FormWindowState.Normal,
+            [primary]);
+        Assert.Equal(new WindowPlacement { X = 100, Y = 80, Width = 1400, Height = 880, IsMaximized = false }, normal);
+
+        var maximized = WindowLayoutHelper.CaptureWindowPlacement(
+            FormWindowState.Maximized,
+            isVisible: true,
+            currentBounds: new Rectangle(0, 0, 1920, 1040),
+            restoreBounds: new Rectangle(120, 90, 1420, 900),
+            trayRestoreBounds: new Rectangle(50, 50, 1360, 840),
+            trayRestoreState: FormWindowState.Normal,
+            [primary]);
+        Assert.Equal(new WindowPlacement { X = 120, Y = 90, Width = 1420, Height = 900, IsMaximized = true }, maximized);
+
+        // Hidden to tray after being maximized: should persist tray restore normal bounds + maximized flag.
+        var hiddenFromMaximized = WindowLayoutHelper.CaptureWindowPlacement(
+            FormWindowState.Minimized,
+            isVisible: false,
+            currentBounds: new Rectangle(-32000, -32000, 160, 28),
+            restoreBounds: new Rectangle(120, 90, 1420, 900),
+            trayRestoreBounds: new Rectangle(120, 90, 1420, 900),
+            trayRestoreState: FormWindowState.Maximized,
+            [primary]);
+        Assert.Equal(new WindowPlacement { X = 120, Y = 90, Width = 1420, Height = 900, IsMaximized = true }, hiddenFromMaximized);
+
+        // Off-screen test window should not be persisted.
+        var offscreen = WindowLayoutHelper.CaptureWindowPlacement(
+            FormWindowState.Normal,
+            isVisible: true,
+            currentBounds: new Rectangle(-15000, -15000, 1360, 840),
+            restoreBounds: Rectangle.Empty,
+            trayRestoreBounds: new Rectangle(-15000, -15000, 1360, 840),
+            trayRestoreState: FormWindowState.Normal,
+            [primary]);
+        Assert.Null(offscreen);
     }
 }

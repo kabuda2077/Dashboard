@@ -120,4 +120,57 @@ public sealed class AppSettingsTests : TemporaryDirectoryTest
     public void ApiUrlsCannotContainCredentialsOrNonWebProtocols(string url) =>
         Assert.Throws<ArgumentException>(() => SettingsStore.NormalizeApiUrl(url));
 
+    [Fact]
+    public async Task WindowPlacementPersistsAndReloadsCleanlyAndExistingV2WithoutItLoadsAsNull()
+    {
+        var store = new SettingsStore(_directory, new Protector());
+        Assert.Null(store.Current.WindowPlacement);
+
+        var placement = new WindowPlacement { X = 120, Y = 80, Width = 1440, Height = 900, IsMaximized = true };
+        await store.SaveWindowPlacementAsync(placement);
+        Assert.Equal(placement, store.Current.WindowPlacement);
+
+        var reloaded = new SettingsStore(_directory, new Protector());
+        Assert.Equal(placement, reloaded.Current.WindowPlacement);
+
+        // Removing the optional windowPlacement property simulates an older v2 settings.json.
+        var path = Path.Combine(_directory, "settings.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        node.AsObject().Remove("windowPlacement");
+        File.WriteAllText(path, node.ToJsonString());
+
+        var legacyV2 = new SettingsStore(_directory, new Protector());
+        Assert.Null(legacyV2.Current.WindowPlacement);
+    }
+
+    [Theory]
+    [InlineData("{\"x\":10,\"y\":20,\"width\":-100,\"height\":0,\"isMaximized\":true}")]
+    [InlineData("{\"x\":2147483647,\"y\":20,\"width\":1200,\"height\":800,\"isMaximized\":false}")]
+    [InlineData("{\"x\":10,\"y\":20,\"width\":50000,\"height\":800,\"isMaximized\":false}")]
+    public void InvalidWindowPlacementDimensionsOrExtremeCoordsFallBackToNullWithoutFailingLoad(string placementJson)
+    {
+        _ = new SettingsStore(_directory, new Protector());
+        var path = Path.Combine(_directory, "settings.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        node.AsObject()["windowPlacement"] = System.Text.Json.Nodes.JsonNode.Parse(placementJson);
+        File.WriteAllText(path, node.ToJsonString());
+
+        var loaded = new SettingsStore(_directory, new Protector());
+        Assert.Null(loaded.Current.WindowPlacement);
+    }
+
+    [Fact]
+    public void UnknownFieldsInsideWindowPlacementAreStillRejected()
+    {
+        _ = new SettingsStore(_directory, new Protector());
+        var path = Path.Combine(_directory, "settings.json");
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        node.AsObject()["windowPlacement"] = System.Text.Json.Nodes.JsonNode.Parse("{\"x\":10,\"y\":20,\"width\":1200,\"height\":800,\"isMaximized\":false,\"unexpected\":1}");
+        var original = node.ToJsonString();
+        File.WriteAllText(path, original);
+
+        Assert.Throws<AppSettingsLoadException>(() => new SettingsStore(_directory, new Protector()));
+        Assert.Equal(original, File.ReadAllText(path));
+    }
+
 }

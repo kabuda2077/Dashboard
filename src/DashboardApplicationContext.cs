@@ -437,7 +437,11 @@ internal sealed class DashboardApplicationContext : ApplicationContext
         HostOperationLogger.Diagnostic("window-lifecycle", "context exit requested; awaiting host shutdown.");
         _trayMenu?.Close();
         _trayIcon.Visible = false;
-        if (_mainForm is { IsDisposed: false } mainForm) mainForm.Enabled = false;
+        if (_mainForm is { IsDisposed: false } mainForm)
+        {
+            mainForm.Enabled = false;
+            await mainForm.PersistWindowPlacementAsync();
+        }
         await CompleteExitAsync(
             _host.ShutdownAsync,
             _host.RetryCoreShutdownAsync,

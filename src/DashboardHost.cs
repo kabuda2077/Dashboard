@@ -578,6 +578,36 @@ internal sealed class DashboardHost : IDisposable
         }
         PublishState();
     }
+
+    internal async Task SaveWindowPlacementAsync(WindowPlacement placement, CancellationToken token = default)
+    {
+        if (IsClosing)
+        {
+            return;
+        }
+
+        try
+        {
+            await _settings.SaveWindowPlacementAsync(placement, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested || IsClosing)
+        {
+        }
+        catch (Exception error)
+        {
+            HostOperationLogger.Error("settings", "Failed to persist window placement.", error);
+        }
+    }
+
+    internal Task SaveWindowPlacementTrackedAsync(WindowPlacement? placement)
+    {
+        if (placement is null || IsClosing)
+        {
+            return Task.CompletedTask;
+        }
+
+        return _tasks.Run(token => SaveWindowPlacementAsync(placement, token));
+    }
     private void OnNetworkAddressChanged(object? sender, EventArgs args) => NotifyNetworkChanged();
     internal void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs args)
     {
