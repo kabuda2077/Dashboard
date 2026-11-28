@@ -1,13 +1,8 @@
-export const LATENCY_URLS = {
-  bilibili: 'https://www.bilibili.com/robots.txt',
-  tencent: 'https://www.qq.com/robots.txt',
-  taobao: 'https://www.taobao.com/robots.txt',
-  github: 'https://github.com/robots.txt',
-  cloudflare: 'https://cp.cloudflare.com/generate_204',
-  google: 'https://www.google.com/generate_204',
-  telegram: 'https://telegram.org/robots.txt',
-  youtube: 'https://www.youtube.com/generate_204',
-} as const
+import { LATENCY_TARGET_DEFINITIONS, type LatencyTargetId } from '@/constant/diagnosticTargets'
+
+export const LATENCY_URLS = Object.fromEntries(
+  LATENCY_TARGET_DEFINITIONS.map(({ id, url }) => [id, url]),
+) as Record<LatencyTargetId, string>
 
 // Time to response headers through the WebView's current network path, not ICMP
 // or node URL-test latency. Opaque responses cannot establish HTTP status/unlock.

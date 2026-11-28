@@ -1,4 +1,6 @@
+import { LATENCY_TARGET_IDS, ROUTING_TARGET_IDS } from '@/constant/diagnosticTargets'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import diagnosticTargetsWire from '../../../tests/fixtures/bridge-v2/diagnostic-targets.json'
 import routingWire from '../../../tests/fixtures/bridge-v2/routing.json'
 import { makeHostSnapshot, startMockHost } from './hostFixture'
 beforeEach(() => vi.resetModules())
@@ -68,4 +70,12 @@ it('closed documents reject pending work and cannot reinstall the receiver', asy
   expect(await waiting).toBeInstanceOf(Error)
   await expect(host.bridge.requestHost({ type: 'requestState' })).rejects.toThrow()
   expect(host.add).toHaveBeenCalledTimes(1)
+})
+
+it('keeps frontend latency and routing diagnostic target ids aligned with the host', () => {
+  expect([...LATENCY_TARGET_IDS].sort()).toEqual(diagnosticTargetsWire.latencyIds)
+  expect([...ROUTING_TARGET_IDS].sort()).toEqual(diagnosticTargetsWire.routingIds)
+  expect(routingWire.result.routing.map(({ id }) => id).sort()).toEqual(
+    diagnosticTargetsWire.routingIds,
+  )
 })

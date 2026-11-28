@@ -4,6 +4,7 @@ import {
   hostState,
   type RoutingProbeResult,
 } from '@/composables/hostBridge'
+import { ROUTING_TARGET_DEFINITIONS } from '@/constant/diagnosticTargets'
 import { backendSessionReady } from '@/helper/backendSession'
 import {
   captureNetworkDiagnosticsTask,
@@ -31,55 +32,11 @@ export type RoutingTarget = {
   checking: Ref<boolean>
 }
 
-export const routingTargets: RoutingTarget[] = [
-  { id: 'alibaba', name: 'Alibaba', url: 'https://www.aliyun.com/robots.txt', region: 'domestic' },
-  {
-    id: 'bilibili',
-    name: 'Bilibili',
-    url: 'https://www.bilibili.com/robots.txt',
-    region: 'domestic',
-  },
-  {
-    id: 'youtube',
-    name: 'YouTube',
-    url: 'https://www.youtube.com/robots.txt',
-    region: 'international',
-  },
-  {
-    id: 'google',
-    name: 'Google',
-    url: 'https://www.google.com/robots.txt',
-    region: 'international',
-  },
-  {
-    id: 'telegram',
-    name: 'Telegram',
-    url: 'https://telegram.org/robots.txt',
-    region: 'international',
-  },
-  {
-    id: 'cloudflare',
-    name: 'Cloudflare',
-    url: 'https://www.cloudflare.com/cdn-cgi/trace',
-    region: 'international',
-  },
-  {
-    id: 'chatgpt',
-    name: 'ChatGPT',
-    url: 'https://chatgpt.com/robots.txt',
-    region: 'international',
-  },
-  {
-    id: 'github',
-    name: 'GitHub',
-    url: 'https://github.com/robots.txt',
-    region: 'international',
-  },
-].map((target) => ({
+export const routingTargets: RoutingTarget[] = ROUTING_TARGET_DEFINITIONS.map((target) => ({
   ...target,
   result: ref<RoutingResult>({ status: 'idle' }),
   checking: ref(false),
-})) as RoutingTarget[]
+}))
 
 export const isTestingRouting = ref(false)
 type Batch = {
