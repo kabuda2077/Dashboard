@@ -16,7 +16,7 @@ internal static class CoreApiProbe
     {
         using var connection = new CoreApiConnection(processId, ownsProcess, requireOwnership: false);
         var result = await ProbeAsync(connection.Client, apiUrl, secret, requestTimeout, totalTimeout, retryDelay, cancellationToken, configStabilityWindow, coreKind).ConfigureAwait(false);
-        return result with { IsManaged = result.Status == "ready" && connection.IsManaged };
+        return result with { IsManaged = result.Status == HostApiStatus.Ready && connection.IsManaged };
     }
 
     internal static async Task<CoreApiStatus> ProbeAsync(HttpClient client, string apiUrl, string secret,
@@ -40,7 +40,7 @@ internal static class CoreApiProbe
                 using var request = new HttpRequestMessage(HttpMethod.Get, $"{apiUrl.TrimEnd('/')}/{(version is null ? "version" : "configs")}");
                 if (!string.IsNullOrEmpty(secret))
                 {
-                    if (!AuthenticationHeaderValue.TryParse("Bearer " + secret, out var authorization)) return new("unauthorized", "");
+                    if (!AuthenticationHeaderValue.TryParse("Bearer " + secret, out var authorization)) return new(HostApiStatus.Unauthorized, "");
                     request.Headers.Authorization = authorization;
                 }
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(budget.Token);
@@ -50,7 +50,7 @@ internal static class CoreApiProbe
                 {
                     using var response = await client.SendAsync(request, attempt.Token).ConfigureAwait(false);
                     if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                        return new("unauthorized", "");
+                        return new(HostApiStatus.Unauthorized, "");
                     if (response.IsSuccessStatusCode)
                     {
                         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(attempt.Token).ConfigureAwait(false));
@@ -77,7 +77,7 @@ internal static class CoreApiProbe
                     {
                         // Only a later successful observation can complete the monotonic stability window.
                         if (Stopwatch.GetElapsedTime(stableSince) >= stabilityWindow)
-                            return new("ready", version!);
+                            return new(HostApiStatus.Ready, version!);
                     }
                     else stableSince = Stopwatch.GetTimestamp();
                 }
@@ -85,7 +85,7 @@ internal static class CoreApiProbe
                 await Task.Delay(pollDelay, budget.Token).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new("unreachable", ""); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new(HostApiStatus.Unreachable, ""); }
     }
 
     private static JsonObject? RuntimeConfigSnapshot(JsonElement root, CoreKind coreKind)

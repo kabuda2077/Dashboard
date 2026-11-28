@@ -36,25 +36,163 @@ internal sealed record HostRequest
     public NetworkDiagnosticsSnapshot? NetworkDiagnostics { get; init; }
 }
 
+internal static class HostCommandType
+{
+    public const string SaveProfile = "saveProfile";
+    public const string Start = "start";
+    public const string Restart = "restart";
+    public const string SwitchCore = "switchCore";
+    public const string Stop = "stop";
+    public const string UpgradeCore = "upgradeCore";
+    public const string CompleteSetup = "completeSetup";
+    public const string SetDesktopOption = "setDesktopOption";
+    public const string SaveDashboardPreferences = "saveDashboardPreferences";
+    public const string RefreshCoreMetadata = "refreshCoreMetadata";
+    public const string CacheProxyIcons = "cacheProxyIcons";
+    public const string TestRouting = "testRouting";
+    public const string GetNetworkDiagnostics = "getNetworkDiagnostics";
+    public const string SetNetworkDiagnostics = "setNetworkDiagnostics";
+    public const string Bootstrap = "bootstrap";
+    public const string RequestState = "requestState";
+    public const string ChooseCoreFile = "chooseCoreFile";
+    public const string ChooseConfigFile = "chooseConfigFile";
+    public const string OpenCoreLocation = "openCoreLocation";
+    public const string OpenConfigLocation = "openConfigLocation";
+    public const string CheckAppUpdate = "checkAppUpdate";
+    public const string OpenAppRelease = "openAppRelease";
+    public const string OpenCoreRepository = "openCoreRepository";
+    public const string OpenCoreRelease = "openCoreRelease";
+    public const string WindowDrag = "windowDrag";
+    public const string WindowResize = "windowResize";
+    public const string WindowToggleMaximize = "windowToggleMaximize";
+    public const string WindowMinimize = "windowMinimize";
+    public const string WindowClose = "windowClose";
+    public const string RequestWindowState = "requestWindowState";
+    public const string Performance = "performance";
+    public const string PreferencesFlushed = "preferencesFlushed";
+}
+
+internal static class HostCommandStatus
+{
+    public const string Completed = "completed";
+    public const string Rejected = "rejected";
+    public const string Failed = "failed";
+    public const string Cancelled = "cancelled";
+    public const string ElevationRequired = "elevationRequired";
+}
+
+internal static class HostResultCode
+{
+    public const string Completed = "completed";
+    public const string Cancelled = "cancelled";
+    public const string ElevationRequired = "elevationRequired";
+    public const string Closing = "closing";
+    public const string Busy = "busy";
+    public const string UnknownCommand = "unknownCommand";
+    public const string InvalidInput = "invalidInput";
+    public const string MissingDraft = "missingDraft";
+    public const string StaleRevision = "staleRevision";
+    public const string StaleRuntime = "staleRuntime";
+    public const string StaleSession = "staleSession";
+    public const string AlreadyRunning = "alreadyRunning";
+    public const string WrongCore = "wrongCore";
+    public const string ApiNotReady = "apiNotReady";
+    public const string ApiNotManaged = "apiNotManaged";
+    public const string RestartRequired = "restartRequired";
+    public const string CredentialRecoveryRequired = "credentialRecoveryRequired";
+    public const string OperationFailed = "operationFailed";
+    public const string SaveFailed = "saveFailed";
+    public const string ProcessStarted = "processStarted";
+    public const string ProcessStartFailed = "processStartFailed";
+    public const string Stopped = "stopped";
+    public const string ProfileSaved = "profileSaved";
+    public const string SetupCompleted = "setupCompleted";
+    public const string PreferencesSaved = "preferencesSaved";
+    public const string OptionSaved = "optionSaved";
+    public const string FileSelected = "fileSelected";
+    public const string IconsQueued = "iconsQueued";
+    public const string RoutingTested = "routingTested";
+    public const string RoutingProbeFailed = "routingProbeFailed";
+    public const string NetworkDiagnosticsLoaded = "networkDiagnosticsLoaded";
+    public const string NetworkDiagnosticsSaved = "networkDiagnosticsSaved";
+    public const string AlreadyLatest = "alreadyLatest";
+    public const string Upgraded = "upgraded";
+    public const string UpgradeUnconfirmed = "upgradeUnconfirmed";
+    public const string ManualCoreUpdate = "manualCoreUpdate";
+    public const string UnknownCoreSource = "unknownCoreSource";
+    public const string AutostartFailed = "autostartFailed";
+    public const string AutostartNotSaved = "autostartNotSaved";
+    public const string AutostartRollbackFailed = "autostartRollbackFailed";
+}
+
+internal static class HostApiStatus
+{
+    public const string Idle = "idle";
+    public const string Checking = "checking";
+    public const string Ready = "ready";
+    public const string Unreachable = "unreachable";
+    public const string Unauthorized = "unauthorized";
+}
+
+internal static class HostOperationState
+{
+    public const string Idle = "idle";
+}
+
+internal static class CoreUpdateModeKind
+{
+    public const string Automatic = "automatic";
+    public const string Manual = "manual";
+    public const string Unknown = "unknown";
+}
+
+internal static class DesktopOptionName
+{
+    public const string StartCoreOnLaunch = "startCoreOnLaunch";
+    public const string MinimizeToTray = "minimizeToTray";
+    public const string LightweightMode = "lightweightMode";
+    public const string Autostart = "autostart";
+}
+
+internal static class HostOutboundMessageType
+{
+    public const string CommandResult = "commandResult";
+    public const string Bootstrap = "bootstrap";
+    public const string State = "state";
+    public const string RuntimeState = "runtimeState";
+    public const string Notice = "notice";
+    public const string WindowState = "windowState";
+    public const string LogAppend = "logAppend";
+    public const string IconCacheUpdated = "iconCacheUpdated";
+    public const string AppUpdateResult = "appUpdateResult";
+    public const string FlushPreferences = "flushPreferences";
+}
+
 internal sealed record CommandResult(string Status, string Code, string? Message = null,
     bool Saved = false, string? Path = null, IReadOnlyList<RoutingProbeResult>? Routing = null,
     NetworkDiagnosticsSnapshot? NetworkDiagnostics = null)
 {
-    public static CommandResult Completed(string code = "completed", bool saved = false) => new("completed", code, Saved: saved);
-    public static CommandResult Rejected(string code) => new("rejected", code);
-    public static CommandResult Failed(string code, string? message = null, bool saved = false) => new("failed", code, message, saved);
+    public static CommandResult Completed(string code = HostResultCode.Completed, bool saved = false) =>
+        new(HostCommandStatus.Completed, code, Saved: saved);
+    public static CommandResult Rejected(string code) => new(HostCommandStatus.Rejected, code);
+    public static CommandResult Failed(string code, string? message = null, bool saved = false) =>
+        new(HostCommandStatus.Failed, code, message, saved);
+    public static CommandResult Cancelled(bool saved = false) =>
+        new(HostCommandStatus.Cancelled, HostResultCode.Cancelled, Saved: saved);
+    public static CommandResult ElevationRequired(bool saved = false) =>
+        new(HostCommandStatus.ElevationRequired, HostResultCode.ElevationRequired, Saved: saved);
 }
 
 internal sealed record HostReply(string RequestId, CommandResult Result, DashboardState State)
 {
-    public string Type { get; } = "commandResult";
+    public string Type { get; } = HostOutboundMessageType.CommandResult;
     public int ProtocolVersion { get; } = HostBridgeJson.ProtocolVersion;
 }
 
 internal sealed record BootstrapReply(string RequestId, DashboardState State,
     IReadOnlyDictionary<string, string> Preferences)
 {
-    public string Type { get; } = "bootstrap";
+    public string Type { get; } = HostOutboundMessageType.Bootstrap;
     public int ProtocolVersion { get; } = HostBridgeJson.ProtocolVersion;
 }
 
@@ -70,18 +208,18 @@ internal record DashboardRuntimeState
     public long NetworkRevision { get; init; }
     public string CoreTitle { get; init; } = "";
     public string CoreVersion { get; init; } = "";
-    public string CoreUpdateMode { get; init; } = "unknown";
+    public string CoreUpdateMode { get; init; } = CoreUpdateModeKind.Unknown;
     public string CoreReleaseUrl { get; init; } = "";
-    public string ApiStatus { get; init; } = "idle";
+    public string ApiStatus { get; init; } = HostApiStatus.Idle;
     public bool ApiIsManaged { get; init; }
     public string ApiUrl { get; init; } = "";
     public string Secret { get; init; } = "";
     public bool SecretDecryptionFailed { get; init; }
-    public string Operation { get; init; } = "idle";
+    public string Operation { get; init; } = HostOperationState.Idle;
     public bool RequiresRestart { get; init; }
     public bool CanUpgradeCore { get; init; }
-    public bool IsCoreUpgrading => Operation == "upgradeCore";
-    public bool IsCoreSwitching => Operation == "switchCore";
+    public bool IsCoreUpgrading => Operation == HostCommandType.UpgradeCore;
+    public bool IsCoreSwitching => Operation == HostCommandType.SwitchCore;
     public bool IsWindowMaximized { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)] public bool? ReadOnlyTunEnabled { get; init; }
 }
@@ -108,14 +246,22 @@ internal sealed record DashboardState
 
 internal static class HostOutboundMessage
 {
-    public static object StateMessage(DashboardState state) => new { protocolVersion = 2, type = "state", state };
-    public static object Runtime(DashboardRuntimeState runtimeState) => new { protocolVersion = 2, type = "runtimeState", runtimeState };
-    public static object Notice(string message, string severity = "info", string code = "notice") => new { protocolVersion = 2, type = "notice", message, severity, code };
-    public static object WindowState(bool isMaximized) => new { protocolVersion = 2, type = "windowState", isMaximized };
-    public static object LogAppend(string logText) => new { protocolVersion = 2, type = "logAppend", logText };
-    public static object IconCacheUpdated(IReadOnlyDictionary<string, string> iconCacheMap) => new { protocolVersion = 2, type = "iconCacheUpdated", iconCacheMap };
+    public static object StateMessage(DashboardState state) =>
+        new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.State, state };
+    public static object Runtime(DashboardRuntimeState runtimeState) =>
+        new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.RuntimeState, runtimeState };
+    public static object Notice(string message, string severity = "info", string code = "notice") =>
+        new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.Notice, message, severity, code };
+    public static object WindowState(bool isMaximized) =>
+        new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.WindowState, isMaximized };
+    public static object LogAppend(string logText) =>
+        new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.LogAppend, logText };
+    public static object IconCacheUpdated(IReadOnlyDictionary<string, string> iconCacheMap) =>
+        new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.IconCacheUpdated, iconCacheMap };
     public static object AppUpdateResult(string result, bool manual, string? currentVersion = null, string? latestVersion = null) =>
-        new { protocolVersion = 2, type = "appUpdateResult", result, manual, currentVersion, latestVersion };
+        new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.AppUpdateResult, result, manual, currentVersion, latestVersion };
+    public static object FlushPreferences(string requestId) =>
+        new { protocolVersion = HostBridgeJson.ProtocolVersion, type = HostOutboundMessageType.FlushPreferences, requestId };
 }
 
 internal static class AppUpdateResultKind
