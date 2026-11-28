@@ -56,12 +56,19 @@ public sealed class HostBridgeMessagesTests
     [Fact]
     public void RoutingReplyUsesProductionSerializerAndOmitsUnknownAndDirectNodeFields()
     {
-        var state = new DashboardState {
+        var state = new DashboardState
+        {
             Profiles = Enum.GetValues<CoreKind>().ToDictionary(AppSettings.WireKind, kind =>
                 new CoreProfileState(0, $"C:/Dashboard/{AppSettings.WireKind(kind)}.exe", "C:/Dashboard/config", "http://127.0.0.1:9090", "", false)),
-            Runtime = new() {
-                CoreType = CoreKind.Mihomo, IsRunning = true, ProcessId = 12345, RuntimeEpoch = 1,
-                ApiStatus = "ready", ApiIsManaged = true, ApiUrl = "http://127.0.0.1:9090"
+            Runtime = new()
+            {
+                CoreType = CoreKind.Mihomo,
+                IsRunning = true,
+                ProcessId = 12345,
+                RuntimeEpoch = 1,
+                ApiStatus = "ready",
+                ApiIsManaged = true,
+                ApiUrl = "http://127.0.0.1:9090"
             }
         };
         RoutingProbeResult[] rows = [

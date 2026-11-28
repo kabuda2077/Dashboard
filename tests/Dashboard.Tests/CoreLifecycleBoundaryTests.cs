@@ -5,7 +5,9 @@ public sealed class CoreLifecycleBoundaryTests : TemporaryDirectoryTest
     private string _directory => TestRoot;
     private static HostRequest Save(CoreProfile profile, long revision = 0) => new()
     {
-        Type = "saveProfile", CoreType = CoreKind.Mihomo, ExpectedRevision = revision,
+        Type = "saveProfile",
+        CoreType = CoreKind.Mihomo,
+        ExpectedRevision = revision,
         Draft = new() { ExePath = profile.ExePath, ConfigPath = profile.ConfigPath, ApiUrl = profile.ApiUrl }
     };
 
@@ -91,7 +93,8 @@ public sealed class CoreLifecycleBoundaryTests : TemporaryDirectoryTest
         using var lifecycle = new CoreLifecycleController(store, process, () => false);
         var edit = new CoreProfileEdit
         {
-            ExePath = Path.Combine(_directory, "target.exe"), ConfigPath = target.ConfigPath,
+            ExePath = Path.Combine(_directory, "target.exe"),
+            ConfigPath = target.ConfigPath,
             ApiUrl = target.ApiUrl
         };
         Directory.CreateDirectory(Path.GetDirectoryName(edit.ConfigPath)!);

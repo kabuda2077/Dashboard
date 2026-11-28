@@ -125,9 +125,13 @@ public sealed class WebViewResetIntegrationTests : TemporaryDirectoryTest
                         Directory.CreateDirectory(evidence);
                         File.WriteAllText(Path.Combine(evidence, "result.json"), JsonSerializer.Serialize(new
                         {
-                            runtime, independentV2Root = true, stableProfileUnchanged = true,
-                            oldLocalStorageRemoved = true, oldIndexedDbRemoved = true,
-                            singleEbWebViewLevel = true, newUiLoaded = true,
+                            runtime,
+                            independentV2Root = true,
+                            stableProfileUnchanged = true,
+                            oldLocalStorageRemoved = true,
+                            oldIndexedDbRemoved = true,
+                            singleEbWebViewLevel = true,
+                            newUiLoaded = true,
                             sameVersionResourceChangePreservesData = true,
                             hostSettingsAndIconCacheUnchanged = true,
                             scope = "Isolated temporary data and real WebView; no installed Dashboard, core or system setting modified."
@@ -148,7 +152,8 @@ public sealed class WebViewResetIntegrationTests : TemporaryDirectoryTest
                 Application.Run(form);
             }
             catch (Exception error) { done.TrySetException(error); }
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         try { await done.Task.WaitAsync(TimeSpan.FromSeconds(110)); }

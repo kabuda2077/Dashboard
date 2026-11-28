@@ -50,52 +50,52 @@ internal sealed class SyntheticClashApi : IAsyncDisposable
     private async Task ServeAsync(TcpClient client)
     {
         using (client)
-        try
-        {
-            using var stream = client.GetStream();
-            using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, true);
-            var line = await reader.ReadLineAsync(_stop.Token) ?? "";
-            var parts = line.Split(' ');
-            if (parts.Length < 2) return;
-            var path = parts[1].Split('?')[0];
-            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync(_stop.Token)))
-            { var split = line.IndexOf(':'); if (split > 0) headers[line[..split]] = line[(split + 1)..].Trim(); }
-            Requests.AddOrUpdate(path, 1, (_, count) => count + 1);
-            if (headers.TryGetValue("Sec-WebSocket-Key", out var key))
+            try
             {
-                var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
-                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"), _stop.Token);
-                using var socket = WebSocket.CreateFromStream(stream, true, null, TimeSpan.FromSeconds(10));
-                Interlocked.Increment(ref _sockets);
-                try
+                using var stream = client.GetStream();
+                using var reader = new StreamReader(stream, Encoding.ASCII, false, 1024, true);
+                var line = await reader.ReadLineAsync(_stop.Token) ?? "";
+                var parts = line.Split(' ');
+                if (parts.Length < 2) return;
+                var path = parts[1].Split('?')[0];
+                var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                while (!string.IsNullOrEmpty(line = await reader.ReadLineAsync(_stop.Token)))
+                { var split = line.IndexOf(':'); if (split > 0) headers[line[..split]] = line[(split + 1)..].Trim(); }
+                Requests.AddOrUpdate(path, 1, (_, count) => count + 1);
+                if (headers.TryGetValue("Sec-WebSocket-Key", out var key))
                 {
-                    for (var tick = 1; !_stop.IsCancellationRequested; tick++)
+                    var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"), _stop.Token);
+                    using var socket = WebSocket.CreateFromStream(stream, true, null, TimeSpan.FromSeconds(10));
+                    Interlocked.Increment(ref _sockets);
+                    try
                     {
-                        var data = JsonSerializer.SerializeToUtf8Bytes(Response(path, tick));
-                        await socket.SendAsync(data, WebSocketMessageType.Text, true, _stop.Token);
-                        Interlocked.Increment(ref _messages);
-                        await Task.Delay(1000, _stop.Token);
+                        for (var tick = 1; !_stop.IsCancellationRequested; tick++)
+                        {
+                            var data = JsonSerializer.SerializeToUtf8Bytes(Response(path, tick));
+                            await socket.SendAsync(data, WebSocketMessageType.Text, true, _stop.Token);
+                            Interlocked.Increment(ref _messages);
+                            await Task.Delay(1000, _stop.Token);
+                        }
                     }
+                    finally { Interlocked.Decrement(ref _sockets); }
                 }
-                finally { Interlocked.Decrement(ref _sockets); }
-            }
-            else
-            {
-                var body = JsonSerializer.SerializeToUtf8Bytes(Response(path, 1));
-                var cors = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\nAccess-Control-Allow-Methods: GET, PATCH, POST, PUT, DELETE, OPTIONS\r\n";
-                var status = parts[0] == "OPTIONS" ? 200 : path switch
+                else
                 {
-                    "/configs" => ConfigStatusCode,
-                    "/upgrade" => UpgradeStatusCode,
-                    _ => 200
-                };
-                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {(status == 200 ? "OK" : "Error")}\r\n{cors}Content-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"), _stop.Token);
-                await stream.WriteAsync(body, _stop.Token);
+                    var body = JsonSerializer.SerializeToUtf8Bytes(Response(path, 1));
+                    var cors = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\nAccess-Control-Allow-Methods: GET, PATCH, POST, PUT, DELETE, OPTIONS\r\n";
+                    var status = parts[0] == "OPTIONS" ? 200 : path switch
+                    {
+                        "/configs" => ConfigStatusCode,
+                        "/upgrade" => UpgradeStatusCode,
+                        _ => 200
+                    };
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {(status == 200 ? "OK" : "Error")}\r\n{cors}Content-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n"), _stop.Token);
+                    await stream.WriteAsync(body, _stop.Token);
+                }
             }
-        }
-        catch (Exception error) when (_stop.IsCancellationRequested || error is IOException or WebSocketException or SocketException) { }
-        catch (Exception error) { Errors.Enqueue(error.ToString()); }
+            catch (Exception error) when (_stop.IsCancellationRequested || error is IOException or WebSocketException or SocketException) { }
+            catch (Exception error) { Errors.Enqueue(error.ToString()); }
     }
     private object Response(string path, int tick) => path switch
     {
@@ -120,8 +120,13 @@ internal sealed class SyntheticClashApi : IAsyncDisposable
     }
     private object[] Connections(int tick) => Enumerable.Range(0, Rows).Select(i => (object)new
     {
-        id = "fixture-" + i, upload = (long)tick * (i + 1), download = (long)tick * (i + 1) * 2,
-        start = "2026-09-01T00:00:00Z", chains = new[] { "Node-0", "Group-0" }, rule = "MATCH", rulePayload = "",
+        id = "fixture-" + i,
+        upload = (long)tick * (i + 1),
+        download = (long)tick * (i + 1) * 2,
+        start = "2026-09-01T00:00:00Z",
+        chains = new[] { "Node-0", "Group-0" },
+        rule = "MATCH",
+        rulePayload = "",
         metadata = new { network = "tcp", type = "HTTP", sourceIP = "192.0.2.1", sourcePort = "10000", destinationIP = "198.51.100.1", destinationPort = "443", host = "fixture.example", process = "fixture.exe" }
     }).ToArray();
     public async ValueTask DisposeAsync()

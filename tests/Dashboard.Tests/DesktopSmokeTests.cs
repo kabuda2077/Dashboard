@@ -1,6 +1,6 @@
-using Microsoft.Web.WebView2.WinForms;
 using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace Dashboard.Tests;
 
@@ -20,7 +20,9 @@ public sealed class DesktopSmokeTests : TemporaryDirectoryTest
         var initial = new SettingsStore(root);
         await initial.SavePreferencesAsync(new Dictionary<string, string>
         {
-            ["config/language"] = language, ["config/default-theme"] = theme, ["config/auto-theme"] = "false"
+            ["config/language"] = language,
+            ["config/default-theme"] = theme,
+            ["config/auto-theme"] = "false"
         });
         var manualCore = Path.Combine(root, "manual-core.exe");
         var manualConfig = Path.Combine(root, "manual-config.yaml");
@@ -141,8 +143,14 @@ public sealed class DesktopSmokeTests : TemporaryDirectoryTest
                     {
                         foreach (var type in new[] { "keyDown", "keyUp" })
                             await View()!.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
-                                JsonSerializer.Serialize(new { type, key, code, windowsVirtualKeyCode = virtualKey,
-                                    text = type == "keyDown" && key == "Enter" ? "\r" : "" }));
+                                JsonSerializer.Serialize(new
+                                {
+                                    type,
+                                    key,
+                                    code,
+                                    windowsVirtualKeyCode = virtualKey,
+                                    text = type == "keyDown" && key == "Enter" ? "\r" : ""
+                                }));
                     }
                     await Key("Tab", "Tab", 9);
                     await Script("document.querySelector('[data-testid=settings-toggle]').focus({preventScroll:true}); true");
@@ -198,7 +206,8 @@ public sealed class DesktopSmokeTests : TemporaryDirectoryTest
             timer.Tick += (_, _) => { completion.TrySetException(new TimeoutException("Production window smoke deadline expired.")); form.CloseForApplicationExit(); };
             timer.Start();
             Application.Run(form);
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         try { await completion.Task.WaitAsync(TimeSpan.FromSeconds(130)); }

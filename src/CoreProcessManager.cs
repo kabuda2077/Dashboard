@@ -603,7 +603,8 @@ public sealed class CoreProcessManager : IDisposable
                 {
                     if (IsRunning) return;
                     DisposeProcessJob();
-                }),
+                }
+            ),
                 ("Exited core process", () => exitedProcess?.Dispose()));
         }
     }

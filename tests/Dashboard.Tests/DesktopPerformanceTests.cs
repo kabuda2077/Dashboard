@@ -62,7 +62,7 @@ public sealed class DesktopPerformanceTests
                 {
                     var deadline = DateTime.UtcNow.AddSeconds(seconds);
                     while (!await condition())
-                    { if(DateTime.UtcNow > deadline) throw new TimeoutException("Measurement condition timed out at " + View()?.CoreWebView2?.Source); await Task.Delay(25); }
+                    { if (DateTime.UtcNow > deadline) throw new TimeoutException("Measurement condition timed out at " + View()?.CoreWebView2?.Source); await Task.Delay(25); }
                 }
                 object Memory()
                 {
@@ -158,15 +158,19 @@ public sealed class DesktopPerformanceTests
                 using var timer = new System.Windows.Forms.Timer { Interval = 150000 };
                 timer.Tick += (_, _) => { done.TrySetException(new TimeoutException("Measurement watchdog.")); form.CloseForApplicationExit(); };
                 timer.Start(); Application.Run(form);
-            }) { IsBackground = true };
+            })
+            { IsBackground = true };
             thread.SetApartmentState(ApartmentState.STA); thread.Start();
             try { await done.Task.WaitAsync(TimeSpan.FromSeconds(160)); }
             finally { Assert.True(thread.Join(TimeSpan.FromSeconds(30))); }
         }
         var output = Environment.GetEnvironmentVariable("DASHBOARD_PERFORMANCE_REPORT") ?? Path.Combine(TestDirectory.ReportDirectory("performance-v2"), "desktop.json");
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new {
-            measuredAt = DateTimeOffset.UtcNow, configuration = typeof(MainForm).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "unknown", framework = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+        await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new
+        {
+            measuredAt = DateTimeOffset.UtcNow,
+            configuration = typeof(MainForm).Assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration ?? "unknown",
+            framework = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
             hostAssemblySha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(typeof(MainForm).Assembly.Location))),
             uiManifestSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(repository.FullName, "resources", "dashboard", ".vite", "manifest.json")))),
             scope = "Production host/MainForm in a fresh testhost process, real WebView, isolated real mihomo with deterministic synthetic API data. Host totals include test harness. Working-set sums may double-count shared pages. 25ms polling quantizes readiness; offscreen rendering is not physical display FPS. Cold recreate invokes production disposal directly; a separate accelerated real-timer test checks the 60-second production default and idle lifecycle.",

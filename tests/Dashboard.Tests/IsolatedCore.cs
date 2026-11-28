@@ -45,8 +45,10 @@ internal sealed class IsolatedCore : IAsyncDisposable
             ? $"mixed-port: 0\nexternal-controller: 127.0.0.1:{port}\nmode: rule\nlog-level: info\nproxies: []\nproxy-groups: []\nrules: ['MATCH,DIRECT']\n"
             : JsonSerializer.Serialize(new
             {
-                log = new { level = "info" }, inbounds = Array.Empty<object>(),
-                outbounds = new[] { new { type = "direct", tag = "direct" } }, route = new { final = "direct" },
+                log = new { level = "info" },
+                inbounds = Array.Empty<object>(),
+                outbounds = new[] { new { type = "direct", tag = "direct" } },
+                route = new { final = "direct" },
                 experimental = new { clash_api = new { external_controller = $"127.0.0.1:{port}", default_mode = "rule" } }
             }));
         await fixture.Store.UpdateProfileAsync(kind, 0, new() { ExePath = executable, ConfigPath = config, ApiUrl = apiOverride ?? $"http://127.0.0.1:{port}" });

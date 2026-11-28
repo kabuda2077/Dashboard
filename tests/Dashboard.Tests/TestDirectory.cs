@@ -57,8 +57,11 @@ internal sealed class TestDirectory : IDisposable, IAsyncDisposable
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(CleanupFailureReport)!);
         File.WriteAllText(CleanupFailureReport, JsonSerializer.Serialize(new
         {
-            path = Path, recordedAt = DateTimeOffset.UtcNow, processId = Environment.ProcessId,
-            error = last!.ToString(), action = "Directory retained; release its owner before retrying cleanup."
+            path = Path,
+            recordedAt = DateTimeOffset.UtcNow,
+            processId = Environment.ProcessId,
+            error = last!.ToString(),
+            action = "Directory retained; release its owner before retrying cleanup."
         }, new JsonSerializerOptions { WriteIndented = true }));
         throw new IOException($"Test cleanup failed: {Path}. Details: {CleanupFailureReport}", last);
     }

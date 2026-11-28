@@ -6,17 +6,19 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
 {
     private static HostMessageRouter Router(List<string> calls, Func<HostRequest, Task<CommandResult>>? execute = null,
         Func<IReadOnlyDictionary<string, string>>? preferences = null) => new(new()
-    {
-        ExecuteAsync = execute ?? (request => { calls.Add(request.Type); return Task.FromResult(CommandResult.Completed()); }),
-        BuildState = () => new(), Preferences = preferences ?? (() => new Dictionary<string, string>()),
-        ChooseFile = (_, _) => { calls.Add("choose"); return "C:/chosen.exe"; },
-        OpenLocation = (_, _) => calls.Add("location"),
-        WindowCommand = (type, _) => calls.Add(type),
-        CheckAppUpdateAsync = () => { calls.Add("check"); return Task.CompletedTask; },
-        OpenAppRelease = () => calls.Add("release"), OpenCoreRepository = () => calls.Add("repository"),
-        OpenCoreRelease = () => calls.Add("core-release"),
-        RequestElevation = () => calls.Add("elevation")
-    });
+        {
+            ExecuteAsync = execute ?? (request => { calls.Add(request.Type); return Task.FromResult(CommandResult.Completed()); }),
+            BuildState = () => new(),
+            Preferences = preferences ?? (() => new Dictionary<string, string>()),
+            ChooseFile = (_, _) => { calls.Add("choose"); return "C:/chosen.exe"; },
+            OpenLocation = (_, _) => calls.Add("location"),
+            WindowCommand = (type, _) => calls.Add(type),
+            CheckAppUpdateAsync = () => { calls.Add("check"); return Task.CompletedTask; },
+            OpenAppRelease = () => calls.Add("release"),
+            OpenCoreRepository = () => calls.Add("repository"),
+            OpenCoreRelease = () => calls.Add("core-release"),
+            RequestElevation = () => calls.Add("elevation")
+        });
 
     [Fact]
     public async Task BootstrapWaitsForEveryPreviouslyAcceptedSaveButNotLaterSaves()
@@ -26,7 +28,9 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
         var router = Router(new(), _ => writes[nextWrite++].Task);
         Task Save(string id) => router.RouteAsync(JsonSerializer.Serialize(new
         {
-            protocolVersion = 2, type = "saveDashboardPreferences", requestId = id,
+            protocolVersion = 2,
+            type = "saveDashboardPreferences",
+            requestId = id,
             preferences = new Dictionary<string, string> { ["config/theme"] = id }
         }), _ => { });
         var first = Save("first");
@@ -128,8 +132,15 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
     {
         var calls = new List<string>();
         var router = Router(calls);
-        var command = new HostRequest { ProtocolVersion = 2, Type = "cacheProxyIcons", RequestId = "icons",
-            CoreType = CoreKind.Mihomo, ExpectedRuntimeEpoch = 1, IconUrls = ["https://fixture.example/google.png"] };
+        var command = new HostRequest
+        {
+            ProtocolVersion = 2,
+            Type = "cacheProxyIcons",
+            RequestId = "icons",
+            CoreType = CoreKind.Mihomo,
+            ExpectedRuntimeEpoch = 1,
+            IconUrls = ["https://fixture.example/google.png"]
+        };
         await router.RouteAsync(HostBridgeJson.Serialize(command), _ => { });
         Assert.Equal(["cacheProxyIcons"], calls);
         Assert.Throws<ArgumentException>(() => HostMessageRouter.Parse(HostBridgeJson.Serialize(command with
@@ -146,7 +157,9 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
         var replies = new List<object>();
         await Router(calls).RouteAsync(JsonSerializer.Serialize(new
         {
-            protocolVersion = 2, type = command, requestId = "core-link"
+            protocolVersion = 2,
+            type = command,
+            requestId = "core-link"
         }), replies.Add);
         Assert.Equal([expected], calls);
         Assert.Equal("completed", Assert.IsType<HostReply>(Assert.Single(replies)).Result.Status);
@@ -172,7 +185,9 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
             var profile = store.Current.ActiveProfile;
             var result = await lifecycle.ExecuteAsync(new()
             {
-                Type = "saveProfile", CoreType = CoreKind.Mihomo, ExpectedRevision = 0,
+                Type = "saveProfile",
+                CoreType = CoreKind.Mihomo,
+                ExpectedRevision = 0,
                 Draft = new() { ExePath = profile.ExePath, ConfigPath = profile.ConfigPath, ApiUrl = profile.ApiUrl }
             });
             Assert.Equal("completed", result.Status);
@@ -240,12 +255,20 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
         var latency = new DiagnosticLatencySnapshot("tencent", [0, 1, 2, 3, 60000], now - 1000);
         var routing = new DiagnosticRoutingSnapshot("github", new("github", "matched", Node: "leaf", Direct: false), now);
         var snapshot = new NetworkDiagnosticsSnapshot("{\"route\":\"opaque\"}", [latency], [routing]);
-        string Command(NetworkDiagnosticsSnapshot? value) => HostBridgeJson.Serialize(new {
-            protocolVersion = 2, type = "setNetworkDiagnostics", requestId = "set", coreType = CoreKind.Mihomo, expectedRuntimeEpoch = 1, networkDiagnostics = value
+        string Command(NetworkDiagnosticsSnapshot? value) => HostBridgeJson.Serialize(new
+        {
+            protocolVersion = 2,
+            type = "setNetworkDiagnostics",
+            requestId = "set",
+            coreType = CoreKind.Mihomo,
+            expectedRuntimeEpoch = 1,
+            networkDiagnostics = value
         });
         Assert.False(HostMessageRouter.Parse(Command(snapshot)).NetworkDiagnostics!.Latency[0].Invalidated);
-        var invalidated = HostMessageRouter.Parse(Command(snapshot with {
-            Latency = [latency with { Invalidated = true }], Routing = [routing with { Invalidated = true }]
+        var invalidated = HostMessageRouter.Parse(Command(snapshot with
+        {
+            Latency = [latency with { Invalidated = true }],
+            Routing = [routing with { Invalidated = true }]
         })).NetworkDiagnostics!;
         Assert.True(invalidated.Latency[0].Invalidated);
         Assert.True(invalidated.Routing[0].Invalidated);
@@ -274,8 +297,13 @@ public sealed class HostMessageRouterTests : TemporaryDirectoryTest
     public async Task LegitimateLargeCssPreferenceIsAccepted()
     {
         var calls = new List<string>();
-        var json = JsonSerializer.Serialize(new { protocolVersion = 2, type = "saveDashboardPreferences", requestId = "css",
-            preferences = new Dictionary<string, string> { ["config/custom-css"] = new string(' ', 128 * 1024) } });
+        var json = JsonSerializer.Serialize(new
+        {
+            protocolVersion = 2,
+            type = "saveDashboardPreferences",
+            requestId = "css",
+            preferences = new Dictionary<string, string> { ["config/custom-css"] = new string(' ', 128 * 1024) }
+        });
         await Router(calls).RouteAsync(json, _ => { });
         Assert.Equal(new[] { "saveDashboardPreferences" }, calls);
     }

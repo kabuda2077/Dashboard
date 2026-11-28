@@ -1,6 +1,6 @@
-using Microsoft.Web.WebView2.WinForms;
 using System.Text.Json;
 using System.Windows.Forms;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace Dashboard.Tests;
 
@@ -53,14 +53,20 @@ public sealed class CoreLayoutTests : TemporaryDirectoryTest
             var profile = initial.Current.Profile(kind);
             await initial.UpdateProfileAsync(kind, profile.Revision, new()
             {
-                ExePath = profile.ExePath, ConfigPath = profile.ConfigPath, ApiUrl = api.Origin
+                ExePath = profile.ExePath,
+                ConfigPath = profile.ConfigPath,
+                ApiUrl = api.Origin
             });
         }
         await initial.SavePreferencesAsync(new Dictionary<string, string>
         {
-            ["config/language"] = language, ["config/default-theme"] = theme,
-            ["config/auto-theme"] = "false", ["config/is-sidebar-collapsed"] = "true", ["config/auto-ip-check"] = "false",
-            ["config/auto-connection-check"] = "false", ["config/check-upgrade-core"] = "false"
+            ["config/language"] = language,
+            ["config/default-theme"] = theme,
+            ["config/auto-theme"] = "false",
+            ["config/is-sidebar-collapsed"] = "true",
+            ["config/auto-ip-check"] = "false",
+            ["config/auto-connection-check"] = "false",
+            ["config/check-upgrade-core"] = "false"
         });
         await initial.CompleteSetupAsync();
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -143,7 +149,9 @@ public sealed class CoreLayoutTests : TemporaryDirectoryTest
                         }
                         View()!.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
                         {
-                            protocolVersion = 2, type = "logAppend", logText = string.Join('\n', Enumerable.Range(0, 600).Select(i => $"[{i:D4}] synthetic output for scroll verification"))
+                            protocolVersion = 2,
+                            type = "logAppend",
+                            logText = string.Join('\n', Enumerable.Range(0, 600).Select(i => $"[{i:D4}] synthetic output for scroll verification"))
                         }));
                         await Until(async () => await Script("document.querySelector('.core-output-log').scrollHeight > document.querySelector('.core-output-log').clientHeight") == "true");
                         var after = await Script(Measure);
@@ -282,9 +290,14 @@ public sealed class CoreLayoutTests : TemporaryDirectoryTest
                         var kind = readOnlyTun.HasValue ? CoreKind.SingBox : CoreKind.Mihomo;
                         var runtime = state.Runtime with
                         {
-                            CoreType = kind, CoreTitle = AppSettings.CoreTitleFor(kind),
-                            IsRunning = true, ProcessId = 12345, ApiStatus = apiStatus, RuntimeEpoch = epoch++,
-                            ApiUrl = api.Origin, ReadOnlyTunEnabled = readOnlyTun
+                            CoreType = kind,
+                            CoreTitle = AppSettings.CoreTitleFor(kind),
+                            IsRunning = true,
+                            ProcessId = 12345,
+                            ApiStatus = apiStatus,
+                            RuntimeEpoch = epoch++,
+                            ApiUrl = api.Origin,
+                            ReadOnlyTunEnabled = readOnlyTun
                         };
                         View()!.CoreWebView2.PostWebMessageAsJson(HostBridgeJson.Serialize(new { protocolVersion = 2, type = "state", state = state with { Runtime = runtime } }));
                     }
@@ -377,13 +390,24 @@ public sealed class CoreLayoutTests : TemporaryDirectoryTest
                             var longName = string.Concat(Enumerable.Repeat("long-routing-group-", 20));
                             api.ConnectionsResponse = tick => Enumerable.Range(0, 4).Select(i => (object)new
                             {
-                                id = $"download-{coreName}-{i}", upload = 0L, download = (long)tick * (i + 1) * 8 * 1024 * 1024,
+                                id = $"download-{coreName}-{i}",
+                                upload = 0L,
+                                download = (long)tick * (i + 1) * 8 * 1024 * 1024,
                                 start = "2026-09-01T00:00:00Z",
                                 chains = new[] { coreName + "-node-" + longName, "selector-" + longName, "fallback-" + longName },
-                                rule = "DomainSuffix", rulePayload = longName + ".example",
-                                metadata = new { network = "tcp", type = coreName + "-" + longName,
-                                    sourceIP = "192.0.2.1", sourcePort = "10000", destinationIP = "198.51.100.1",
-                                    destinationPort = "443", host = coreName + "-" + longName + ".example", process = "fixture.exe" }
+                                rule = "DomainSuffix",
+                                rulePayload = longName + ".example",
+                                metadata = new
+                                {
+                                    network = "tcp",
+                                    type = coreName + "-" + longName,
+                                    sourceIP = "192.0.2.1",
+                                    sourcePort = "10000",
+                                    destinationIP = "198.51.100.1",
+                                    destinationPort = "443",
+                                    host = coreName + "-" + longName + ".example",
+                                    process = "fixture.exe"
+                                }
                             }).ToArray();
                             SendBackendState(kind == CoreKind.SingBox ? false : null);
                             await Until(async () => await Script("(() => { const card=document.querySelector('#core-settings-backendSettings .grid-rows-4'); return card?.children.length===4 && [...card.children].every(row=>row.innerText.includes(" + JsonSerializer.Serialize(coreName + "-") + ") && row.lastElementChild.textContent.includes('MB')); })()") == "true");
@@ -462,8 +486,10 @@ public sealed class CoreLayoutTests : TemporaryDirectoryTest
                         SendBackendState(apiStatus: status);
                         var message = (status, language) switch
                         {
-                            ("unauthorized", "zh-CN") => "鉴权失败", ("unreachable", "zh-CN") => "无法连接",
-                            ("unauthorized", _) => "Authentication failed", _ => "Unreachable"
+                            ("unauthorized", "zh-CN") => "鉴权失败",
+                            ("unreachable", "zh-CN") => "无法连接",
+                            ("unauthorized", _) => "Authentication failed",
+                            _ => "Unreachable"
                         };
                         await Until(async () => await Script("document.querySelector('#core-settings-backendSettings [role=alert]')?.textContent.includes(" + JsonSerializer.Serialize(message) + ")") == "true");
                         await RecordBackendState(status);
@@ -813,7 +839,8 @@ public sealed class CoreLayoutTests : TemporaryDirectoryTest
             timer.Tick += (_, _) => { completion.TrySetException(new TimeoutException("Core layout test deadline expired.")); form.CloseForApplicationExit(); };
             timer.Start();
             Application.Run(form);
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         try { await completion.Task.WaitAsync(TimeSpan.FromSeconds(130)); }

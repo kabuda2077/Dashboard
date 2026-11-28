@@ -39,7 +39,8 @@ public sealed class DashboardApplicationContextTests
     }
 
     [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ReplacementIsNotCreatedWhileExitConfirmationIsPending(bool confirmed)
     {
         var calls = new List<string>();

@@ -148,8 +148,13 @@ public sealed class CoreManualUpdateTests : TemporaryDirectoryTest
             readCoreVersion: (_, _, _) => throw new InvalidOperationException("Stale request must not read executable."));
         try
         {
-            var result = await lifecycle.ExecuteAsync(new() { Type = "upgradeCore", CoreType = CoreKind.Mihomo,
-                ExpectedRevision = revision, ExpectedRuntimeEpoch = epoch });
+            var result = await lifecycle.ExecuteAsync(new()
+            {
+                Type = "upgradeCore",
+                CoreType = CoreKind.Mihomo,
+                ExpectedRevision = revision,
+                ExpectedRuntimeEpoch = epoch
+            });
             Assert.Equal("rejected", result.Status);
             Assert.Equal(code, result.Code);
         }

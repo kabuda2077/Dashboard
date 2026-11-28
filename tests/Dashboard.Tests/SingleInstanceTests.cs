@@ -77,7 +77,8 @@ public sealed class SingleInstanceTests
                 primaryDone.SetResult();
             }
             catch (Exception error) { primaryDone.TrySetException(error); }
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         var replacementThread = new Thread(() =>
         {
             try
@@ -93,7 +94,8 @@ public sealed class SingleInstanceTests
                 replacementDone.SetResult();
             }
             catch (Exception error) { replacementDone.TrySetException(error); }
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         primaryThread.Start();
         var replacementStarted = false;
         try
