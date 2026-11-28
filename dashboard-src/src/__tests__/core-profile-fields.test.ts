@@ -1,4 +1,5 @@
 import Fields from '@/components/settings/CoreProfileFields.vue'
+import { LANG } from '@/constant'
 import type { CoreDraft } from '@/helper/hostDraft'
 import { i18n } from '@/i18n'
 import { afterEach, expect, it } from 'vitest'
@@ -51,7 +52,7 @@ const mount = () => {
   return state
 }
 
-it.each(['zh-CN', 'en-US'] as const)(
+it.each([LANG.ZH_CN, LANG.EN_US] as const)(
   'reveals only on request, keeps the value and remasks when focus leaves (%s)',
   async (language) => {
     i18n.global.locale.value = language

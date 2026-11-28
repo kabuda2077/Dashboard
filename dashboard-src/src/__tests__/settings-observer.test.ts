@@ -27,11 +27,11 @@ it('keeps defaults absent, observes real writes/imports/cross-document changes, 
   value.value = 'changed'
   await nextTick()
   await vi.advanceTimersByTimeAsync(301)
-  expect(host.post.mock.lastCall?.[0].preferences['config/test']).toBe('changed')
+  expect(host.post.mock.lastCall?.[0].preferences?.['config/test']).toBe('changed')
   const { applyDashboardSettingsToStorage } = await import('@/helper/utils')
   applyDashboardSettingsToStorage({ 'config/imported': 'yes' })
   await vi.advanceTimersByTimeAsync(301)
-  expect(host.post.mock.lastCall?.[0].preferences['config/imported']).toBe('yes')
+  expect(host.post.mock.lastCall?.[0].preferences?.['config/imported']).toBe('yes')
   localStorage.setItem('config/remote', 'external')
   window.dispatchEvent(
     new StorageEvent('storage', {
@@ -41,7 +41,7 @@ it('keeps defaults absent, observes real writes/imports/cross-document changes, 
     }),
   )
   await vi.advanceTimersByTimeAsync(301)
-  expect(host.post.mock.lastCall?.[0].preferences['config/remote']).toBe('external')
+  expect(host.post.mock.lastCall?.[0].preferences?.['config/remote']).toBe('external')
   const count = host.post.mock.calls.length
   dispose()
   scope.stop()
@@ -95,7 +95,7 @@ it.each([
   await nextTick()
   await vi.advanceTimersByTimeAsync(301)
   expect(host.post).toHaveBeenCalledTimes(1)
-  expect(host.post.mock.lastCall?.[0].preferences[key as string]).toBe(
+  expect(host.post.mock.lastCall?.[0].preferences?.[key as string]).toBe(
     localStorage.getItem(key as string),
   )
   scope.stop()

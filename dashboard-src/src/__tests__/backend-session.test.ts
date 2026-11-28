@@ -26,7 +26,7 @@ vi.hoisted(() => {
 vi.mock('@/assembly/version', () => ({ isSingBoxCore: { value: false } }))
 
 const state = {
-  coreType: 'mihomo',
+  coreType: 'mihomo' as const,
   apiUrl: 'http://localhost:9090',
   secret: 'old',
   processId: 1,

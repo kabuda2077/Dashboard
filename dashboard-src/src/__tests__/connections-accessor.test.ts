@@ -83,7 +83,7 @@ describe('connection field accessors', () => {
 
   it('shows IPv6 zone labels in connection display and visible search without changing raw addresses', async () => {
     const previousLabels = sourceIPLabelList.value
-    sourceIPLabelList.value = [{ key: 'fe80::1234%eth0', label: 'laptop' }]
+    sourceIPLabelList.value = [{ id: 'laptop', key: 'fe80::1234%eth0', label: 'laptop' }]
     await nextTick()
     const sourceConnection = {
       metadata: { sourceIP: 'fe80::1234%wlan0' },

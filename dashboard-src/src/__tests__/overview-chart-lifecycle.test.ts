@@ -64,7 +64,7 @@ const flush = async () => {
 describe('mounted Overview chart lifecycle (mock ECharts)', () => {
   it('keeps a full-screen topology upright in a narrow portrait desktop viewport', async () => {
     const wasNarrow = isMiddleScreen.value
-    isMiddleScreen.value = true
+    ;(isMiddleScreen as { value: boolean }).value = true
     const host = document.createElement('div')
     document.body.appendChild(host)
     const app = createApp(TopologyCharts)
@@ -90,7 +90,7 @@ describe('mounted Overview chart lifecycle (mock ECharts)', () => {
     } finally {
       app.unmount()
       host.remove()
-      isMiddleScreen.value = wasNarrow
+      ;(isMiddleScreen as { value: boolean }).value = wasNarrow
     }
   })
 
@@ -241,23 +241,19 @@ describe('mounted Overview chart lifecycle (mock ECharts)', () => {
       size.width.value = 0
       const active = ref(true)
       const data = ref<[number, number][]>([[1000, 1]])
-      const chartComponent = kind === 'sparkline' ? MiniSparkline : TimeSeriesChart
       const host = document.createElement('div')
       document.body.appendChild(host)
       const app = createApp({
         setup: () => () =>
           active.value
-            ? h(
-                chartComponent,
-                kind === 'sparkline'
-                  ? { data: data.value }
-                  : {
-                      title: 'Traffic',
-                      data: [{ name: 'speed', data: data.value }],
-                      labelFormatter: String,
-                      tooltipFormatter: String,
-                    },
-              )
+            ? kind === 'sparkline'
+              ? h(MiniSparkline, { data: data.value })
+              : h(TimeSeriesChart, {
+                  title: 'Traffic',
+                  data: [{ name: 'speed', data: data.value }],
+                  labelFormatter: String,
+                  tooltipFormatter: String,
+                })
             : h('div', 'another route'),
       })
       try {

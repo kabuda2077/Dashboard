@@ -1,3 +1,4 @@
+import { LANG } from '@/constant'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -23,7 +24,7 @@ afterEach(() => {
 const mount = async (patch = {}) => {
   const host = await startMockHost(patch)
   const { i18n } = await import('@/i18n')
-  i18n.global.locale.value = 'zh-CN'
+  i18n.global.locale.value = LANG.ZH_CN
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/core', component: { template: '<div/>' } }],

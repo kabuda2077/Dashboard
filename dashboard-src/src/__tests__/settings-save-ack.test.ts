@@ -46,7 +46,7 @@ it('coalesces intermediate snapshots but completes their waiters only after a ne
   await first
   await vi.advanceTimersByTimeAsync(0)
   expect(host.post).toHaveBeenCalledTimes(2)
-  expect(host.post.mock.lastCall?.[0].preferences['config/theme']).toBe('latest')
+  expect(host.post.mock.lastCall?.[0].preferences?.['config/theme']).toBe('latest')
   host.ack()
   await Promise.all([middle, latest])
 })

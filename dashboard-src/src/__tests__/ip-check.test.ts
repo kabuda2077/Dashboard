@@ -1,6 +1,6 @@
 import { getIPFromIpipnetAPI, getIPInfo } from '@/api/geoip'
 import IPCheck from '@/components/overview/IPCheck.vue'
-import { IP_INFO_API } from '@/constant'
+import { IP_INFO_API, LANG } from '@/constant'
 import { backendSessionGeneration, backendSessionReady } from '@/helper/backendSession'
 import { markNetworkDiagnosticsDirty } from '@/helper/networkDiagnostics'
 import { getIPs, ipForChina, ipForGlobal, isCheckingIPs, resetIPChecks } from '@/helper/overview'
@@ -17,31 +17,34 @@ vi.mock('@/helper/backendSession', async () => {
   const { ref } = await import('vue')
   return { backendSessionGeneration: ref(0), backendSessionReady: ref(true) }
 })
-vi.mock('@/i18n', async () => ({
-  i18n: (await import('vue-i18n')).createI18n({
-    legacy: false,
-    locale: 'en',
-    messages: {
-      en: {
-        getting: 'Querying',
-        networkIPQueryFailed: 'Not obtained',
-        networkNotTested: 'Not tested',
-        networkIPLocationLabel: 'Location',
-        networkIPISP: 'ISP',
-        networkIPASN: 'ASN',
-        networkIPLocationPartial: 'Limited location data',
-        networkIPLocationPartialHelp: 'Location unavailable',
-        networkInfo: 'Network',
-        networkDomestic: 'Domestic',
-        networkInternational: 'International',
-        ipScreenshotTip: 'Privacy',
-        networkExitHelp: 'Observed exit',
-        networkTestIPs: 'Check IPs',
+vi.mock('@/i18n', async () => {
+  const { LANG } = await import('@/constant')
+  return {
+    i18n: (await import('vue-i18n')).createI18n({
+      legacy: false,
+      locale: LANG.EN_US,
+      messages: {
+        [LANG.EN_US]: {
+          getting: 'Querying',
+          networkIPQueryFailed: 'Not obtained',
+          networkNotTested: 'Not tested',
+          networkIPLocationLabel: 'Location',
+          networkIPISP: 'ISP',
+          networkIPASN: 'ASN',
+          networkIPLocationPartial: 'Limited location data',
+          networkIPLocationPartialHelp: 'Location unavailable',
+          networkInfo: 'Network',
+          networkDomestic: 'Domestic',
+          networkInternational: 'International',
+          ipScreenshotTip: 'Privacy',
+          networkExitHelp: 'Observed exit',
+          networkTestIPs: 'Check IPs',
+        },
+        [LANG.ZH_CN]: { getting: '查询中', networkIPQueryFailed: '未获取' },
       },
-      zh: { getting: '查询中', networkIPQueryFailed: '未获取' },
-    },
-  }),
-}))
+    }),
+  }
+})
 vi.mock('@/helper/tooltip', () => ({ useTooltip: () => ({ showTip: vi.fn() }) }))
 vi.mock('@/store/settings', async () => {
   const { ref } = await import('vue')
@@ -84,7 +87,7 @@ beforeEach(() => {
   sessionReady.value = true
   autoIPCheck.value = true
   IPInfoAPI.value = IP_INFO_API.IPSB
-  i18n.global.locale.value = 'en'
+  i18n.global.locale.value = LANG.EN_US
   vi.mocked(getIPFromIpipnetAPI).mockResolvedValue(chinaResult())
   vi.mocked(getIPInfo).mockResolvedValue(globalResult(v4))
 })
@@ -964,7 +967,7 @@ it.each([
   { data: { ip: '999.0.2.3', location: ['China', 'Region'] } },
 ])('malformed IPIP data fails independently and uses the current locale: %j', async (data) => {
   vi.mocked(getIPFromIpipnetAPI).mockResolvedValue(data as never)
-  i18n.global.locale.value = 'zh'
+  i18n.global.locale.value = LANG.ZH_CN
   await getIPs()
   expect(ipForChina.value.state).toBe('failed')
   expect(ipForChina.value.ip[0]).toBe('未获取')

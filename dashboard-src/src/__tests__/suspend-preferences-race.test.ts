@@ -20,13 +20,13 @@ it('includes preference edits made after a native flush has started but before i
   host.emit({ type: 'flushPreferences', requestId: 'native-race' })
   await vi.advanceTimersByTimeAsync(0)
   const first = host.post.mock.calls[0][0]
-  expect(first.preferences['config/theme']).toBe('first')
+  expect(first.preferences?.['config/theme']).toBe('first')
   localStorage.setItem('config/theme', 'changed-during-save')
   host.ack(first.requestId)
   await vi.advanceTimersByTimeAsync(0)
   expect(host.post.mock.calls.some(([m]) => m.type === 'preferencesFlushed')).toBe(false)
   const second = host.post.mock.lastCall![0]
-  expect(second.preferences['config/theme']).toBe('changed-during-save')
+  expect(second.preferences?.['config/theme']).toBe('changed-during-save')
   host.ack(second.requestId)
   await vi.advanceTimersByTimeAsync(0)
   expect(host.post.mock.lastCall![0]).toMatchObject({

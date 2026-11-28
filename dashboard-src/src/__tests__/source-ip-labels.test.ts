@@ -5,7 +5,9 @@ import { getIPLabelFromMap } from '@/helper/source-ip'
 import { resolveClientHostname, sourceIPLabelList } from '@/store/settings'
 import { activeBackend } from '@/store/setup'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { nextTick } from 'vue'
+import { nextTick, type Ref } from 'vue'
+
+const mockActiveBackend = activeBackend as unknown as Ref<typeof activeBackend.value>
 
 const dns = vi.hoisted(() => ({ query: vi.fn() }))
 vi.mock('@/assembly/config', () => ({ queryDNS: dns.query }))
@@ -39,7 +41,7 @@ beforeEach(async () => {
   ;(backendSessionGeneration as { value: number }).value++
   ;(backendSessionReady as { value: boolean }).value = true
   sourceIPLabelList.value = []
-  activeBackend.value = { uuid: 'local' } as typeof activeBackend.value
+  mockActiveBackend.value = { uuid: 'local' } as typeof activeBackend.value
   await nextTick()
 })
 
@@ -77,10 +79,10 @@ it('preserves raw-zone regex matching, CIDR matching and label cache invalidatio
   sourceIPLabelList.value[0].label = 'updated'
   await nextTick()
   expect(getIPLabelFromMap('fe80::1%eth0')).toBe('updated')
-  activeBackend.value = { uuid: 'other' } as typeof activeBackend.value
+  mockActiveBackend.value = { uuid: 'other' } as typeof activeBackend.value
   await nextTick()
   expect(getIPLabelFromMap('fe80::1%eth0')).toBe('fe80::1%eth0')
-  activeBackend.value = { uuid: 'local' } as typeof activeBackend.value
+  mockActiveBackend.value = { uuid: 'local' } as typeof activeBackend.value
   await nextTick()
   expect(getIPLabelFromMap('fe80::1%eth0')).toBe('updated')
 })
@@ -113,7 +115,7 @@ it('isolates a stored invalid regex and reports it once while valid labels keep 
     type: 'alert-error',
   })
   sourceIPLabelList.value[1].label = 'updated'
-  activeBackend.value = { uuid: 'other' } as typeof activeBackend.value
+  mockActiveBackend.value = { uuid: 'other' } as typeof activeBackend.value
   await nextTick()
   expect(getIPLabelFromMap('192.0.2.10')).toBe('updated')
   expect(showNotification).toHaveBeenCalledOnce()
@@ -235,7 +237,7 @@ it('bounds concurrent lookups and persistent entries, and separates edited endpo
   const persisted = localStorage.getItem('cache/reverse-dns-hostnames')!
   expect(Object.keys(JSON.parse(persisted))).toHaveLength(200)
   expect(getIPLabelFromMap('198.51.100.100')).toBe('client.example')
-  activeBackend.value = {
+  mockActiveBackend.value = {
     uuid: 'local',
     host: 'other.example',
     password: 'secret-must-stay-out',

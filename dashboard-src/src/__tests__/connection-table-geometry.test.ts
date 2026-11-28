@@ -113,6 +113,8 @@ import { CONNECTION_TAB_TYPE, CONNECTIONS_TABLE_ACCESSOR_KEY as KEY, TABLE_SIZE 
 import { connectionTabShow, renderConnections, showClosedOnly } from '@/store/connections'
 import { tableSize } from '@/store/settings'
 
+const mockRenderConnections = renderConnections as unknown as Ref<Connection[]>
+
 let app: App | undefined
 let root: HTMLDivElement
 const conn = (id: string) => ({ id, start: '2026-10-01T00:00:00Z' }) as Connection
@@ -121,7 +123,7 @@ const dataRows = () =>
     row.querySelector('td'),
   )
 const mount = async (connections: Connection[]) => {
-  renderConnections.value = connections
+  mockRenderConnections.value = connections
   app = createApp(ConnectionTable)
   app.mount(root)
   await nextTick()

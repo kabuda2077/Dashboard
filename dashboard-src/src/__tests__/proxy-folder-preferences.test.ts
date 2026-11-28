@@ -102,7 +102,9 @@ it.each([JSON.stringify(malformed[0]), JSON.stringify(malformed[1]), '{broken-js
         all: ['DIRECT'],
         now: 'DIRECT',
         history: [],
+        extra: {},
         udp: true,
+        icon: '',
       },
     }
     const { default: Toolbar } = await import('@/components/proxies/folders/FolderTopBar.vue')

@@ -5,8 +5,10 @@ import { getLatency, isTestingLatency, LATENCY_ROUNDS, latencyTargets } from '@/
 import en from '@/i18n/en'
 import { autoConnectionCheck } from '@/store/settings'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { createApp, nextTick, type App } from 'vue'
+import { createApp, nextTick, type App, type Ref } from 'vue'
 import { createI18n } from 'vue-i18n'
+
+const mockSessionGeneration = backendSessionGeneration as unknown as Ref<number>
 
 const fixtures = vi.hoisted(() => ({
   bilibili: vi.fn(),
@@ -115,7 +117,7 @@ const finishRemaining = async (value: number) => {
 }
 
 beforeEach(() => {
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   autoConnectionCheck.value = false
   activeRequests.clear()
   maxActiveRequests = 0
@@ -130,7 +132,7 @@ beforeEach(() => {
   mount()
 })
 afterEach(async () => {
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   // Even deliberately abort-insensitive requests must release their pool slots after a failure.
   for (const request of activeRequests) request.resolve(999)
   app?.unmount()
@@ -292,7 +294,7 @@ it('discards an old session reply without overwriting replacement progress or cl
   await vi.waitFor(() => expect(activeRequests.size).toBe(1))
   const stale = requestFor(target.id)
   const oldAttempt = target.attempt.value
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   const replacement = getLatency([target.id])
   await vi.waitFor(() => expect(fixtures.bilibili).toHaveBeenCalledTimes(2))
   expect(stale.signal.aborted).toBe(true)
@@ -320,7 +322,7 @@ it('discards an old session reply without overwriting replacement progress or cl
   await vi.waitFor(() => expect(activeRequests.size).toBe(1))
   await respond(target.id, 25)
   const late = requestFor(target.id)
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   late.resolve(999)
   await invalidated
   expect(target.progress.value).toBeUndefined()
@@ -334,7 +336,7 @@ it('cancels active and queued work on a session change and lets a new session us
   await vi.waitFor(() => expect(activeRequests.size).toBe(4))
   await respond('bilibili', 20)
   const staleRequests = [...activeRequests]
-  backendSessionGeneration.value++
+  mockSessionGeneration.value++
   for (const request of staleRequests) expect(request.signal.aborted).toBe(true)
   for (const target of latencyTargets) {
     expect(target.ref.value).toEqual([])
