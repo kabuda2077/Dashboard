@@ -1,45 +1,20 @@
 <!doctype html>
-<html lang="">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <title>Dashboard</title>
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
-    />
-    <meta
-      name="description"
-      content="A dashboard using clash API"
+      content="width=device-width, initial-scale=1"
     />
     <link
       rel="icon"
       href="./favicon.ico"
       sizes="48x48"
     />
-    <link
-      id="favicon"
-      rel="icon"
-      href="./favicon.svg"
-      sizes="any"
-      type="image/svg+xml"
-    />
   </head>
-  <body class="h-dvh w-screen">
+  <body class="h-dvh w-screen overflow-hidden">
     <div id="app"></div>
-    <script>
-      ;(function () {
-        const media = window.matchMedia('(prefers-color-scheme: dark)')
-        const favicon = document.getElementById('favicon')
-        const setFavicon = (isDark) => {
-          favicon.href = isDark ? './favicon-dark.svg' : './favicon.svg'
-        }
-
-        media.addEventListener('change', () => {
-          setFavicon(media.matches)
-        })
-        setFavicon(media.matches)
-      })()
-    </script>
     <script
       type="module"
       src="/src/main.ts"

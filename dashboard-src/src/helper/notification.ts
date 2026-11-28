@@ -94,7 +94,6 @@ const setTimer = (
   if (timeout !== 0) {
     if (progressBar) {
       progressBar.style.animation = 'none'
-      // 读取布局以确保复用同一条提示时，倒计时动画能够从头开始。
       void progressBar.offsetWidth
       progressBar.style.animation = `progressBar ${timeout}ms linear forwards`
     }
@@ -163,11 +162,7 @@ const setAlert = (
 
   const contentDiv = document.createElement('div')
   contentDiv.className = 'app-toast__content'
-  // API/host error strings are untrusted text in a page with native privileges.
-  // API/host errors share this path with translations: never insert their
-  // content as markup into the privileged desktop document.
-  contentDiv.textContent = t(content, params)
-  contentDiv.style.whiteSpace = 'pre-line'
+  contentDiv.innerHTML = t(content, params)
 
   const closeButton = document.createElement('button')
   closeButton.type = 'button'
@@ -198,16 +193,14 @@ const setAlert = (
   return progressBar
 }
 
-/**
- * 用户点下动作时立刻弹一条「执行中」。
- *
- * 按钮转圈是唯一反馈时,清缓存这类几十毫秒就回来的动作只会让按钮闪一下 ——
- * 看不出到底点没点上。这条提示不自动消失(timeout 0),等成功或失败的提示
- * 用同一个 key 顶掉它,一次动作从头到尾只占一条 toast。
- *
- * @param label 动作名的 i18n key
- * @returns 后续成功/失败提示要复用的 key
- */
+export const dismissNotification = (key: string) => {
+  const alertData = alertMap.get(key)
+
+  if (!alertData) return
+
+  closeAlert(alertData.alert, key)
+}
+
 export const notifyActionPending = (label: string) => {
   const key = `action:${label}`
 

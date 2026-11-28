@@ -1,7 +1,10 @@
 <template>
   <div
-    class="relative size-full"
-    :class="isRuleTable ? 'flex flex-col overflow-hidden' : 'overflow-x-hidden'"
+    :class="
+      isRuleTable
+        ? 'relative flex size-full flex-col overflow-hidden'
+        : 'relative size-full overflow-x-hidden'
+    "
     :style="isRuleTable ? padding : undefined"
   >
     <template v-if="isRuleTable">
@@ -15,7 +18,7 @@
         :style="padding"
       >
         <template v-if="rulesTabShow === RULE_TAB_TYPE.PROVIDER">
-          <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-2">
             <div
               v-for="(ruleProvider, index) in renderRulesProvider"
               :key="ruleProvider.name"
@@ -29,7 +32,7 @@
           </div>
         </template>
         <template v-else>
-          <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-2">
             <div
               v-for="rule in renderRules"
               :key="rule.payload"
@@ -48,7 +51,6 @@
       v-else
       :data="renderRules"
       :size="44"
-      :get-item-key="getRuleKey"
     >
       <template v-slot:before>
         <RulesCtrl />
@@ -65,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { renderRules, renderRulesProvider, rulesTabShow } from '@/store/rules'
 import VirtualScroller from '@/components/common/VirtualScroller.vue'
 import RulesCtrl from '@/components/controls/RulesCtrl'
 import RuleCard from '@/components/rules/RuleCard.vue'
@@ -72,28 +75,29 @@ import RuleProvider from '@/components/rules/RuleProvider.vue'
 import RulesTable from '@/components/rules/RulesTable.vue'
 import { usePaddingForViews } from '@/composables/use-padding-for-views'
 import { LIST_DISPLAY_STYLE, RULE_TAB_TYPE } from '@/constant'
-import { renderRules, renderRulesProvider, rules, rulesTabShow } from '@/assembly/rules'
+import { fetchRules, rules } from '@/assembly/rules'
 import { ruleDisplayStyle } from '@/store/settings'
 import type { Rule } from '@/types'
 import { computed, provide, ref } from 'vue'
 
+fetchRules()
+
 const expandedRule = ref<string | null>(null)
 provide('expandedRule', expandedRule)
 
+const isRuleTable = computed(() => ruleDisplayStyle.value === LIST_DISPLAY_STYLE.TABLE)
 const cardPadding = usePaddingForViews({
   offsetTop: 12,
   offsetBottom: 8,
 })
-const tablePadding = usePaddingForViews({ offsetTop: 0, offsetBottom: 0 })
-const isRuleTable = computed(() => ruleDisplayStyle.value === LIST_DISPLAY_STYLE.TABLE)
+const tablePadding = usePaddingForViews({
+  offsetTop: 0,
+  offsetBottom: 0,
+})
 const padding = computed(() =>
   isRuleTable.value ? tablePadding.padding.value : cardPadding.padding.value,
 )
 const isVirtualScroller = computed(() => {
   return rulesTabShow.value === RULE_TAB_TYPE.RULES && renderRules.value.length > 200
 })
-const getRuleKey = (rule: unknown) => {
-  const item = rule as Rule
-  return item.uuid || `${item.type}:${item.payload}:${item.proxy}`
-}
 </script>

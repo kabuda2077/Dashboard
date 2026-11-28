@@ -19,14 +19,15 @@
     </template>
 
     <div class="flex h-[70dvh] max-h-[70dvh] flex-col overflow-hidden">
-      <SegmentedControl
-        v-model="activeTab"
-        :options="tabOptions"
-        :aria-label="t('connectionDetails')"
-        class="m-2 mb-0 shrink-0"
-      />
+      <div class="m-2 mb-0 shrink-0">
+        <SegmentedControl
+          block
+          :model-value="activeTab"
+          :options="tabOptions"
+          @update:model-value="activeTab = $event as TabType"
+        />
+      </div>
 
-      <!-- 概览:美化后的分组展示 -->
       <div
         v-if="activeTab === 'overview'"
         class="flex flex-1 flex-col gap-3 overflow-y-auto p-4"
@@ -81,7 +82,6 @@
         </template>
       </div>
 
-      <!-- 原始 JSON -->
       <div
         v-if="activeTab === 'raw'"
         class="flex-1 overflow-y-auto p-4"
@@ -110,7 +110,6 @@
         </VueJsonPretty>
       </div>
 
-      <!-- 切换代理组 -->
       <div
         v-if="proxyChainStart && activeTab === 'proxies'"
         class="flex flex-1 flex-col overflow-y-auto"
@@ -143,7 +142,7 @@ import { getConnectionDisplayValue } from '@/assembly/connections'
 import { proxyMap } from '@/assembly/proxies'
 import DialogWrapper from '@/components/common/DialogWrapper.vue'
 import ProxyChainPath from '@/components/common/ProxyChainPath.vue'
-import SegmentedControl from '@/components/common/SegmentedControl.vue'
+import SegmentedControl, { type SegmentOption } from '@/components/common/SegmentedControl.vue'
 import ProxyGroupPanel from '@/components/proxies/ProxyGroupPanel.vue'
 import SourceIPLabels from '@/components/settings/connections/SourceIPLabels.vue'
 import { useConnections } from '@/composables/use-connections'
@@ -210,11 +209,18 @@ const proxyChainStart = computed(() => {
   return last(getConnectionChains(infoConn.value))
 })
 
-const availableTabs = computed<TabType[]>(() =>
-  proxyChainStart.value ? ['overview', 'raw', 'proxies'] : ['overview', 'raw'],
-)
-const tabOptions = computed(() =>
-  availableTabs.value.map((value) => ({ value, label: t(tabLabel[value]) })),
+const availableTabs = computed<TabType[]>(() => {
+  const tabs: TabType[] = ['overview', 'raw']
+
+  if (proxyChainStart.value) tabs.push('proxies')
+
+  return tabs
+})
+const tabOptions = computed<SegmentOption[]>(() =>
+  availableTabs.value.map((tab) => ({
+    value: tab,
+    label: t(tabLabel[tab]),
+  })),
 )
 
 const sectionDefs: { id: string; keys: CONNECTIONS_TABLE_ACCESSOR_KEY[] }[] = [

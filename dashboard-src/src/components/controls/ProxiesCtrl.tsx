@@ -1,24 +1,19 @@
+import { can } from '@/assembly/backend'
 import { configs, updateConfigs } from '@/assembly/config'
-import { disconnectByIdAPI } from '@/assembly/connections'
 import {
   allProxiesLatencyTest,
   fetchProxies,
   hasSmartGroup,
-  proxiesFilter,
-  proxiesTabShow,
   proxyGroupList,
   proxyProviederList,
-  updateProxyProviderAPI,
+  updateProxyProvider,
 } from '@/assembly/proxies'
-import { isSingBoxCore } from '@/assembly/version'
 import { useCtrlsBar } from '@/composables/use-ctrls-bar'
 import { PROXY_SORT_TYPE, PROXY_TAB_TYPE, ROUTE_NAME, SETTINGS_MENU_KEY } from '@/constant'
-import { captureBackendSession } from '@/helper/backendSession'
 import { renderProxiesPageItems } from '@/helper/proxies'
 import { isProxyNodeSearchMode, toggleProxySearchMode } from '@/helper/proxy-search'
-import { notifyRequestErrorForSession, runManualRequest } from '@/helper/request-error'
 import { getMinCardWidth } from '@/helper/utils'
-import { activeConnections } from '@/store/connections'
+import { proxiesFilter, proxiesTabShow } from '@/store/proxies'
 import { isProxyFolderModeActive } from '@/store/proxy-folders'
 import {
   automaticDisconnection,
@@ -50,7 +45,7 @@ import { useRouter } from 'vue-router'
 import CtrlsBar from '../common/CtrlsBar.vue'
 import DialogWrapper from '../common/DialogWrapper.vue'
 import SegmentedControl from '../common/SegmentedControl.vue'
-import DropdownSelect from '../common/SelectInput.vue'
+import SelectInput from '../common/SelectInput.vue'
 import TextInput from '../common/TextInput.vue'
 
 export default defineComponent({
@@ -65,16 +60,14 @@ export default defineComponent({
     const handlerClickUpdateAllProviders = async () => {
       if (isUpgrading.value) return
       isUpgrading.value = true
-      const session = captureBackendSession()
       try {
         await Promise.all(
-          proxyProviederList.value.map((provider) => updateProxyProviderAPI(provider.name)),
+          proxyProviederList.value.map((provider) => updateProxyProvider(provider.name)),
         )
-        if (session.isCurrent()) await fetchProxies().catch(() => {})
-      } catch (error) {
-        notifyRequestErrorForSession(error, session)
-        if (session.isCurrent()) await fetchProxies().catch(() => {})
-      } finally {
+        await fetchProxies()
+        isUpgrading.value = false
+      } catch {
+        await fetchProxies()
         isUpgrading.value = false
       }
     }
@@ -96,18 +89,7 @@ export default defineComponent({
     })
 
     const handlerModeChange = (mode: string) => {
-      const session = captureBackendSession()
-      void runManualRequest(async () => {
-        await updateConfigs({ mode })
-        if (!session.isCurrent()) return
-        if (isSingBoxCore.value && automaticDisconnection.value) {
-          activeConnections.value.forEach((connection) => {
-            if (connection.rule.includes('clash_mode')) {
-              void disconnectByIdAPI(connection.id).catch(() => {})
-            }
-          })
-        }
-      })
+      updateConfigs({ mode })
     }
 
     const handlerClickLatencyTestAll = async () => {
@@ -158,47 +140,40 @@ export default defineComponent({
           }))}
         />
       )
-      const upgradeAllIcon = proxiesTabShow.value === PROXY_TAB_TYPE.PROVIDER && (
-        <button
-          class="btn btn-circle btn-sm"
-          onClick={handlerClickUpdateAllProviders}
-        >
-          <ArrowPathIcon class={['h-4 w-4', isUpgrading.value && 'animate-spin']} />
-        </button>
-      )
-      const modeSelect = configs.value && (
-        <DropdownSelect
-          class={isLargeCtrlsBar.value ? 'min-w-40 shrink-0' : 'min-w-24 shrink-0'}
+      const upgradeAllIcon = proxiesTabShow.value === PROXY_TAB_TYPE.PROVIDER &&
+        can('proxyProviderUpdate') && (
+          <button
+            class="btn btn-circle btn-sm"
+            onClick={handlerClickUpdateAllProviders}
+          >
+            <ArrowPathIcon class={['h-4 w-4', isUpgrading.value && 'animate-spin']} />
+          </button>
+        )
+      const modeSelect = configs.value && can('configPatch') && (
+        <SelectInput
+          class={['select select-sm', isLargeCtrlsBar.value ? 'min-w-40' : 'min-w-24']}
           modelValue={configs.value.mode}
-          onUpdate:modelValue={(value) => {
-            configs.value!.mode = value as string
-            handlerModeChange(value as string)
-          }}
-          options={modeList.value.map((mode) => ({
-            label: needTranslateModes.value ? t(mode.toLowerCase()) : mode,
-            value: mode,
+          onUpdate:modelValue={(value) => (configs.value!.mode = value as string)}
+          onChange={(value) => handlerModeChange(value as string)}
+          options={modeList.value.map((value) => ({
+            value,
+            label: needTranslateModes.value ? t(value.toLowerCase()) : value,
           }))}
         />
       )
       const sort = (
-        <select
+        <SelectInput
           class={['select select-sm']}
-          v-model={proxySortType.value}
-        >
-          {Object.values(PROXY_SORT_TYPE).map((type) => {
-            return (
-              <option
-                key={type}
-                value={type}
-              >
-                {t(type)}
-              </option>
-            )
-          })}
-        </select>
+          modelValue={proxySortType.value}
+          onUpdate:modelValue={(value) => (proxySortType.value = value as PROXY_SORT_TYPE)}
+          options={Object.values(PROXY_SORT_TYPE).map((value) => ({
+            value,
+            label: t(value),
+          }))}
+        />
       )
 
-      const latencyTestAll = (
+      const latencyTestAll = can('latencyTest') && (
         <button
           class="btn btn-circle btn-sm"
           onClick={handlerClickLatencyTestAll}
@@ -233,7 +208,7 @@ export default defineComponent({
         ? `${t('searchProxyNode')} | Regex`
         : `${t('searchProxyGroup')} | Regex`
       const searchInput = (
-        <div class={['relative min-w-0', isLargeCtrlsBar.value ? 'ctrls-search' : 'w-32 flex-1']}>
+        <div class={['relative w-32 flex-1', isLargeCtrlsBar.value && 'max-w-80']}>
           <button
             class="btn btn-circle btn-ghost btn-xs absolute top-1/2 left-1 z-20 h-6 min-h-6 w-6 -translate-y-1/2 p-0"
             title={
@@ -349,14 +324,13 @@ export default defineComponent({
                   </div>
                 </div>
               </div>
-              <div class="divider m-0"></div>
               <button
                 class="btn btn-block"
                 onClick={() => {
                   settingsModel.value = false
                   router.push({
-                    name: ROUTE_NAME.core,
-                    query: { scrollTo: SETTINGS_MENU_KEY.proxies },
+                    name: ROUTE_NAME.settings,
+                    query: { section: SETTINGS_MENU_KEY.proxies },
                   })
                 }}
               >
@@ -387,7 +361,7 @@ export default defineComponent({
         <div class="flex gap-2 p-2">
           {hasProviders.value && tabs}
           {modeSelect}
-          {searchInput}
+          <div class="flex flex-1">{searchInput}</div>
           {upgradeAllIcon}
           {settingsModal}
           {toggleCollapseAll}

@@ -26,7 +26,6 @@
 </template>
 
 <script setup lang="ts">
-import { proxyMap } from '@/assembly/proxies'
 import DialogWrapper from '@/components/common/DialogWrapper.vue'
 import ProxyChainPath from '@/components/common/ProxyChainPath.vue'
 import ProxyGroupPanel from '@/components/proxies/ProxyGroupPanel.vue'
@@ -37,15 +36,18 @@ import {
 } from '@/helper/proxy-group-chain'
 import { PROXIES_PARENT_CLASS } from '@/helper/utils'
 import { ref, watch } from 'vue'
+import { proxyMap } from '@/assembly/proxies'
 
 const selectedProxy = ref('')
 
-watch(proxyGroupChainModalOpen, (isOpen) => {
-  if (!isOpen) {
-    closeProxyGroupChain()
-    return
-  }
-
-  selectedProxy.value = proxyMap.value[proxyGroupChainTarget.value]?.now ?? ''
-})
+watch(
+  () => proxyGroupChainModalOpen.value,
+  (isOpen) => {
+    if (!isOpen) {
+      closeProxyGroupChain()
+    } else {
+      selectedProxy.value = proxyMap.value[proxyGroupChainTarget.value]?.now
+    }
+  },
+)
 </script>

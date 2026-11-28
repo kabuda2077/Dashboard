@@ -1,0 +1,228 @@
+import { reactive, ref } from 'vue'
+
+export type ManagedCoreKind = 'mihomo' | 'sing-box'
+
+export interface ManagedCoreProfile {
+  exePath: string
+  configPath: string
+}
+
+export interface HostRuntimeState {
+  activeCore: ManagedCoreKind
+  mihomo: ManagedCoreProfile
+  singBox: ManagedCoreProfile
+  autoStart: boolean
+  startCoreOnLaunch: boolean
+  closeToTray: boolean
+  language: string
+  coreStatus: 'stopped' | 'starting' | 'running' | 'stopping'
+  apiStatus: 'stopped' | 'probing' | 'ready' | 'unauthorized' | 'unreachable'
+  apiUrl: string
+  secret: string
+  coreVersion: string
+  singBoxTunEnabled: boolean | null
+  configError: string | null
+  runtimeEpoch: number
+  processId: number | null
+  windowMaximized: boolean
+  logs: string
+}
+
+export interface BridgeResponse {
+  id: string
+  ok: boolean
+  errorCode?: string
+  detail?: string
+  path?: string
+  state?: HostRuntimeState
+}
+
+interface BridgeEnvelope {
+  type: 'hostState' | 'coreLog' | 'windowState' | 'response'
+  id?: string
+  ok?: boolean
+  errorCode?: string
+  detail?: string
+  path?: string
+  state?: HostRuntimeState
+  chunk?: string
+  maximized?: boolean
+}
+
+interface WebView2Bridge {
+  postMessage: (message: unknown) => void
+  addEventListener: (event: 'message', listener: (event: { data: unknown }) => void) => void
+}
+
+declare global {
+  interface Window {
+    chrome?: {
+      webview?: WebView2Bridge
+    }
+  }
+}
+
+export const hostState = reactive<HostRuntimeState>({
+  activeCore: 'mihomo',
+  mihomo: { exePath: '', configPath: '' },
+  singBox: { exePath: '', configPath: '' },
+  autoStart: false,
+  startCoreOnLaunch: false,
+  closeToTray: true,
+  language: 'zh-CN',
+  coreStatus: 'stopped',
+  apiStatus: 'stopped',
+  apiUrl: '',
+  secret: '',
+  coreVersion: '',
+  singBoxTunEnabled: null,
+  configError: null,
+  runtimeEpoch: 0,
+  processId: null,
+  windowMaximized: false,
+  logs: '',
+})
+
+export const hostBridgeReady = ref(false)
+
+const MAX_LOG_CHARS = 120_000
+let requestSeq = 0
+let initialized = false
+const pending = new Map<
+  string,
+  { resolve: (res: BridgeResponse) => void; timer: ReturnType<typeof setTimeout> }
+>()
+
+const applyState = (next: HostRuntimeState) => {
+  hostState.activeCore = next.activeCore
+  hostState.mihomo = { ...next.mihomo }
+  hostState.singBox = { ...next.singBox }
+  hostState.autoStart = next.autoStart
+  hostState.startCoreOnLaunch = next.startCoreOnLaunch
+  hostState.closeToTray = next.closeToTray
+  hostState.language = next.language
+  hostState.coreStatus = next.coreStatus
+  hostState.apiStatus = next.apiStatus
+  hostState.apiUrl = next.apiUrl
+  hostState.secret = next.secret
+  hostState.coreVersion = next.coreVersion
+  hostState.singBoxTunEnabled = next.singBoxTunEnabled ?? null
+  hostState.configError = next.configError ?? null
+  hostState.runtimeEpoch = next.runtimeEpoch
+  hostState.processId = next.processId ?? null
+  hostState.windowMaximized = next.windowMaximized
+  if (typeof next.logs === 'string' && next.logs.length > 0) {
+    hostState.logs = next.logs
+  } else if (next.coreStatus === 'stopped' && next.logs === '') {
+    // Keep existing logs on stop unless explicitly cleared.
+  }
+  hostBridgeReady.value = true
+}
+
+const getWebView = (): WebView2Bridge | undefined => window.chrome?.webview
+
+const handleEnvelope = (raw: unknown) => {
+  const msg = (typeof raw === 'string' ? JSON.parse(raw) : raw) as BridgeEnvelope | null
+  if (!msg || typeof msg !== 'object') return
+
+  if (msg.type === 'hostState' && msg.state) {
+    applyState(msg.state)
+    return
+  }
+
+  if (msg.type === 'coreLog' && typeof msg.chunk === 'string') {
+    const combined = hostState.logs + msg.chunk
+    hostState.logs =
+      combined.length > MAX_LOG_CHARS ? combined.slice(combined.length - MAX_LOG_CHARS) : combined
+    return
+  }
+
+  if (msg.type === 'windowState' && typeof msg.maximized === 'boolean') {
+    hostState.windowMaximized = msg.maximized
+    return
+  }
+
+  if (msg.type === 'response' && msg.id) {
+    const waiter = pending.get(msg.id)
+    if (msg.state) applyState(msg.state)
+    if (waiter) {
+      clearTimeout(waiter.timer)
+      pending.delete(msg.id)
+      waiter.resolve({
+        id: msg.id,
+        ok: msg.ok === true,
+        errorCode: msg.errorCode,
+        detail: msg.detail,
+        path: msg.path,
+        state: msg.state,
+      })
+    }
+  }
+}
+
+export const initHostBridge = () => {
+  if (initialized) return
+  initialized = true
+
+  const webview = getWebView()
+  if (!webview) return
+
+  webview.addEventListener('message', (event) => {
+    try {
+      handleEnvelope(event.data)
+    } catch {
+      // Ignore malformed messages.
+    }
+  })
+
+  void sendHostCommand('getState')
+}
+
+export const sendHostCommand = (
+  type: string,
+  payload: Record<string, unknown> = {},
+): Promise<BridgeResponse> => {
+  const webview = getWebView()
+  const id = `req-${++requestSeq}`
+
+  if (!webview) {
+    return Promise.resolve({ id, ok: false, errorCode: 'host_unavailable' })
+  }
+
+  return new Promise<BridgeResponse>((resolve) => {
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      resolve({ id, ok: false, errorCode: 'host_timeout' })
+    }, 15_000)
+
+    pending.set(id, { resolve, timer })
+    webview.postMessage({ id, type, ...payload })
+  })
+}
+
+export const postWindowCommand = (type: string, edge?: string) => {
+  getWebView()?.postMessage(edge ? { type, edge } : { type })
+}
+
+export const saveCoreProfile = (core: ManagedCoreKind, exePath: string, configPath: string) =>
+  sendHostCommand('saveProfile', { core, exePath, configPath })
+
+export const setDesktopOption = (
+  option: 'startCoreOnLaunch' | 'closeToTray' | 'autoStart',
+  value: boolean,
+) => sendHostCommand('setOption', { option, value })
+
+export const syncHostLanguage = (language: string) => sendHostCommand('setLanguage', { language })
+
+export const startManagedCore = () => sendHostCommand('startCore')
+export const stopManagedCore = () => sendHostCommand('stopCore')
+export const restartManagedCore = () => sendHostCommand('restartCore')
+export const switchManagedCore = (core: ManagedCoreKind) => sendHostCommand('switchCore', { core })
+export const clearManagedCoreLogs = async () => {
+  hostState.logs = ''
+  return sendHostCommand('clearCoreLogs')
+}
+export const chooseManagedFile = (core: ManagedCoreKind, target: 'exe' | 'config') =>
+  sendHostCommand('chooseFile', { core, target })
+export const openManagedLocation = (core: ManagedCoreKind, target: 'exe' | 'config') =>
+  sendHostCommand('openLocation', { core, target })

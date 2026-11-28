@@ -1,19 +1,15 @@
 {
-  "name": "zashboard",
-  "version": "3.30.0",
-  "description": "A Dashboard Using Clash API",
+  "name": "dashboard-ui",
+  "version": "3.0.0",
+  "description": "Desktop Dashboard UI based on zashboard v3.30.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "build": "vite build",
     "dev": "vite",
-    "format": "prettier --write src/",
-    "lint": "eslint . --fix",
+    "format": "prettier --write src/ vite.config.ts eslint.config.js",
+    "lint": "eslint . --no-fix",
     "preview": "vite preview",
-    "test:unit": "vitest run",
-    "test:proxy:verify": "node test/verify.mjs",
-    "test:proxy:collapse": "node test/collapse.mjs",
-    "test:proxy:bench": "node test/bench.mjs",
     "type-check": "vue-tsc --build --force"
   },
   "dependencies": {
@@ -27,6 +23,7 @@
     "dayjs": "^1.11.21",
     "dompurify": "^3.4.18",
     "echarts": "^6.1.0",
+    "eventsource-parser": "^4.1.0",
     "ipaddr.js": "^2.4.0",
     "lodash": "^4.18.1",
     "p-limit": "^7.3.1",
@@ -34,7 +31,7 @@
     "reconnectingwebsocket": "^1.0.0",
     "subsetted-fonts": "1.0.4",
     "tippy.js": "^6.3.7",
-    "tldts": "7.4.13",
+    "tldts": "^7.4.13",
     "uuid": "^14.0.1",
     "vue": "^3.5.43",
     "vue-i18n": "^11.4.23",
@@ -55,7 +52,7 @@
     "daisyui": "^5.7.8",
     "eslint": "^10.8.0",
     "eslint-plugin-vue": "^10.10.0",
-    "happy-dom": "^20.0.10",
+    "mmdb-lib": "^3.0.3",
     "postcss": "^8.5.25",
     "prettier": "^3.9.6",
     "prettier-plugin-organize-imports": "^4.3.0",
@@ -64,8 +61,6 @@
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.3",
     "vite": "^8.1.5",
-    "vitest": "^4.0.15",
     "vue-tsc": "^3.3.8"
-  },
-  "packageManager": "pnpm@11.20.0+sha512.9a6f330a95b66446ea088faf1521405a8a01f07fde7124cc9958dfed52d4bb436737e65b08f85f37b46fcba375092558ac51262b816844b22f63406ed166bfee"
+  }
 }

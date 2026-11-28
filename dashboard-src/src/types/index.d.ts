@@ -1,20 +1,17 @@
-import type { LOG_LEVEL } from '@/constant'
-
 export type BackendType = 'clash'
 
 export type Backend = {
-  // 桌面版统一通过 Clash-compatible REST/WS API 连接 mihomo 与 sing-box。
   type: BackendType
   protocol: string
   host: string
   port: string
   secondaryPath: string
   password: string
+  username?: string
   uuid: string
   label?: string
-  disableUpgradeCore?: boolean // 仅 clash
-  disableTunMode?: boolean // 仅 clash
-  readOnlyTunEnabled?: boolean // 桌面壳通过 Clash-compatible API 连接 sing-box 时展示只读 TUN 状态
+  disableUpgradeCore?: boolean
+  disableTunMode?: boolean
 }
 
 export type Config = {
@@ -42,6 +39,7 @@ export type History = {
 }[]
 
 export type Proxy = {
+  id?: string
   name: string
   type: string
   history: History
@@ -53,7 +51,7 @@ export type Proxy = {
     }
   >
   all?: string[]
-  udp: boolean
+  udp?: boolean
   xudp?: boolean
   now: string
   fixed?: string
@@ -74,6 +72,7 @@ export type SubscriptionInfo = {
 
 export type ProxyProvider = {
   subscriptionInfo?: SubscriptionInfo
+  id?: string
   name: string
   proxies: Proxy[]
   testUrl: string
@@ -87,9 +86,7 @@ export type Rule = {
   proxy: string
   size: number
   uuid: string
-  // sing-box-reFind
   disabled?: boolean
-  // mihomo
   index: number
   extra?: {
     disabled: false
@@ -132,7 +129,7 @@ export type ClashConnectionRawMessage = {
     inboundUser: string
     network: string
     process: string
-    processPath?: string
+    processPath: string
     remoteDestination: string
     sniffHost: string
     sourceGeoIP: string
@@ -161,6 +158,26 @@ export type Log = {
 
 export type LogWithSeq = Log & { seq: number; time: string }
 
+export type DNSQuery = {
+  AD: boolean
+  CD: boolean
+  RA: boolean
+  RD: boolean
+  TC: boolean
+  status: number
+  Question: {
+    Name: string
+    Qtype: number
+    Qclass: number
+  }[]
+  Answer?: {
+    TTL: number
+    data: string
+    name: string
+    type: number
+  }[]
+}
+
 export type SourceIPLabel = {
   key: string
   label: string
@@ -168,9 +185,19 @@ export type SourceIPLabel = {
   scope?: string[]
 }
 
-// smart core
 export interface NodeRank {
   Name: string
   Rank: string
   Weight: number
+}
+
+export type HonkStats = {
+  outbounds: {
+    name: string
+    totalConns: number
+    activeConns: number
+    upload: number
+    download: number
+    errors: number
+  }[]
 }

@@ -9,13 +9,32 @@
     v-else
     class="inline-block"
     :style="style"
-    :src="resolvedIcon"
+    :src="icon"
   />
 </template>
 
-<script setup lang="ts">
-import { hostIconCache } from '@/composables/hostBridge'
+<script lang="ts">
 import DOMPurify from 'dompurify'
+
+const DOM_STARTS_WITH = 'data:image/svg+xml,'
+
+const sanitizedCache = new Map<string, string>()
+
+const sanitizeIcon = (icon: string) => {
+  const raw = icon.slice(DOM_STARTS_WITH.length)
+  const cached = sanitizedCache.get(raw)
+
+  if (cached !== undefined) return cached
+
+  const pure = DOMPurify.sanitize(raw)
+
+  sanitizedCache.set(raw, pure)
+
+  return pure
+}
+</script>
+
+<script setup lang="ts">
 import { computed } from 'vue'
 
 const props = withDefaults(
@@ -38,29 +57,12 @@ const style = computed(() => {
     marginRight: `${props.margin}px`,
   }
 })
-const DOM_STARTS_WITH = 'data:image/svg+xml,'
-
-const resolveCachedIcon = (icon: string) => {
-  if (!icon) return icon
-
-  const cachedIcon = hostIconCache.value[icon]
-  if (cachedIcon) return cachedIcon
-
-  try {
-    const href = new URL(icon).href
-    return hostIconCache.value[href] || icon
-  } catch {
-    return icon
-  }
-}
-
-const resolvedIcon = computed(() => resolveCachedIcon(props.icon))
 const isDom = computed(() => {
-  return resolvedIcon.value.startsWith(DOM_STARTS_WITH)
+  return props.icon.startsWith(DOM_STARTS_WITH)
 })
 
 const pureDom = computed(() => {
   if (!isDom.value) return
-  return DOMPurify.sanitize(resolvedIcon.value.replace(DOM_STARTS_WITH, ''))
+  return sanitizeIcon(props.icon)
 })
 </script>

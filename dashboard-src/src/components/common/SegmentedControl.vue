@@ -20,11 +20,6 @@
       type="button"
       class="nav-item"
       :aria-selected="modelValue === opt.value"
-      :aria-haspopup="opt.hasPopup"
-      :aria-expanded="opt.expanded"
-      :aria-controls="opt.controls"
-      :tabindex="modelValue === opt.value ? 0 : -1"
-      @keydown="navigate($event, opt.value)"
       @click="select(opt.value, $event)"
     >
       <component
@@ -57,7 +52,7 @@
 
 <script setup lang="ts">
 import { useElementSize } from '@vueuse/core'
-import { nextTick, onUnmounted, ref, watch, type Component } from 'vue'
+import { nextTick, ref, watch, type Component } from 'vue'
 
 export type SegmentOption = {
   value: string
@@ -65,9 +60,6 @@ export type SegmentOption = {
   count?: string | number
   icon?: Component
   suffixIcon?: Component
-  hasPopup?: 'menu'
-  expanded?: boolean
-  controls?: string
 }
 
 const props = withDefaults(
@@ -91,7 +83,6 @@ const segmentRefs = ref<HTMLButtonElement[]>([])
 const { width } = useElementSize(containerRef)
 
 const ready = ref(false)
-let readyFrame: number | undefined
 const indicatorStyle = ref({
   height: '0px',
   opacity: '0',
@@ -102,10 +93,7 @@ const indicatorStyle = ref({
 const updateIndicator = async () => {
   await nextTick()
   const el = segmentRefs.value.find((s) => s?.dataset.value === props.modelValue)
-  if (!el || !el.offsetWidth) {
-    indicatorStyle.value.opacity = '0'
-    return
-  }
+  if (!el || !el.offsetWidth) return
 
   indicatorStyle.value = {
     height: `${el.offsetHeight}px`,
@@ -114,11 +102,7 @@ const updateIndicator = async () => {
     width: `${el.offsetWidth}px`,
   }
   if (!ready.value) {
-    if (readyFrame !== undefined) cancelAnimationFrame(readyFrame)
-    readyFrame = requestAnimationFrame(() => {
-      ready.value = true
-      readyFrame = undefined
-    })
+    requestAnimationFrame(() => (ready.value = true))
   }
 }
 
@@ -129,27 +113,6 @@ const select = (value: string, event: MouseEvent) => {
   }
   emit('update:modelValue', value)
 }
-
-const navigate = async (event: KeyboardEvent, value: string) => {
-  const length = props.options.length
-  if (!length || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault()
-  const index = props.options.findIndex((option) => option.value === value)
-  const next =
-    event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? length - 1
-        : (index + (event.key === 'ArrowRight' ? 1 : -1) + length) % length
-  const selected = props.options[next].value
-  if (selected !== props.modelValue) emit('update:modelValue', selected)
-  await nextTick()
-  segmentRefs.value.find((element) => element.dataset.value === selected)?.focus()
-}
-
-onUnmounted(() => {
-  if (readyFrame !== undefined) cancelAnimationFrame(readyFrame)
-})
 
 watch(() => [props.modelValue, props.options, width.value], updateIndicator, {
   immediate: true,
@@ -190,11 +153,6 @@ watch(() => [props.modelValue, props.options, width.value], updateIndicator, {
 
 .nav-menu-block .nav-item {
   flex: 1;
-}
-
-.nav-item:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
 }
 
 .nav-item-icon {

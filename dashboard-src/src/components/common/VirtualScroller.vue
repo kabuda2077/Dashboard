@@ -22,7 +22,7 @@
           :key="row.key.toString()"
           :data-index="row.index"
           :ref="(ref) => measureElement(ref as Element | null)"
-          class="pb-3"
+          class="pb-2"
         >
           <div class="base-container">
             <slot
@@ -85,7 +85,6 @@ const virutalOptions = computed(() => {
 const rowVirtualizer = useVirtualizer(virutalOptions)
 const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
 const totalSize = computed(() => rowVirtualizer.value.getTotalSize())
-
 const measureElement = (el: Element | null) => {
   if (!el) {
     return

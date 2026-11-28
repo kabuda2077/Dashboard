@@ -1,25 +1,27 @@
 <template>
   <div
-    class="home-page bg-base-200 flex size-full overflow-hidden"
-    :class="isSidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'"
-    :style="{ '--sidebar-width': isMiddleScreen ? '0px' : isSidebarCollapsed ? '4.5rem' : '16rem' }"
+    class="home-page bg-base-200 flex size-full"
+    :class="sidebarLayoutCollapsed ? 'sidebar-collapsed' : 'sidebar-expanded'"
   >
     <div
       v-if="!isMiddleScreen"
-      class="relative z-40 shrink-0 overflow-visible transition-[width] duration-320 ease-[cubic-bezier(0.34,0.1,0.2,1)]"
-      style="width: var(--sidebar-width)"
+      class="relative z-40 flex-none overflow-visible transition-none"
+      :class="sidebarLayoutCollapsed ? 'w-18' : 'w-64'"
     >
-      <SideBar class="absolute inset-y-0 left-0" />
+      <SideBar
+        class="absolute inset-y-0 left-0"
+        @transitionend="syncSidebarLayoutState"
+      />
     </div>
-    <main
-      ref="swiperRef"
-      class="relative min-w-0 flex-1 overflow-hidden"
-    >
+    <RouterView v-slot="{ Component, route }">
       <div
-        ref="pageRef"
-        class="absolute flex h-full w-full flex-col overflow-hidden"
+        class="relative flex-1 overflow-hidden"
+        ref="swiperRef"
       >
-        <RouterView v-slot="{ Component }">
+        <div
+          ref="pageRef"
+          class="absolute flex h-full w-full flex-col overflow-y-auto"
+        >
           <Transition
             :name="pageTransitionName"
             :mode="pageTransitionMode"
@@ -27,76 +29,137 @@
           >
             <Component :is="Component" />
           </Transition>
-        </RouterView>
+        </div>
+
+        <template v-if="isMiddleScreen">
+          <nav
+            class="tab-bar absolute right-3 left-3 z-30"
+            :style="{
+              bottom: 'calc(var(--spacing) * 2 + env(safe-area-inset-bottom))',
+              '--tab-count': renderRoutes.length,
+              '--tab-index': Math.max(renderRoutes.indexOf(route.name as ROUTE_NAME), 0),
+            }"
+            ref="dockRef"
+          >
+            <span
+              v-if="renderRoutes.includes(route.name as ROUTE_NAME)"
+              class="tab-bar-indicator"
+            />
+            <button
+              v-for="r in renderRoutes"
+              :key="r"
+              @click="router.push({ name: r, replace: true })"
+              class="tab-bar-item"
+              :aria-current="r === route.name ? 'page' : undefined"
+            >
+              <component
+                :is="ROUTE_ICON_MAP[r]"
+                class="tab-bar-icon"
+              />
+              <span class="tab-bar-label">
+                {{ $t(r) }}
+              </span>
+            </button>
+          </nav>
+          <div
+            class="fixed bottom-0 z-10 w-full"
+            style="
+              background: linear-gradient(
+                to top,
+                rgba(0, 0, 0, 0.18) 0%,
+                rgba(0, 0, 0, 0.1) 30%,
+                rgba(0, 0, 0, 0.04) 60%,
+                rgba(0, 0, 0, 0.01) 85%,
+                rgba(0, 0, 0, 0) 100%
+              );
+              height: env(safe-area-inset-bottom);
+            "
+          ></div>
+        </template>
       </div>
-      <nav
-        v-if="isMiddleScreen"
-        ref="dockRef"
-        class="tab-bar absolute right-3 left-3 z-30"
-        :style="{
-          bottom: 'calc(var(--spacing) * 2 + env(safe-area-inset-bottom))',
-          '--tab-count': renderRoutes.length,
-          '--tab-index': Math.max(renderRoutes.indexOf(route.name as ROUTE_NAME), 0),
-        }"
-      >
-        <span
-          v-if="renderRoutes.includes(route.name as ROUTE_NAME)"
-          class="tab-bar-indicator"
-          aria-hidden="true"
-        />
-        <button
-          v-for="name in renderRoutes"
-          :key="name"
-          class="tab-bar-item"
-          :aria-current="name === route.name ? 'page' : undefined"
-          :aria-label="$t(name)"
-          @click="router.push({ name, replace: true })"
-        >
-          <component
-            :is="ROUTE_ICON_MAP[name]"
-            class="tab-bar-icon"
-          /><span class="tab-bar-label">{{ $t(name) }}</span>
-        </button>
-      </nav>
-    </main>
+    </RouterView>
   </div>
 </template>
 
 <script setup lang="ts">
+import { isBackendAvailable } from '@/assembly/probe'
+import { startBackendSession } from '@/assembly/session'
 import SideBar from '@/components/sidebar/SideBar.vue'
-import { dockTop } from '@/composables/use-padding-for-views'
-import { useSwipeRouter } from '@/composables/use-swipe-router'
-import { ROUTE_ICON_MAP } from '@/constant/routeIcons'
-import { ROUTE_NAME } from '@/constant'
+import { dockTop } from '@/helper/padding-views'
+import { checkUIUpdate } from '@/assembly/version'
 import { pageTransitionMode, pageTransitionName } from '@/helper/page-transition'
+import { useSwipeRouter } from '@/composables/use-swipe-router'
+import { ROUTE_ICON_MAP, ROUTE_NAME } from '@/constant'
 import { renderRoutes } from '@/helper'
 import { isMiddleScreen } from '@/helper/utils'
+import { fetchProxies } from '@/assembly/proxies'
 import { isSidebarCollapsed } from '@/store/settings'
-import { useElementBounding } from '@vueuse/core'
-import { onUnmounted, ref, watch } from 'vue'
-import { RouterView, useRoute, useRouter } from 'vue-router'
+import { activeBackend, activeUuid } from '@/store/setup'
+import { useDocumentVisibility, useElementBounding } from '@vueuse/core'
+import { ref, watch } from 'vue'
+import { RouterView, useRouter } from 'vue-router'
+
 const router = useRouter()
-const route = useRoute()
 const { swiperRef, pageRef, onPageBeforeLeave } = useSwipeRouter()
+const sidebarLayoutCollapsed = ref(isSidebarCollapsed.value)
+
 const dockRef = ref<HTMLDivElement>()
-const { top } = useElementBounding(dockRef)
+const { top: dockRefTop } = useElementBounding(dockRef)
+
+const syncSidebarLayoutState = () => {
+  sidebarLayoutCollapsed.value = isSidebarCollapsed.value
+}
+
+watch(isSidebarCollapsed, (value) => {
+  if (value) {
+    sidebarLayoutCollapsed.value = true
+  }
+})
+
 watch(
-  top,
-  () => {
-    dockTop.value = dockRef.value && isMiddleScreen.value ? window.innerHeight - top.value : 0
+  isMiddleScreen,
+  (value) => {
+    if (!value) {
+      sidebarLayoutCollapsed.value = isSidebarCollapsed.value
+    }
   },
   { immediate: true },
 )
-onUnmounted(() => {
-  dockTop.value = 0
+
+watch(
+  dockRefTop,
+  () => {
+    dockTop.value = window.innerHeight - dockRefTop.value
+  },
+  { immediate: true },
+)
+
+const documentVisible = useDocumentVisibility()
+
+watch(
+  documentVisible,
+  async () => {
+    if (!activeBackend.value || documentVisible.value !== 'visible') return
+
+    const uuid = activeBackend.value.uuid
+
+    if (await isBackendAvailable(activeBackend.value)) return
+    if (uuid === activeUuid.value) startBackendSession()
+  },
+  {
+    immediate: true,
+  },
+)
+
+watch(documentVisible, () => {
+  if (documentVisible.value !== 'visible') return
+  fetchProxies()
 })
+
+checkUIUpdate()
 </script>
 
 <style>
-.custom-background .home-page {
-  background-color: transparent;
-}
-
 .tab-bar {
   display: flex;
   height: 3.875rem;

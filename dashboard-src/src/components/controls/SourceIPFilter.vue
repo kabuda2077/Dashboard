@@ -1,22 +1,22 @@
 <template>
-  <DropdownSelect
+  <SelectInput
+    class="select select-sm"
     v-model="sourceIPFilter"
-    class="shrink-0"
-    :options="dropdownOptions"
+    :options="[{ value: null, label: $t('all') }, ...sourceIPOpts]"
   />
 </template>
 
 <script setup lang="ts">
-import DropdownSelect from '@/components/common/SelectInput.vue'
-import { getIPLabelFromMap } from '@/helper/source-ip'
 import { getConnectionSourceIP } from '@/helper'
+import SelectInput from '@/components/common/SelectInput.vue'
+import { reverseDNSRevision } from '@/helper/reverse-dns'
+import { getIPLabelFromMap } from '@/helper/source-ip'
 import { connections, sourceIPFilter } from '@/store/connections'
-import { useI18n } from 'vue-i18n'
+import { resolveClientHostname } from '@/store/settings'
+import { activeUuid } from '@/store/setup'
 import * as ipaddr from 'ipaddr.js'
 import { isEqual, uniq } from 'lodash'
 import { computed, ref, watch } from 'vue'
-
-const { t } = useI18n()
 
 const sourceIPs = computed(() => {
   return uniq(connections.value.map(getConnectionSourceIP)).sort((a, b) => {
@@ -44,23 +44,14 @@ const sourceIPs = computed(() => {
   })
 })
 const sourceIPOpts = ref<{ label: string; value: string[] }[]>([])
-const dropdownOptions = computed(() => [
-  { label: t('all'), value: null },
-  ...sourceIPOpts.value.map((opt) => ({
-    label: opt.label,
-    key: opt.value.join(','),
-    value: opt.value,
-  })),
-])
+const sourceIPsKey = computed(() => sourceIPs.value.join('\u0000'))
 
-// do not use computed here for firefox
 watch(
-  sourceIPs,
-  (value, oldValue) => {
-    if (isEqual(value, oldValue)) return
+  [sourceIPsKey, reverseDNSRevision, resolveClientHostname, activeUuid],
+  () => {
     const options: { label: string; value: string[] }[] = []
 
-    value.forEach((ip) => {
+    sourceIPs.value.forEach((ip) => {
       const label = getIPLabelFromMap(ip)
       const index = options.findIndex((opt) => opt.label === label)
 

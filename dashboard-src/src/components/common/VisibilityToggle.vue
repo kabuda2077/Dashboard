@@ -3,7 +3,6 @@
     type="button"
     class="vis-toggle group/vis relative h-5 w-5 shrink-0 cursor-pointer rounded-full transition-[background-color,color,transform] duration-300 ease-out active:scale-90"
     :class="hidden ? 'text-success' : 'text-error'"
-    :data-hidden="hidden"
     @click.stop.prevent="emit('toggle')"
   >
     <Transition

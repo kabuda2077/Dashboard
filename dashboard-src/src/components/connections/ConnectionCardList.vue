@@ -16,7 +16,9 @@
         @click="toggleConnectionCardGroup(item.id)"
       >
         <div class="min-w-0 flex-1">
-          <div class="text-base-content/50 text-xs">{{ t(item.groupKey) }}</div>
+          <div class="text-base-content/50 text-xs">
+            {{ t(item.groupKey) }}
+          </div>
           <div
             class="truncate text-sm font-medium"
             :title="item.value"
@@ -41,14 +43,13 @@
 <script setup lang="ts">
 import { getConnectionDisplayValue } from '@/assembly/connections'
 import {
-  connectionCardGroupKey,
   expandedConnectionCardGroupIds,
   resetConnectionCardGroups,
   syncConnectionCardGroupIds,
   toggleConnectionCardGroup,
-  type ConnectionCardGroupKey,
 } from '@/helper/connection-card-groups'
-import { connectionTabShow, renderConnections, showClosedOnly } from '@/store/connections'
+import type { ConnectionGroupableKey } from '@/constant'
+import { connectionCardGroupKey, connectionTabShow, renderConnections } from '@/store/connections'
 import { connectionCardLines, proxyChainDirection, showFullProxyChain } from '@/store/settings'
 import { activeUuid } from '@/store/setup'
 import type { Connection } from '@/types'
@@ -62,22 +63,25 @@ import ConnectionCard from './ConnectionCard'
 type ConnectionCardGroupItem = {
   type: 'group'
   id: string
-  groupKey: ConnectionCardGroupKey
+  groupKey: ConnectionGroupableKey
   value: string
   count: number
   expanded: boolean
 }
+
 type ConnectionCardConnectionItem = {
   type: 'connection'
   id: string
   connection: Connection
 }
+
 type ConnectionCardListItem = ConnectionCardGroupItem | ConnectionCardConnectionItem
 type ConnectionGroup = Omit<ConnectionCardGroupItem, 'type' | 'count' | 'expanded'> & {
   connections: Connection[]
 }
 
 const { t } = useI18n()
+
 const displayOptions = computed(() => ({
   mode: 'table' as const,
   proxyChainDirection: proxyChainDirection.value,
@@ -86,17 +90,24 @@ const displayOptions = computed(() => ({
 
 const groups = computed<ConnectionGroup[]>(() => {
   const groupKey = connectionCardGroupKey.value
+
   if (groupKey === null) return []
 
   const byValue = new Map<string, ConnectionGroup>()
+
   for (const connection of renderConnections.value) {
     const displayValue = getConnectionDisplayValue(connection, groupKey, displayOptions.value)
     const value = String(displayValue || '').trim() || t('unknown')
     const id = `group:${JSON.stringify([groupKey, value])}`
     const existing = byValue.get(id)
-    if (existing) existing.connections.push(connection)
-    else byValue.set(id, { id, groupKey, value, connections: [connection] })
+
+    if (existing) {
+      existing.connections.push(connection)
+    } else {
+      byValue.set(id, { id, groupKey, value, connections: [connection] })
+    }
   }
+
   return [...byValue.values()]
 })
 
@@ -119,30 +130,29 @@ const listItems = computed<ConnectionCardListItem[]>(() => {
       count: group.connections.length,
       expanded,
     }
-    return expanded
-      ? [
-          header,
-          ...group.connections.map((connection): ConnectionCardConnectionItem => ({
-            type: 'connection',
-            id: `connection:${connection.id}`,
-            connection,
-          })),
-        ]
-      : [header]
+
+    if (!expanded) return [header]
+
+    return [
+      header,
+      ...group.connections.map((connection): ConnectionCardConnectionItem => ({
+        type: 'connection',
+        id: `connection:${connection.id}`,
+        connection,
+      })),
+    ]
   })
 })
 
-watch(
-  [connectionCardGroupKey, connectionTabShow, showClosedOnly, activeUuid],
-  resetConnectionCardGroups,
-  {
-    flush: 'sync',
-  },
-)
+watch([connectionCardGroupKey, connectionTabShow, activeUuid], resetConnectionCardGroups, {
+  flush: 'sync',
+})
 watch(groups, (nextGroups) => syncConnectionCardGroupIds(nextGroups.map((group) => group.id)), {
   immediate: true,
 })
 
 const getItemKey = (item: unknown) => (item as ConnectionCardListItem).id
-const size = computed(() => connectionCardLines.value.length * 28 + 12)
+const size = computed(() => {
+  return connectionCardLines.value.length * 28 + 12
+})
 </script>

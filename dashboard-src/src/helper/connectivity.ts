@@ -1,12 +1,15 @@
-import type { Backend } from '@/types'
-import { getUrlFromBackend } from './utils'
+import { i18n } from '@/i18n'
 
 export type ProbeFailureKind = 'unauthorized' | 'http' | 'timeout' | 'network'
-export type ProbeResult = { ok: true } | { ok: false; kind: ProbeFailureKind; message?: string }
+
+export type ProbeResult =
+  | { ok: true; latency: number }
+  | { ok: false; latency: number; kind: ProbeFailureKind; message: string }
+
 export type ConnectionDiagnosis =
   'offline' | 'corsBlocked' | 'mixedContent' | 'mixedContentOrUnreachable' | 'unreachable'
 
-const diagnosisMessageKey: Record<ConnectionDiagnosis, string> = {
+const DIAGNOSIS_MESSAGE_KEY: Record<ConnectionDiagnosis, string> = {
   offline: 'diagnosisOffline',
   corsBlocked: 'diagnosisCorsBlocked',
   mixedContent: 'diagnosisMixedContent',
@@ -15,9 +18,10 @@ const diagnosisMessageKey: Record<ConnectionDiagnosis, string> = {
 }
 
 export const isOpaqueNetworkError = (message: string) =>
-  ['Failed to fetch', 'Load failed', 'NetworkError', 'Network Error'].some((text) =>
-    message.includes(text),
-  )
+  message.includes('Failed to fetch') ||
+  message.includes('Load failed') ||
+  message.includes('NetworkError') ||
+  message.includes('Network Error')
 
 export const isLoopbackHost = (hostname: string) =>
   hostname === 'localhost' ||
@@ -26,45 +30,24 @@ export const isLoopbackHost = (hostname: string) =>
   hostname === '::1' ||
   /^127(\.\d{1,3}){3}$/.test(hostname)
 
-export const getBackendProbeUrl = (
-  backend: Pick<Backend, 'protocol' | 'host' | 'port' | 'secondaryPath'>,
-) => {
-  const url = new URL(getUrlFromBackend(backend))
-  url.pathname = `${url.pathname.replace(/\/+$/, '')}/version`
-  // Diagnostics never carry credentials, query tokens or fragment data.
-  url.username = ''
-  url.password = ''
-  url.search = ''
-  url.hash = ''
-  return url.toString()
-}
-
-export const throwIfProbeAborted = (signal?: AbortSignal) => {
-  if (signal?.aborted) throw new DOMException('Connection diagnosis cancelled', 'AbortError')
-}
+const DIAGNOSE_TIMEOUT = 5000
 
 export const diagnoseConnection = async (
   url: string,
   signal?: AbortSignal,
 ): Promise<ConnectionDiagnosis> => {
-  throwIfProbeAborted(signal)
   if (!navigator.onLine) return 'offline'
+
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 5000)
+  const timer = setTimeout(() => controller.abort(), DIAGNOSE_TIMEOUT)
   const onAbort = () => controller.abort()
+
   signal?.addEventListener('abort', onAbort, { once: true })
+
   try {
-    await fetch(url, {
-      mode: 'no-cors',
-      cache: 'no-store',
-      credentials: 'omit',
-      signal: controller.signal,
-    })
-    throwIfProbeAborted(signal)
+    await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: controller.signal })
     return 'corsBlocked'
   } catch {
-    // Caller cancellation is silent; only our bounded timeout becomes a diagnosis.
-    throwIfProbeAborted(signal)
     if (location.protocol === 'https:' && url.startsWith('http:')) {
       try {
         return isLoopbackHost(new URL(url).hostname) ? 'mixedContentOrUnreachable' : 'mixedContent'
@@ -80,23 +63,23 @@ export const diagnoseConnection = async (
 }
 
 export const describeProbeFailure = async (
-  failure: { kind: ProbeFailureKind; message?: string },
+  failure: { kind: ProbeFailureKind; message: string },
   url: string,
   signal?: AbortSignal,
 ): Promise<string> => {
-  throwIfProbeAborted(signal)
-  const { i18n } = await import('@/i18n')
-  throwIfProbeAborted(signal)
   const t = i18n.global.t
+
   switch (failure.kind) {
     case 'unauthorized':
       return t('diagnosisUnauthorized')
     case 'http':
-      return `${failure.message || 'HTTP error'} — ${t('diagnosisBadEndpoint')}`
+      return `${failure.message} — ${t('diagnosisBadEndpoint')}`
     case 'timeout':
       return t('diagnosisTimeout')
-    default:
-      return t(diagnosisMessageKey[await diagnoseConnection(url, signal)])
+    default: {
+      const diagnosis = await diagnoseConnection(url, signal)
+      return t(DIAGNOSIS_MESSAGE_KEY[diagnosis])
+    }
   }
 }
 
@@ -105,10 +88,8 @@ export const describeConnectionError = async (
   url: string,
   signal?: AbortSignal,
 ): Promise<string> => {
-  throwIfProbeAborted(signal)
   if (!isOpaqueNetworkError(message)) return message
+
   const diagnosis = await diagnoseConnection(url, signal)
-  const { i18n } = await import('@/i18n')
-  throwIfProbeAborted(signal)
-  return i18n.global.t(diagnosisMessageKey[diagnosis])
+  return i18n.global.t(DIAGNOSIS_MESSAGE_KEY[diagnosis])
 }

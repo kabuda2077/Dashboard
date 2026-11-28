@@ -1,127 +1,70 @@
 <template>
-  <!-- connections -->
-  <div class="flex flex-col gap-3 text-sm">
-    <div class="settings-grid">
-      <div class="setting-item">
-        <div class="setting-item-label">
-          {{ $t('connectionStyle') }}
-        </div>
-        <select
-          class="select select-sm min-w-24"
-          v-model="connectionDisplayStyle"
-        >
-          <option :value="CONNECTION_DISPLAY_STYLE.AUTO">
-            {{ $t('auto') }}
-          </option>
-          <option :value="CONNECTION_DISPLAY_STYLE.CARD">
-            {{ $t('card') }}
-          </option>
-          <option :value="CONNECTION_DISPLAY_STYLE.TABLE">
-            {{ $t('table') }}
-          </option>
-        </select>
-      </div>
-      <div class="setting-item">
-        <div class="setting-item-label">
-          {{ $t('proxyChainDirection') }}
-        </div>
-        <select
-          class="select select-sm w-24"
-          v-model="proxyChainDirection"
-        >
-          <option
-            v-for="opt in Object.values(PROXY_CHAIN_DIRECTION)"
-            :key="opt"
-            :value="opt"
-          >
-            {{ $t(opt) }}
-          </option>
-        </select>
-      </div>
-      <template v-if="!isConnectionCard">
-        <div class="setting-item">
-          <div class="setting-item-label">
-            {{ $t('tableWidthMode') }}
-          </div>
-          <select
-            class="select select-sm min-w-24"
-            v-model="tableWidthMode"
-          >
-            <option
-              v-for="opt in Object.values(TABLE_WIDTH_MODE)"
-              :key="opt"
-              :value="opt"
-            >
-              {{ $t(opt) }}
-            </option>
-          </select>
-        </div>
-        <div class="setting-item">
-          <div class="setting-item-label">
-            {{ $t('tableSize') }}
-          </div>
-          <select
-            class="select select-sm min-w-24"
-            v-model="tableSize"
-          >
-            <option
-              v-for="opt in Object.values(TABLE_SIZE)"
-              :key="opt"
-              :value="opt"
-            >
-              {{ $t(opt) }}
-            </option>
-          </select>
-        </div>
-      </template>
-      <div class="setting-item">
-        <label
-          class="setting-item-label"
-          for="resolve-client-hostname"
-          >{{ $t('resolveClientHostname') }}</label
-        >
-        <input
-          id="resolve-client-hostname"
-          v-model="resolveClientHostname"
-          type="checkbox"
-          class="toggle toggle-sm"
-        />
-      </div>
-      <SourceIPLabels />
-    </div>
-
-    <template v-if="configs && canShowPortsGrid">
-      <div class="settings-section-label">端口设置</div>
+  <div class="text-sm">
+    <template v-if="hasVisibleDisplayItems">
+      <div class="settings-section-label">{{ $t('settingsSectionConnectionDisplay') }}</div>
       <div class="settings-grid">
-        <div class="setting-panel-row">
-          <BackendPortsGrid />
-        </div>
+        <SettingItem :setting-key="k.connectionStyle">
+          <div class="setting-item-label">{{ $t('connectionStyle') }}</div>
+          <SelectInput
+            v-model="connectionDisplayStyle"
+            class="select select-sm min-w-24"
+            :options="[
+              { value: CONNECTION_DISPLAY_STYLE.AUTO, label: $t('auto') },
+              { value: CONNECTION_DISPLAY_STYLE.CARD, label: $t('card') },
+              { value: CONNECTION_DISPLAY_STYLE.TABLE, label: $t('table') },
+            ]"
+          />
+        </SettingItem>
+        <SettingItem :setting-key="k.proxyChainDirection">
+          <div class="setting-item-label">{{ $t('proxyChainDirection') }}</div>
+          <SelectInput
+            v-model="proxyChainDirection"
+            class="select select-sm w-24"
+            :options="
+              Object.values(PROXY_CHAIN_DIRECTION).map((value) => ({
+                value,
+                label: $t(value),
+              }))
+            "
+          />
+        </SettingItem>
+        <SettingItem
+          :setting-key="k.tableWidthMode"
+          :when="!isConnectionCard"
+        >
+          <div class="setting-item-label">{{ $t('tableWidthMode') }}</div>
+          <SelectInput
+            v-model="tableWidthMode"
+            class="select select-sm min-w-24"
+            :options="Object.values(TABLE_WIDTH_MODE).map((value) => ({ value, label: $t(value) }))"
+          />
+        </SettingItem>
+        <SettingItem
+          :setting-key="k.tableSize"
+          :when="!isConnectionCard"
+        >
+          <div class="setting-item-label">{{ $t('tableSize') }}</div>
+          <SelectInput
+            v-model="tableSize"
+            class="select select-sm min-w-24"
+            :options="Object.values(TABLE_SIZE).map((value) => ({ value, label: $t(value) }))"
+          />
+        </SettingItem>
       </div>
     </template>
 
-    <template v-if="canShowTunStack">
-      <div class="settings-section-label">{{ $t('tunSettings') }}</div>
+    <template v-if="hasVisibleIdentityItems">
+      <div class="settings-section-label">{{ $t('settingsSectionClientIdentity') }}</div>
       <div class="settings-grid">
-        <div class="setting-item">
-          <div
-            class="setting-item-label"
-            @mouseenter="(event) => showTip(event, $t('tunStackHelp'))"
-          >
-            {{ $t('tunStack') }}
-          </div>
-          <SelectInput
-            :model-value="tunStack"
-            :options="tunStackOptions"
-            :disabled="!canWriteTun"
-            :aria-busy="isTunBusy"
-            :aria-label="$t('tunStack')"
-            :aria-description="$t('tunStackHelp')"
-            class="select-sm min-w-24 shrink-0"
-            @mouseenter="(event: MouseEvent) => showTip(event, $t('tunStackHelp'))"
-            @focus="(event: FocusEvent) => showTip(event, $t('tunStackHelp'))"
-            @update:model-value="handlerTunStackChange"
+        <SettingItem :setting-key="k.resolveClientHostname">
+          <div class="setting-item-label">{{ $t('resolveClientHostname') }}</div>
+          <input
+            v-model="resolveClientHostname"
+            type="checkbox"
+            class="toggle"
           />
-        </div>
+        </SettingItem>
+        <SourceIPLabels :setting-key="k.sourceIPLabels" />
       </div>
     </template>
   </div>
@@ -129,12 +72,10 @@
 
 <script setup lang="ts">
 import SelectInput from '@/components/common/SelectInput.vue'
-import { useBackendRuntimeConfig } from '@/composables/useBackendRuntimeConfig'
-import { runManualRequest } from '@/helper/request-error'
-import { useTooltip } from '@/helper/tooltip'
-import { i18n } from '@/i18n'
-import BackendPortsGrid from '@/components/settings/backend/BackendPortsGrid.vue'
 import SourceIPLabels from '@/components/settings/connections/SourceIPLabels.vue'
+import SettingItem from '@/components/settings/SettingItem.vue'
+import { useIsSettingVisible } from '@/composables/use-setting-visibility'
+import { CONNECTIONS_ITEM_KEYS } from '@/config/settings-items'
 import {
   CONNECTION_DISPLAY_STYLE,
   PROXY_CHAIN_DIRECTION,
@@ -149,27 +90,23 @@ import {
   tableSize,
   tableWidthMode,
 } from '@/store/settings'
-import { configs } from '@/assembly/config'
 import { computed } from 'vue'
 
-const { showTip } = useTooltip()
-const { tunStack, tunStackOptions, canShowTunStack, canWriteTun, isTunBusy, updateTunStack } =
-  useBackendRuntimeConfig()
-const handlerTunStackChange = (stack: string) =>
-  runManualRequest(async () => {
-    if ((await updateTunStack(stack)) === false)
-      throw new Error(i18n.global.t('tunStackUpdateFailed'))
-  })
+const k = CONNECTIONS_ITEM_KEYS
+const isVisibleConnectionStyle = useIsSettingVisible(k.connectionStyle)
+const isVisibleProxyChain = useIsSettingVisible(k.proxyChainDirection)
+const isVisibleTableWidth = useIsSettingVisible(k.tableWidthMode)
+const isVisibleTableSize = useIsSettingVisible(k.tableSize)
+const isVisibleResolveHostname = useIsSettingVisible(k.resolveClientHostname)
+const isVisibleSourceLabels = useIsSettingVisible(k.sourceIPLabels)
 
-type PortConfigKey = 'mixed-port' | 'port' | 'socks-port' | 'redir-port' | 'tproxy-port'
-const portConfigKeys: PortConfigKey[] = [
-  'mixed-port',
-  'port',
-  'socks-port',
-  'redir-port',
-  'tproxy-port',
-]
-const canShowPortsGrid = computed(() =>
-  portConfigKeys.some((key) => typeof configs.value?.[key] === 'number'),
+const hasVisibleDisplayItems = computed(
+  () =>
+    isVisibleConnectionStyle.value ||
+    isVisibleProxyChain.value ||
+    (!isConnectionCard.value && (isVisibleTableWidth.value || isVisibleTableSize.value)),
+)
+const hasVisibleIdentityItems = computed(
+  () => isVisibleResolveHostname.value || isVisibleSourceLabels.value,
 )
 </script>

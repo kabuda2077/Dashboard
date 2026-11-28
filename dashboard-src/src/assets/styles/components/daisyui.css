@@ -1,10 +1,3 @@
-/*
- * daisyUI 组件的项目级覆写：只改 daisyUI 自带的类（card / input / btn / tabs …）。
- * 项目自有的组件写在 app.css，用户可调的外观开关写在 utilities/appearance.css。
- */
-
-/* ---------- 容器 ---------- */
-
 @utility card {
   @apply bg-base-100 rounded-xl shadow-xs;
   .card-body {
@@ -19,8 +12,6 @@
 .collapse.transparent-collapse {
   @apply bg-transparent! shadow-none! backdrop-blur-none!;
 }
-
-/* ---------- 表单控件 ---------- */
 
 @utility select {
   @apply w-auto;
@@ -89,30 +80,12 @@
     scale 0.18s ease-out;
 }
 .toggle:active::before {
-  /* 按下时滑块横向拉伸，模拟物理开关的挤压反馈 */
   scale: 1.15 1;
 }
-
-/* ---------- 按钮与导航 ---------- */
 
 @utility btn {
   @apply border-none;
 }
-
-@utility tabs {
-  .tab {
-    @apply px-2;
-  }
-  .tab.tab-active {
-    @apply bg-primary text-primary-content;
-  }
-}
-
-@utility tab {
-  @apply max-md:min-w-24;
-}
-
-/* ---------- 表格与弹层 ---------- */
 
 @utility table {
   & tr,
@@ -125,38 +98,20 @@
   --table-hover: color-mix(in oklab, var(--color-base-content) 10%, transparent);
 }
 
-/*
- * 斑马纹只做明暗叠加，不上实色：壁纸模式下行本身几乎是透明的，磨好的背景能透上来，
- * 不会「容器 + 行」两层半透明底色叠成接近不透明。
- */
 @utility table-row-stripe {
   background-color: var(--table-stripe);
 }
 
-/*
- * 窄布局弹窗使用底部抽屉：贴底、撑满宽度、只保留顶部圆角，高度随内容自适应。
- *
- * 压暗层用回 daisyUI 默认的 40%，不再覆写成透明 —— 压暗表达的是「这一层被禁用了」，
- * 属于交互状态而非外观偏好，所以刻意不接入 utilities/appearance.css 那套用户可调的
- * 循环（调到 0 就等于关掉了模态语义）。顺带去掉了整屏的 backdrop-blur：.modal-box
- * 自己已经有一层 backdrop-filter，在压暗层之上再模糊一次是零收益的 GPU 开销。
- *
- * 使用 daisyUI 的 inset: 0 和视口高度约束，内容在弹层内部滚动。
- */
 @utility modal {
   @apply max-md:place-items-end;
 }
 
-/* 圆角走 daisyUI 的 --modal-* 变量，底部归零、顶部继续跟随主题的 --radius-box。 */
 @utility modal-box {
   @apply max-md:w-full max-md:max-w-none max-md:[--modal-bl:0] max-md:[--modal-br:0];
 }
 
-/* ---------- 尺寸微调 ---------- */
-
 .select.select-sm,
 .input.input-sm,
-.btn.btn-sm,
-.tabs.tabs-xs .tab {
+.btn.btn-sm {
   @apply text-sm;
 }

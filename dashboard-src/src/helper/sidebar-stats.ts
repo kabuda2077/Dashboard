@@ -1,6 +1,6 @@
-import { prettyBytesHelper } from '@/helper/utils'
-import { activeConnectionCount, downloadTotal, uploadTotal } from '@/store/connections'
-import { downloadSpeed, memory, uploadSpeed } from '@/store/overview'
+import { activeConnections, downloadTotal, uploadTotal } from '@/assembly/connections'
+import { downloadSpeed, memory, uploadSpeed } from '@/assembly/overview'
+import { prettyBytesHelper, prettySpeedHelper } from '@/helper/utils'
 import {
   ArrowDownIcon,
   ArrowsRightLeftIcon,
@@ -25,31 +25,28 @@ export type SidebarStatGridItem = Omit<SidebarStatItem, 'icon' | 'iconClass'>
 
 const splitText = (text: string) => {
   const at = text.lastIndexOf(' ')
+
   return at === -1
     ? { value: text, unit: '' }
     : { value: text.slice(0, at), unit: text.slice(at + 1) }
 }
+
 const splitBytes = (bytes: number, opts?: Options) =>
   splitText(prettyBytesHelper(bytes, { maximumFractionDigits: 1, ...opts }))
-const splitSpeed = (bytes: number) => {
-  const value = Number.isFinite(bytes) ? bytes : 0
-  return splitText(
-    value < 1000
-      ? `${(value / 1000).toFixed(1)} kB`
-      : prettyBytesHelper(value, { maximumFractionDigits: 1 }),
-  )
-}
+
+const splitSpeed = (bytes: number) => splitText(prettySpeedHelper(bytes))
 
 export const sidebarStatItems = computed<SidebarStatItem[]>(() => {
   const download = splitSpeed(downloadSpeed.value)
   const upload = splitSpeed(uploadSpeed.value)
   const mem = splitBytes(memory.value, { binary: true })
+
   return [
     {
       key: 'connections',
       icon: ArrowsRightLeftIcon,
       label: 'connections',
-      value: activeConnectionCount.value,
+      value: activeConnections.value.length,
     },
     {
       key: 'download',
@@ -71,7 +68,13 @@ export const sidebarStatItems = computed<SidebarStatItem[]>(() => {
       total: prettyBytesHelper(uploadTotal.value, { maximumFractionDigits: 1 }),
       totalLabel: 'upload',
     },
-    { key: 'memory', icon: CpuChipIcon, label: 'memoryUsage', value: mem.value, unit: mem.unit },
+    {
+      key: 'memory',
+      icon: CpuChipIcon,
+      label: 'memoryUsage',
+      value: mem.value,
+      unit: mem.unit,
+    },
   ]
 })
 
@@ -81,13 +84,43 @@ export const sidebarStatGrid = computed<SidebarStatGridItem[]>(() => {
   const mem = splitBytes(memory.value, { binary: true })
   const downloaded = splitBytes(downloadTotal.value)
   const uploaded = splitBytes(uploadTotal.value)
+
   return [
-    { key: 'connections', label: 'connections', value: activeConnectionCount.value },
-    { key: 'memory', label: 'memoryUsage', value: mem.value, unit: mem.unit },
-    { key: 'download', label: 'download', value: downloaded.value, unit: downloaded.unit },
-    { key: 'upload', label: 'upload', value: uploaded.value, unit: uploaded.unit },
-    { key: 'dlSpeed', label: 'dlSpeed', value: download.value, unit: `${download.unit}/s` },
-    { key: 'ulSpeed', label: 'ulSpeed', value: upload.value, unit: `${upload.unit}/s` },
+    {
+      key: 'connections',
+      label: 'connections',
+      value: activeConnections.value.length,
+    },
+    {
+      key: 'memory',
+      label: 'memoryUsage',
+      value: mem.value,
+      unit: mem.unit,
+    },
+    {
+      key: 'download',
+      label: 'download',
+      value: downloaded.value,
+      unit: downloaded.unit,
+    },
+    {
+      key: 'upload',
+      label: 'upload',
+      value: uploaded.value,
+      unit: uploaded.unit,
+    },
+    {
+      key: 'dlSpeed',
+      label: 'dlSpeed',
+      value: download.value,
+      unit: `${download.unit}/s`,
+    },
+    {
+      key: 'ulSpeed',
+      label: 'ulSpeed',
+      value: upload.value,
+      unit: `${upload.unit}/s`,
+    },
   ]
 })
 

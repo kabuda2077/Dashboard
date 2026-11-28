@@ -4,10 +4,7 @@
     :columns="columns"
     sorting-key="config/logs-table-sorting"
     :estimate-size="36"
-    :get-row-key="(log: LogWithSeq) => log.seq"
-    :row-class="rowClass"
     table-class="table-fixed min-w-2xl"
-    @row-click="handlerRowClick"
   />
 </template>
 
@@ -15,14 +12,16 @@
 import HighlightText from '@/components/common/HighlightText.vue'
 import VirtualTable from '@/components/common/VirtualTable.vue'
 import { LOG_LEVEL } from '@/constant'
-import { getLogConnectionID, logFilter } from '@/store/logs'
+import { logFilter } from '@/store/logs'
 import type { LogWithSeq } from '@/types'
 import type { ColumnDef } from '@tanstack/vue-table'
 import { h } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-defineProps<{ logs: LogWithSeq[] }>()
-const emits = defineEmits<{ (e: 'connectionClick', connectionID: string): void }>()
+defineProps<{
+  logs: LogWithSeq[]
+}>()
+
 const { t } = useI18n()
 
 const colorMapForType: Record<string, string> = {
@@ -41,7 +40,8 @@ const columns: ColumnDef<LogWithSeq>[] = [
     id: 'seq',
     accessorFn: (log) => log.seq,
     sortingFn: (prev, next) => prev.original.seq - next.original.seq,
-    cell: ({ row }) => h('span', { class: 'text-base-content/50 tabular-nums' }, row.original.seq),
+    cell: ({ row }) =>
+      h('span', { class: 'text-base-content/50 tabular-nums' }, row.original.seq.toString()),
     meta: { headerClass: 'w-16' },
   },
   {
@@ -54,7 +54,7 @@ const columns: ColumnDef<LogWithSeq>[] = [
         { class: 'tabular-nums' },
         h(HighlightText, { text: row.original.time, filter: logFilter.value }),
       ),
-    meta: { headerClass: 'w-40' },
+    meta: { headerClass: 'w-24' },
   },
   {
     header: () => t('logLevel'),
@@ -73,19 +73,8 @@ const columns: ColumnDef<LogWithSeq>[] = [
     id: 'payload',
     enableSorting: false,
     accessorFn: (log) => log.payload,
-    cell: ({ row }) =>
-      h(HighlightText, { text: row.original.payload, filter: logFilter.value, ansi: true }),
-    // Fixed header widths leave the remaining space for the log content.
+    cell: ({ row }) => h(HighlightText, { text: row.original.payload, filter: logFilter.value }),
     meta: { cellClass: 'max-w-none!' },
   },
 ]
-
-const rowClass = (log: LogWithSeq) =>
-  getLogConnectionID(log.payload) ? 'cursor-pointer' : undefined
-
-const handlerRowClick = (log: LogWithSeq) => {
-  const connectionID = getLogConnectionID(log.payload)
-
-  if (connectionID) emits('connectionClick', connectionID)
-}
 </script>

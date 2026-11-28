@@ -12,6 +12,7 @@
         </div>
         <div class="flex items-center gap-1.5">
           <button
+            v-if="can('proxyProviderHealthCheck')"
             class="btn btn-circle btn-ghost btn-sm z-30"
             @click.stop="healthCheckClickHandler"
           >
@@ -25,7 +26,7 @@
             />
           </button>
           <button
-            v-if="proxyProvider.vehicleType !== 'Inline'"
+            v-if="proxyProvider.vehicleType !== 'Inline' && can('proxyProviderUpdate')"
             :class="
               twMerge('btn btn-circle btn-ghost btn-sm z-30', isUpdating ? 'animate-spin' : '')
             "
@@ -61,20 +62,17 @@
       <ProxyPreview :nodes="renderProxies" />
     </template>
     <template v-slot:content>
-      <ProxiesContent
-        :name="name"
-        :render-proxies="renderProxies"
-      />
+      <ProxiesContent :render-proxies="renderProxies" />
     </template>
   </CollapseCard>
 </template>
 
 <script setup lang="ts">
-import { captureBackendSession } from '@/helper/backendSession'
-import { notifyRequestErrorForSession } from '@/helper/request-error'
-import { proxyProviderHealthCheckAPI, updateProxyProviderAPI } from '@/assembly/proxies'
+import { can } from '@/assembly/backend'
+import { proxyProviderHealthCheck, updateProxyProvider } from '@/assembly/proxies'
 import { useBounceOnVisible } from '@/composables/use-bounce-on-visible'
 import { useRenderProxyList } from '@/composables/use-render-proxy-list'
+import { notifyRequestError } from '@/helper/request-error'
 import { fromNow, prettyBytesHelper } from '@/helper/utils'
 import { fetchProxies } from '@/assembly/proxies'
 import { proxyProviederList } from '@/assembly/proxies'
@@ -145,12 +143,11 @@ const healthCheckClickHandler = async () => {
   if (isHealthChecking.value) return
 
   isHealthChecking.value = true
-  const session = captureBackendSession()
   try {
-    await proxyProviderHealthCheckAPI(props.name)
-    if (session.isCurrent()) await fetchProxies()
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
+    await proxyProviderHealthCheck(props.name)
+    await fetchProxies()
+  } catch (e) {
+    notifyRequestError(e)
   } finally {
     isHealthChecking.value = false
   }
@@ -160,12 +157,11 @@ const updateProviderClickHandler = async () => {
   if (isUpdating.value) return
 
   isUpdating.value = true
-  const session = captureBackendSession()
   try {
-    await updateProxyProviderAPI(props.name)
-    if (session.isCurrent()) await fetchProxies()
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
+    await updateProxyProvider(props.name)
+    await fetchProxies()
+  } catch (e) {
+    notifyRequestError(e)
   } finally {
     isUpdating.value = false
   }

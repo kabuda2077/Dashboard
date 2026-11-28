@@ -2,33 +2,22 @@
   <div
     class="group relative h-22 cursor-pointer"
     :data-group-name="proxyGroup.name"
-    ref="cardWrapperRef"
-    tabindex="0"
     :data-page-swipe-ignore="modalMode || undefined"
-    :aria-expanded="modalMode"
-    :aria-label="proxyGroup.name"
+    ref="cardWrapperRef"
     @click="handlerGroupClick"
-    @keydown.enter.self.prevent="handlerGroupClick"
-    @keydown.space.self.prevent="handlerGroupClick"
   >
     <Transition name="proxy-group-backdrop">
       <div
         v-if="modalMode"
         class="fixed inset-0 z-40 overflow-hidden bg-black/40"
-        aria-hidden="true"
       />
     </Transition>
     <div
       class="base-container proxy-group-card absolute flex flex-col gap-2 overflow-hidden p-2 will-change-transform"
       :class="modalMode && 'overlay-glass'"
-      :role="modalMode ? 'dialog' : undefined"
-      :aria-modal="modalMode || undefined"
-      :aria-label="proxyGroup.name"
-      tabindex="-1"
       :style="cardStyle"
       @contextmenu.prevent.stop="handlerLatencyTest"
-      @transitionend.self="handlerTransitionEnd"
-      @keydown="handleCardKeydown"
+      @transitionend="handlerTransitionEnd"
       ref="cardRef"
     >
       <ProxyGroupHeaderForMobile
@@ -62,13 +51,13 @@
 
 <script setup lang="ts">
 import { useBounceOnVisible } from '@/composables/use-bounce-on-visible'
+import { useOverlayDimState } from '@/composables/use-dialog-state'
 import { disableProxiesPageScroll } from '@/helper/proxies'
 import { useRenderProxyList } from '@/composables/use-render-proxy-list'
 import { PROXIES_PARENT_CLASS } from '@/helper/utils'
 import { proxyGroupLatencyTest } from '@/assembly/proxies'
 import { proxyMap } from '@/assembly/proxies'
 import { groupProxiesByProvider } from '@/store/settings'
-import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, onUnmounted, ref } from 'vue'
 import ProxiesByProvider from './ProxiesByProvider.vue'
 import ProxiesContent from './ProxiesContent.vue'
@@ -84,13 +73,13 @@ const isLatencyTesting = ref(false)
 
 const modalMode = ref(false)
 const displayContent = ref(false)
+const showAllContent = ref(modalMode.value)
 const contentOpacity = ref(0)
 
-const cardWrapperRef = ref<HTMLElement>()
-const cardRef = ref<HTMLElement>()
-let frame = 0
-let transitionTimer = 0
-let returnFocus: HTMLElement | null = null
+useOverlayDimState(modalMode)
+
+const cardWrapperRef = ref()
+const cardRef = ref()
 
 const INIT_STYLE = {
   width: '100%',
@@ -107,8 +96,7 @@ const cardStyle = ref<Record<string, string | number>>({
 })
 
 const calcCardStyle = () => {
-  cancelAnimationFrame(frame)
-  frame = requestAnimationFrame(() => {
+  requestAnimationFrame(() => {
     if (!cardWrapperRef.value) return
 
     if (!modalMode.value) {
@@ -163,7 +151,7 @@ const calcCardStyle = () => {
 
     cardStyle.value = {
       width: 'calc(100vw - 1.5rem)',
-      maxHeight: `${Math.max(120, innerHeight - verticalOffset - 112)}px`,
+      maxHeight: `${innerHeight - verticalOffset - 112}px`,
       transform: `translate3d(0, ${transformValueY}px, 0) scale(1)`,
       transformOrigin,
       zIndex: 50,
@@ -173,64 +161,35 @@ const calcCardStyle = () => {
   })
 }
 
-const finishTransition = () => {
-  clearTimeout(transitionTimer)
-  if (modalMode.value) contentOpacity.value = 1
-  else {
+const handlerTransitionEnd = (e: TransitionEvent) => {
+  if (e.propertyName !== 'width') return
+
+  if (modalMode.value) {
+    contentOpacity.value = 1
+    showAllContent.value = true
+  } else {
     displayContent.value = false
-    cardStyle.value = { ...INIT_STYLE }
+
+    nextTick(() => {
+      cardStyle.value = {
+        ...INIT_STYLE,
+      }
+    })
   }
 }
-const handlerTransitionEnd = (e: TransitionEvent) => {
-  if (e.propertyName === 'width') finishTransition()
-}
+
 const handlerGroupClick = async () => {
-  clearTimeout(transitionTimer)
   modalMode.value = !modalMode.value
   disableProxiesPageScroll.value = modalMode.value
+
   if (modalMode.value) {
-    returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     displayContent.value = true
-    await nextTick()
-    cardRef.value?.focus({ preventScroll: true })
-  } else {
-    const target =
-      returnFocus?.isConnected && returnFocus !== document.body ? returnFocus : cardWrapperRef.value
-    target?.focus({ preventScroll: true })
   }
+  showAllContent.value = false
   contentOpacity.value = 0
+
   calcCardStyle()
-  transitionTimer = window.setTimeout(finishTransition, 260)
 }
-const handleCardKeydown = (event: KeyboardEvent) => {
-  if (!modalMode.value) return
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    void handlerGroupClick()
-  } else if (event.key === 'Tab') {
-    const targets = [
-      ...(cardRef.value?.querySelectorAll<HTMLElement>('button, input, select, [tabindex="0"]') ??
-        []),
-    ].filter((element) => !element.hasAttribute('disabled'))
-    const first = targets[0],
-      last = targets.at(-1)
-    if (
-      !first ||
-      (event.shiftKey &&
-        (document.activeElement === first || document.activeElement === cardRef.value))
-    ) {
-      event.preventDefault()
-      ;(last ?? cardRef.value)?.focus()
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault()
-      first.focus()
-    }
-  }
-}
-useEventListener(window, 'resize', () => {
-  if (modalMode.value) calcCardStyle()
-})
 
 const handlerLatencyTest = async () => {
   if (isLatencyTesting.value) return
@@ -245,8 +204,6 @@ const handlerLatencyTest = async () => {
 }
 
 onUnmounted(() => {
-  cancelAnimationFrame(frame)
-  clearTimeout(transitionTimer)
   if (modalMode.value) {
     disableProxiesPageScroll.value = false
   }
@@ -260,10 +217,12 @@ useBounceOnVisible(cardRef)
 .proxy-group-backdrop-leave-active {
   transition: opacity 0.25s ease-out;
 }
+
 .proxy-group-backdrop-enter-from,
 .proxy-group-backdrop-leave-to {
   opacity: 0;
 }
+
 .proxy-group-card {
   --proxy-group-card-motion: 0.2s cubic-bezier(0, 0, 0.2, 1);
   transition:
@@ -271,15 +230,8 @@ useBounceOnVisible(cardRef)
     transform var(--proxy-group-card-motion),
     max-height var(--proxy-group-card-motion);
 }
+
 .proxy-group-card-content {
   transition: opacity var(--proxy-group-card-motion);
-}
-@media (prefers-reduced-motion: reduce) {
-  .proxy-group-card,
-  .proxy-group-card-content,
-  .proxy-group-backdrop-enter-active,
-  .proxy-group-backdrop-leave-active {
-    transition: none;
-  }
 }
 </style>

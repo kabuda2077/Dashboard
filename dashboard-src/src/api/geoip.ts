@@ -1,6 +1,6 @@
-import { getConnectionGeoIPInfoSync } from '@/api/connection-geoip'
 import { IP_INFO_API } from '@/constant'
 import { IPInfoAPI } from '@/store/settings'
+import * as ipaddr from 'ipaddr.js'
 
 export interface IPInfo {
   ip: string
@@ -9,7 +9,6 @@ export interface IPInfo {
   city: string
   asn: string
   organization: string
-  asnOrganization?: string
   latitude: number | null
   longitude: number | null
 }
@@ -18,45 +17,17 @@ const coordinate = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) ? value : null
 
 const ensureResponseOK = (response: Response, service: string) => {
-  if (!response.ok) throw new Error(`${service} lookup failed: ${response.status}`)
-}
-
-// Bound both the request and body read; existing callers need not provide a signal.
-const fetchIPResource = async <T>(
-  url: string,
-  service: string,
-  read: (response: Response) => Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> => {
-  const controller = new AbortController()
-  const abort = () => controller.abort()
-  const timeout = setTimeout(abort, 8000)
-  signal?.addEventListener('abort', abort, { once: true })
-  if (signal?.aborted) abort()
-  try {
-    const response = await fetch(url, {
-      cache: 'no-store',
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      signal: controller.signal,
-    })
-    ensureResponseOK(response, service)
-    return await read(response)
-  } finally {
-    clearTimeout(timeout)
-    signal?.removeEventListener('abort', abort)
+  if (!response.ok) {
+    throw new Error(`${service} lookup failed: ${response.status}`)
   }
 }
 
-// China public-IP service. Query-string cache busting can make ipip.net omit CORS headers.
-export const getIPFromIpipnetAPI = async (signal?: AbortSignal) => {
-  return (await fetchIPResource(
-    'https://myip.ipip.net/json',
-    'ipip.net',
-    (response) => response.json(),
-    signal,
-  )) as {
-    ret?: string
+export const getIPFromIpipnetAPI = async () => {
+  const response = await fetch('https://myip.ipip.net/json', { cache: 'no-store' })
+  ensureResponseOK(response, IP_INFO_API.IPIP)
+
+  return (await response.json()) as {
+    ret: string
     data: {
       ip: string
       location: string[]
@@ -64,15 +35,14 @@ export const getIPFromIpipnetAPI = async (signal?: AbortSignal) => {
   }
 }
 
-export const getIPFromIpsbAPI = async (ip = '', signal?: AbortSignal) => {
-  return (await fetchIPResource(
-    'https://api.ip.sb/geoip' + (ip ? `/${ip}` : ''),
-    IP_INFO_API.IPSB,
-    (response) => response.json(),
-    signal,
-  )) as {
+export const getIPFromIpsbAPI = async (ip = '') => {
+  const response = await fetch('https://api.ip.sb/geoip' + (ip ? `/${ip}` : ''), {
+    cache: 'no-store',
+  })
+  ensureResponseOK(response, IP_INFO_API.IPSB)
+
+  return (await response.json()) as {
     ip: string
-    isp?: string
     organization?: string
     asn_organization?: string
     asn?: number
@@ -84,13 +54,13 @@ export const getIPFromIpsbAPI = async (ip = '', signal?: AbortSignal) => {
   }
 }
 
-const getIPFromIPWhoisAPI = async (ip = '', signal?: AbortSignal) => {
-  return (await fetchIPResource(
-    'https://ipwho.is' + (ip ? `/${ip}` : ''),
-    IP_INFO_API.IPWHOIS,
-    (response) => response.json(),
-    signal,
-  )) as
+const getIPFromIPWhoisAPI = async (ip = '') => {
+  const response = await fetch('https://ipwho.is' + (ip ? `/${ip}` : ''), {
+    cache: 'no-store',
+  })
+  ensureResponseOK(response, IP_INFO_API.IPWHOIS)
+
+  return (await response.json()) as
     | {
         ip: string
         success: true
@@ -99,111 +69,121 @@ const getIPFromIPWhoisAPI = async (ip = '', signal?: AbortSignal) => {
         city?: string
         latitude?: number
         longitude?: number
-        connection?: { asn?: number; org?: string; isp?: string }
-      }
-    | { ip?: string; success: false; message: string }
-}
-
-const getIPFromIPapiisAPI = async (ip = '', signal?: AbortSignal) => {
-  return (await fetchIPResource(
-    'https://api.ipapi.is' + (ip ? `/?q=${ip}` : ''),
-    IP_INFO_API.IPAPI,
-    (response) => response.json(),
-    signal,
-  )) as
-    | {
-        ip: string
-        company?: string | { name?: string } | null
-        asn?: string | { asn?: number; org?: string } | null
-        country?: string
-        region?: string
-        city?: string
-        lat?: number
-        lon?: number
-        location?: {
-          country?: string
-          state?: string
-          city?: string
-          latitude?: number
-          longitude?: number
+        connection?: {
+          asn?: number
+          org?: string
         }
       }
-    | { error: string }
+    | {
+        ip?: string
+        success: false
+        message: string
+      }
 }
 
-export const getIPInfo = async (
-  ip = '',
-  api: IP_INFO_API = IPInfoAPI.value as IP_INFO_API,
-  signal?: AbortSignal,
-): Promise<IPInfo> => {
+const getIPFromIPapiisAPI = async (ip = '') => {
+  const response = await fetch('https://api.ipapi.is' + (ip ? `/?q=${ip}` : ''), {
+    cache: 'no-store',
+  })
+  ensureResponseOK(response, IP_INFO_API.IPAPI)
+
+  return (await response.json()) as
+    | {
+        ip: string
+        company_name: string | null
+        asn_num: number | null
+        asn_org: string | null
+        cc: string | null
+        lat: number | null
+        lon: number | null
+      }
+    | {
+        error: string
+      }
+}
+
+export const getIPInfo = async (ip = '', api: IP_INFO_API = IPInfoAPI.value): Promise<IPInfo> => {
   switch (api) {
-    case IP_INFO_API.IPAPI: {
-      const result = await getIPFromIPapiisAPI(ip, signal)
-      if ('error' in result) throw new Error(`ipapi.is lookup failed: ${result.error}`)
+    case IP_INFO_API.IPIP:
+      if (ip) {
+        throw new Error('IPIP.net only supports public IP detection')
+      }
 
-      const flatASN = typeof result.asn === 'string' ? result.asn.trim().split(/\s+/) : undefined
-      const asn = flatASN
-        ? flatASN[0].replace(/^AS/i, '')
-        : typeof result.asn === 'object'
-          ? (result.asn?.asn?.toString() ?? '')
-          : ''
-      const asnOrganization = flatASN
-        ? flatASN.slice(1).join(' ') || undefined
-        : typeof result.asn === 'object'
-          ? result.asn?.org
-          : undefined
+      const ipip = await getIPFromIpipnetAPI()
+
+      if (ipip.ret !== 'ok' || !ipaddr.isValid(ipip.data?.ip)) {
+        throw new Error('IPIP.net lookup failed')
+      }
+
+      const [country = '', region = '', city = '', ...organizationParts] = ipip.data.location ?? []
 
       return {
-        ip: result.ip,
-        country: result.location?.country ?? result.country ?? '',
-        region: result.location?.state ?? result.region ?? '',
-        city: result.location?.city ?? result.city ?? '',
-        asn,
-        asnOrganization,
-        organization:
-          typeof result.company === 'string'
-            ? result.company
-            : (result.company?.name ??
-              (typeof result.asn === 'object' ? (result.asn?.org ?? '') : '')),
-        latitude: coordinate(result.location?.latitude ?? result.lat),
-        longitude: coordinate(result.location?.longitude ?? result.lon),
+        ip: ipip.data.ip,
+        country,
+        region,
+        city,
+        asn: '',
+        organization: organizationParts.filter(Boolean).join(' '),
+        latitude: null,
+        longitude: null,
       }
-    }
-    case IP_INFO_API.IPWHOIS: {
-      const result = await getIPFromIPWhoisAPI(ip, signal)
-      if (!result.success) throw new Error(`IPWhois lookup failed: ${result.message}`)
+    case IP_INFO_API.IPAPI:
+      const ipapi = await getIPFromIPapiisAPI(ip)
+
+      if ('error' in ipapi) {
+        throw new Error(`ipapi.is lookup failed: ${ipapi.error}`)
+      }
 
       return {
-        ip: result.ip,
-        country: result.country ?? '',
-        region: result.region ?? '',
-        city: result.city ?? '',
-        asn: result.connection?.asn?.toString() ?? '',
-        asnOrganization: result.connection?.org,
-        organization: result.connection?.isp || result.connection?.org || '',
-        latitude: coordinate(result.latitude),
-        longitude: coordinate(result.longitude),
+        ip: ipapi.ip,
+        country: ipapi.cc ?? '',
+        region: '',
+        city: '',
+        asn: ipapi.asn_num?.toString() ?? '',
+        organization: ipapi.asn_org ?? ipapi.company_name ?? '',
+        latitude: coordinate(ipapi.lat),
+        longitude: coordinate(ipapi.lon),
       }
-    }
+    case IP_INFO_API.IPWHOIS:
+      const ipwhois = await getIPFromIPWhoisAPI(ip)
+
+      if (!ipwhois.success) {
+        throw new Error(`IPWhois lookup failed: ${ipwhois.message}`)
+      }
+
+      return {
+        ip: ipwhois.ip,
+        region: ipwhois.region ?? '',
+        country: ipwhois.country ?? '',
+        city: ipwhois.city ?? '',
+        asn: ipwhois.connection?.asn?.toString() ?? '',
+        organization: ipwhois.connection?.org ?? '',
+        latitude: coordinate(ipwhois.latitude),
+        longitude: coordinate(ipwhois.longitude),
+      }
     case IP_INFO_API.IPSB:
-    default: {
-      const result = await getIPFromIpsbAPI(ip, signal)
+    default:
+      const ipsb = await getIPFromIpsbAPI(ip)
 
       return {
-        ip: result.ip,
-        country: result.country ?? '',
-        region: result.region ?? '',
-        city: result.city ?? '',
-        asn: result.asn?.toString() ?? '',
-        asnOrganization: result.asn_organization,
-        organization: result.isp || result.organization || result.asn_organization || '',
-        latitude: coordinate(result.latitude),
-        longitude: coordinate(result.longitude),
+        ip: ipsb.ip,
+        country: ipsb.country ?? '',
+        region: ipsb.region ?? '',
+        city: ipsb.city ?? '',
+        asn: ipsb.asn?.toString() ?? '',
+        organization: ipsb.organization ?? ipsb.asn_organization ?? '',
+        latitude: coordinate(ipsb.latitude),
+        longitude: coordinate(ipsb.longitude),
       }
-    }
   }
 }
 
-// Backward-compatible facade for connection table callers. The heavy MMDB
-// implementation remains behind connectionGeoip's dynamic import.
-export const getGeoIPInfoSync = getConnectionGeoIPInfoSync
+export const getPublicIPInfo = async (api: IP_INFO_API): Promise<IPInfo> => {
+  const info = await getIPInfo('', api)
+
+  if (!ipaddr.isValid(info.ip)) {
+    throw new Error(`${api} returned an invalid public IP`)
+  }
+
+  return info
+}

@@ -48,7 +48,10 @@
     </div>
   </DialogWrapper>
 
-  <SettingItem>
+  <SettingItem
+    :setting-key="GENERAL_ITEM_KEYS.keyboardShortcuts"
+    :when="!isMiddleScreen"
+  >
     <div class="setting-item-label">
       {{ $t('keyboardShortcuts') }}
     </div>
@@ -62,18 +65,19 @@
 </template>
 
 <script setup lang="ts">
+import { useKeyboardShortcuts } from '@/composables/use-keyboard'
 import {
   getDefaultShortcutKey,
-  isShortcutActionAvailable,
   KEYBOARD_SHORTCUT_ACTION,
   KEYBOARD_SHORTCUTS,
   PAGE_SHORTCUT_ACTION_INDEX_MAP,
   PAGE_SHORTCUT_ACTIONS,
   serializeShortcutEvent,
-  useKeyboardShortcuts,
-} from '@/composables/use-keyboard'
+} from '@/helper/keyboard'
 import SettingItem from '@/components/settings/SettingItem.vue'
+import { GENERAL_ITEM_KEYS } from '@/config/settings-items'
 import { renderRoutes } from '@/helper'
+import { isMiddleScreen } from '@/helper/utils'
 import { keyboardShortcuts } from '@/store/settings'
 import { PencilSquareIcon } from '@heroicons/vue/24/outline'
 import { computed, ref } from 'vue'
@@ -110,12 +114,6 @@ const shortcuts = computed(() => {
       key: getShortcutKey(KEYBOARD_SHORTCUT_ACTION.BACKEND_NEXT),
       label: KEYBOARD_SHORTCUTS[KEYBOARD_SHORTCUT_ACTION.BACKEND_NEXT].label,
     },
-    {
-      action: KEYBOARD_SHORTCUT_ACTION.BACKEND_OPEN_SETTINGS,
-      defaultKey: getDefaultShortcutKey(KEYBOARD_SHORTCUT_ACTION.BACKEND_OPEN_SETTINGS),
-      key: getShortcutKey(KEYBOARD_SHORTCUT_ACTION.BACKEND_OPEN_SETTINGS),
-      label: KEYBOARD_SHORTCUTS[KEYBOARD_SHORTCUT_ACTION.BACKEND_OPEN_SETTINGS].label,
-    },
     ...PAGE_SHORTCUT_ACTIONS.filter(
       (action) => !!renderRoutes.value[PAGE_SHORTCUT_ACTION_INDEX_MAP[action]!],
     ).map((action) => ({
@@ -124,7 +122,7 @@ const shortcuts = computed(() => {
       key: getShortcutKey(action),
       label: KEYBOARD_SHORTCUTS[action].label,
     })),
-  ].filter((item) => isShortcutActionAvailable(item.action))
+  ]
 })
 
 const duplicateKeys = computed(() => {

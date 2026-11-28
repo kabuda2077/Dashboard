@@ -1,6 +1,6 @@
 <template>
   <TimeSeriesChart
-    :title="t('memoryUsage')"
+    :title="$t('memoryUsage')"
     :data="chartsData"
     :label-formatter="labelFormatter"
     :tooltip-formatter="tooltipFormatter"
@@ -10,11 +10,11 @@
 </template>
 
 <script setup lang="ts">
+import { memoryHistory, timeSaved } from '@/assembly/overview'
 import TimeSeriesChart from '@/components/charts/TimeSeriesChart.vue'
 import { formatHistoryTooltipParam } from '@/components/charts/chart-tooltip'
 import type { ChartTooltipParam } from '@/components/charts/chart-types'
 import { prettyBytesHelper } from '@/helper/utils'
-import { memoryHistory, timeSaved } from '@/store/overview'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 

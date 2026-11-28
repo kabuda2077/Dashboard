@@ -27,7 +27,7 @@
         :nodes="renderProxies"
         :now="proxyGroup.now"
         :groupName="proxyGroup.name"
-        @nodeclick="runManualRequest(() => handlerProxySelect(name, $event))"
+        @nodeclick="handlerProxySelect(name, $event)"
       />
     </template>
     <template v-slot:content>
@@ -46,7 +46,6 @@ import { useBounceOnVisible } from '@/composables/use-bounce-on-visible'
 import { useRenderProxyList } from '@/composables/use-render-proxy-list'
 import { isMiddleScreen } from '@/helper/utils'
 import { handlerProxySelect, proxyGroupLatencyTest } from '@/assembly/proxies'
-import { runManualRequest } from '@/helper/request-error'
 import { proxyMap } from '@/assembly/proxies'
 import { groupProxiesByProvider } from '@/store/settings'
 import { computed, ref } from 'vue'

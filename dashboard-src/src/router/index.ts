@@ -1,15 +1,18 @@
-import { hasHostBridge } from '@/composables/hostBridge'
 import { ROUTE_NAME } from '@/constant'
+import CorePage from '@/desktop/CorePage.vue'
 import { resolvePageTransition } from '@/helper/page-transition'
 import { i18n } from '@/i18n'
 import { language } from '@/store/settings'
-import { activeBackend } from '@/store/setup'
-import CorePage from '@/views/CorePage.vue'
+import ConnectionsPage from '@/views/ConnectionsPage.vue'
 import HomePage from '@/views/HomePage.vue'
+import LogsPage from '@/views/LogsPage.vue'
+import OverviewPage from '@/views/OverviewPage.vue'
+import ProxiesPage from '@/views/ProxiesPage.vue'
+import RulesPage from '@/views/RulesPage.vue'
+import SettingsPage from '@/views/SettingsPage.vue'
 import { useTitle } from '@vueuse/core'
 import { watch } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
-import { loadConnectionsPage, loadOverviewPage, loadProxiesPage } from './pageLoaders'
 
 const childrenRouter = [
   {
@@ -20,27 +23,32 @@ const childrenRouter = [
   {
     path: 'proxies',
     name: ROUTE_NAME.proxies,
-    component: loadProxiesPage,
+    component: ProxiesPage,
   },
   {
     path: 'overview',
     name: ROUTE_NAME.overview,
-    component: loadOverviewPage,
+    component: OverviewPage,
   },
   {
     path: 'connections',
     name: ROUTE_NAME.connections,
-    component: loadConnectionsPage,
+    component: ConnectionsPage,
   },
   {
     path: 'logs',
     name: ROUTE_NAME.logs,
-    component: () => import('@/views/LogsPage.vue'),
+    component: LogsPage,
   },
   {
     path: 'rules',
     name: ROUTE_NAME.rules,
-    component: () => import('@/views/RulesPage.vue'),
+    component: RulesPage,
+  },
+  {
+    path: 'settings',
+    name: ROUTE_NAME.settings,
+    component: SettingsPage,
   },
 ]
 
@@ -49,59 +57,38 @@ const router = createRouter({
   routes: [
     {
       path: '/',
-      redirect: ROUTE_NAME.proxies,
+      redirect: ROUTE_NAME.core,
       component: HomePage,
       children: childrenRouter,
     },
     {
-      path: '/setup',
-      name: ROUTE_NAME.setup,
-      component: () => import('@/views/SetupPage.vue'),
-    },
-    {
       path: '/:catchAll(.*)',
-      redirect: ROUTE_NAME.proxies,
+      redirect: ROUTE_NAME.core,
     },
   ],
 })
 
 const title = useTitle('Dashboard')
 const setTitleByName = (name: string | symbol | undefined) => {
-  if (typeof name === 'string' && activeBackend.value) {
-    const backend = activeBackend.value
-    const prefix = backend.label || `${backend.host}:${backend.port}`
-    title.value = `${prefix} | ${i18n.global.t(name)}`
+  if (typeof name === 'string') {
+    title.value = `Dashboard | ${i18n.global.t(name)}`
   } else {
     title.value = 'Dashboard'
   }
 }
 
-router.beforeEach((to) => {
-  if (hasHostBridge && to.name === ROUTE_NAME.setup) return { name: ROUTE_NAME.core }
-  if (
-    !activeBackend.value &&
-    ![ROUTE_NAME.setup, ROUTE_NAME.core].includes(to.name as ROUTE_NAME)
-  ) {
-    return { name: hasHostBridge ? ROUTE_NAME.core : ROUTE_NAME.setup }
-  }
+router.beforeEach((to, from) => {
+  resolvePageTransition(to, from)
 })
 
-router.afterEach((to, from, failure) => {
-  if (failure) return
-  resolvePageTransition(to, from)
+router.afterEach((to) => {
   setTitleByName(to.name)
 })
 
-watch([language, activeBackend], () => {
+watch(language, () => {
   setTimeout(() => {
     setTitleByName(router.currentRoute.value.name)
   })
-})
-
-watch(activeBackend, (backend) => {
-  if (!backend && router.currentRoute.value.name === ROUTE_NAME.rules) {
-    void router.push({ name: ROUTE_NAME.proxies })
-  }
 })
 
 export default router

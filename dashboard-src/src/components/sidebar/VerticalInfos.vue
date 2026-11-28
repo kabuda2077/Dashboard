@@ -5,8 +5,6 @@
         v-for="item in sidebarStatItems"
         :key="item.key"
         class="sidebar-stat-cell"
-        role="group"
-        :aria-label="`${statTipOf(item, t)}: ${item.value} ${item.unit ?? ''}`"
         @mouseenter="(e) => showTip(e, statTipOf(item, t), { placement: 'right' })"
       >
         <component
@@ -37,7 +35,7 @@
 
 <script setup lang="ts">
 import { sidebarStatItems, statTipOf } from '@/helper/sidebar-stats'
-import { useTooltip } from '@/helper/tooltip'
+import { useTooltip } from '@/composables/use-tooltip'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()

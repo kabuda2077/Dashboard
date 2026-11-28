@@ -21,76 +21,6 @@
         {{ $t('resetSettings') }}
       </button>
     </template>
-    <template v-if="showSyncSettings">
-      <div class="settings-section-label">
-        {{ $t('dashboardSettingsCore') }}
-      </div>
-      <div class="settings-grid">
-        <div class="setting-item">
-          <div class="setting-item-label">
-            {{ $t('uploadSettings') }}
-          </div>
-          <button
-            :class="twMerge('btn btn-sm', isStorageSubmitting ? 'btn-disabled' : '')"
-            :disabled="isStorageSubmitting"
-            @click="handlerClickUploadSettings"
-          >
-            <ArrowUpTrayIcon class="h-4 w-4" />
-          </button>
-        </div>
-        <div class="setting-item">
-          <div class="setting-item-label">
-            {{ $t('syncSettings') }}
-          </div>
-          <button
-            :class="twMerge('btn btn-sm', isStorageSubmitting ? 'btn-disabled' : '')"
-            :disabled="isStorageSubmitting"
-            @click="handlerClickSyncSettings"
-          >
-            <ArrowDownTrayIcon class="h-4 w-4" />
-          </button>
-        </div>
-        <div class="setting-item">
-          <div class="setting-item-label">
-            {{ $t('deleteUploadedSettings') }}
-          </div>
-          <button
-            :class="
-              twMerge('btn btn-sm btn-error btn-soft', isStorageSubmitting ? 'btn-disabled' : '')
-            "
-            :disabled="isStorageSubmitting"
-            @click="handlerClickDeleteUploadedSettings"
-          >
-            <TrashIcon class="h-4 w-4" />
-          </button>
-        </div>
-        <div class="setting-item">
-          <div class="setting-item-label">
-            {{ $t('autoSyncSettings') }}
-          </div>
-          <input
-            v-model="autoSyncSettings"
-            type="checkbox"
-            class="toggle"
-          />
-        </div>
-        <div
-          v-if="autoSyncSettings || skipSyncSettingsConfirm"
-          class="setting-item"
-        >
-          <div class="setting-item-label">
-            {{ $t('confirmBeforeOverride') }}
-          </div>
-          <input
-            v-model="skipSyncSettingsConfirm"
-            type="checkbox"
-            class="toggle"
-            :true-value="false"
-            :false-value="true"
-          />
-        </div>
-      </div>
-    </template>
 
     <div class="settings-section-label">
       {{ $t('dashboardSettingsJsonFile') }}
@@ -120,81 +50,6 @@
       </div>
     </div>
 
-    <template v-if="showUrlImportSettings">
-      <div class="settings-section-label">
-        {{ $t('dashboardSettingsUrl') }}
-      </div>
-      <div class="settings-grid">
-        <div class="setting-item max-sm:flex-col max-sm:items-start! max-sm:py-3">
-          <div class="setting-item-label shrink-0!">
-            {{ $t('importFromUrl') }}
-          </div>
-          <div class="flex items-center gap-2 max-sm:flex-wrap">
-            <div class="join flex-1">
-              <TextInput
-                v-model="importSettingsUrl"
-                class="join-item max-w-none flex-1"
-              />
-              <button
-                class="btn btn-sm join-item"
-                @click="importSettingsFromUrlHandler()"
-              >
-                <ArrowDownTrayIcon class="h-4 w-4" />
-              </button>
-            </div>
-            <QuestionMarkCircleIcon
-              v-if="importSettingsUrl === DEFAULT_SETTINGS_URL"
-              class="h-4 w-4 shrink-0"
-              @mouseenter="
-                showTip($event, $t('importFromBackendTip'), {
-                  appendTo: 'parent',
-                })
-              "
-            />
-            <button
-              v-else
-              class="btn btn-sm"
-              @click="importSettingsUrl = DEFAULT_SETTINGS_URL"
-            >
-              {{ $t('reset') }}
-            </button>
-          </div>
-        </div>
-        <div class="setting-item">
-          <div class="setting-item-label flex items-center gap-2">
-            {{ $t('autoImportFromUrl') }}
-            <QuestionMarkCircleIcon
-              class="h-4 w-4 cursor-pointer"
-              @mouseenter="
-                showTip($event, $t('autoImportFromUrlTip'), {
-                  appendTo: 'parent',
-                })
-              "
-            />
-          </div>
-          <input
-            v-model="autoImportSettings"
-            type="checkbox"
-            class="toggle"
-          />
-        </div>
-        <div
-          v-if="autoImportSettings || skipImportSettingsConfirm"
-          class="setting-item"
-        >
-          <div class="setting-item-label">
-            {{ $t('confirmBeforeOverride') }}
-          </div>
-          <input
-            v-model="skipImportSettingsConfirm"
-            type="checkbox"
-            class="toggle"
-            :true-value="false"
-            :false-value="true"
-          />
-        </div>
-      </div>
-    </template>
     <input
       ref="inputRef"
       type="file"
@@ -206,43 +61,12 @@
 </template>
 
 <script setup lang="ts">
-import { deleteStorageAPI, setStorageAPI } from '@/assembly/storage'
-import { hasHostBridge } from '@/composables/hostBridge'
-import {
-  autoImportSettings,
-  autoSyncSettings,
-  DEFAULT_SETTINGS_URL,
-  importSettingsFromFile as loadSettingsFile,
-  importSettingsFromUrl,
-  importSettingsUrl,
-  resetDashboardSettings,
-  skipImportSettingsConfirm,
-  skipSyncSettingsConfirm,
-  syncSettingsFromCore,
-} from '@/helper/auto-import-settings'
-import { LOCAL_IMAGE } from '@/helper/indexeddb'
 import { showNotification } from '@/helper/notification'
-import { captureBackendSession } from '@/helper/backendSession'
-import {
-  notifyRequestError,
-  notifyRequestErrorForSession,
-  runManualRequest,
-} from '@/helper/request-error'
-import { useTooltip } from '@/helper/tooltip'
-import { exportSettings, getDashboardSettingsFromStorage } from '@/helper/utils'
-import { customBackgroundURL } from '@/store/settings'
-import {
-  ArrowDownTrayIcon,
-  ArrowUpTrayIcon,
-  Cog6ToothIcon,
-  QuestionMarkCircleIcon,
-  TrashIcon,
-} from '@heroicons/vue/24/outline'
-import { twMerge } from 'tailwind-merge'
-import { computed, ref, watch } from 'vue'
+import { applyDashboardSettingsToStorage, exportSettings, resetSettings } from '@/helper/utils'
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, Cog6ToothIcon } from '@heroicons/vue/24/outline'
+import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import DialogWrapper from './DialogWrapper.vue'
-import TextInput from './TextInput.vue'
 
 withDefaults(
   defineProps<{
@@ -253,122 +77,30 @@ withDefaults(
 
 const inputRef = ref<HTMLInputElement>()
 const dashboardSettingsDialogShow = ref(false)
-const isStorageSubmitting = ref(false)
-const showSyncSettings = computed(() => !hasHostBridge)
-const showUrlImportSettings = computed(() => !hasHostBridge)
-
-const { showTip } = useTooltip()
 const { t } = useI18n()
 
-const handlerClickResetSettings = async () => {
+const handlerClickResetSettings = () => {
   if (!window.confirm(t('resetSettingsConfirm'))) return
   dashboardSettingsDialogShow.value = false
-  try {
-    await resetDashboardSettings()
-  } catch (error) {
-    notifyRequestError(error)
-  }
+  resetSettings()
 }
 
 const handlerJsonUpload = () => {
+  showNotification({
+    content: 'importing',
+  })
   const file = inputRef.value?.files?.[0]
-  if (file) void runManualRequest(() => loadSettingsFile(file))
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = async () => {
+    const settings = JSON.parse(reader.result as string)
+    applyDashboardSettingsToStorage(settings)
+    location.reload()
+  }
+  reader.readAsText(file)
 }
 
 const importSettingsFromFile = () => {
   inputRef.value?.click()
 }
-const importSettingsFromUrlHandler = async () => {
-  dashboardSettingsDialogShow.value = false
-  await runManualRequest(() => importSettingsFromUrl({ force: true }))
-}
-
-const handlerClickUploadSettings = async () => {
-  if (isStorageSubmitting.value) return
-
-  const session = captureBackendSession()
-  isStorageSubmitting.value = true
-  try {
-    dashboardSettingsDialogShow.value = false
-    const settings = getDashboardSettingsFromStorage()
-    const iconLength = JSON.stringify(settings['config/icon-reflect-list'] || []).length
-    const isIconReflectListRemoved = iconLength > 800 * 1024
-
-    if (customBackgroundURL.value.includes(LOCAL_IMAGE)) {
-      delete settings['config/custom-background-image']
-    }
-
-    if (isIconReflectListRemoved) {
-      delete settings['config/icon-reflect-list']
-    }
-
-    await setStorageAPI(settings)
-    if (!session.isCurrent()) return
-    showNotification({
-      content: 'uploadSettingsSuccess',
-      type: 'alert-success',
-    })
-    if (isIconReflectListRemoved) {
-      showNotification({
-        content: 'uploadSettingsIconReflectListRemoved',
-        type: 'alert-warning',
-      })
-    }
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
-  } finally {
-    isStorageSubmitting.value = false
-  }
-}
-
-const handlerClickSyncSettings = async () => {
-  if (isStorageSubmitting.value) return
-
-  const session = captureBackendSession()
-  isStorageSubmitting.value = true
-  try {
-    dashboardSettingsDialogShow.value = false
-    await syncSettingsFromCore({
-      force: true,
-      notify: true,
-    })
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
-  } finally {
-    isStorageSubmitting.value = false
-  }
-}
-
-const handlerClickDeleteUploadedSettings = async () => {
-  if (isStorageSubmitting.value) return
-  if (!window.confirm(t('deleteUploadedSettingsConfirm'))) return
-
-  const session = captureBackendSession()
-  isStorageSubmitting.value = true
-  try {
-    await deleteStorageAPI()
-    if (!session.isCurrent()) return
-    dashboardSettingsDialogShow.value = false
-    showNotification({
-      content: 'deleteUploadedSettingsSuccess',
-      type: 'alert-success',
-    })
-  } catch (error) {
-    notifyRequestErrorForSession(error, session)
-  } finally {
-    isStorageSubmitting.value = false
-  }
-}
-
-watch(autoSyncSettings, async (value, oldValue) => {
-  if (!value || oldValue || isStorageSubmitting.value) return
-
-  isStorageSubmitting.value = true
-  try {
-    dashboardSettingsDialogShow.value = false
-    await runManualRequest(() => syncSettingsFromCore())
-  } finally {
-    isStorageSubmitting.value = false
-  }
-})
 </script>

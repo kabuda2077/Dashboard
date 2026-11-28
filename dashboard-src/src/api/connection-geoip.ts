@@ -1,5 +1,5 @@
 import type { IPInfo } from '@/api/geoip'
-import { shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue'
 
 type GeoIPLookup = (ip: string) => IPInfo
 
@@ -14,30 +14,38 @@ const EMPTY_GEOIP_INFO: IPInfo = {
   longitude: null,
 }
 
-// Keep the Buffer polyfill, MMDB parser and databases out of the initial bundle.
-// The first visible GeoIP cell starts the async chunk/database load; subsequent
-// reads are synchronous and reactive through connectionGeoipDatabase's cache.
+const enabled = ref(false)
 const lookup = shallowRef<GeoIPLookup>()
 let loadPromise: Promise<void> | undefined
 
 const loadLookup = () => {
-  if (lookup.value || loadPromise) return
+  if (lookup.value || loadPromise) {
+    return
+  }
 
   const currentLoad = import('./connection-geoip-database')
     .then((module) => {
       lookup.value = module.getConnectionGeoIPInfoSync
     })
     .catch(() => {
-      // A transient chunk/storage failure may be retried by a later render.
-      if (loadPromise === currentLoad) loadPromise = undefined
+      if (loadPromise === currentLoad) {
+        loadPromise = undefined
+      }
     })
 
   loadPromise = currentLoad
 }
 
-export const getConnectionGeoIPInfoSync = (ip: string): IPInfo => {
-  if (!lookup.value) {
+export const setConnectionGeoIPEnabled = (value: boolean) => {
+  enabled.value = value
+
+  if (value) {
     loadLookup()
+  }
+}
+
+export const getConnectionGeoIPInfoSync = (ip: string): IPInfo => {
+  if (!enabled.value || !lookup.value) {
     return EMPTY_GEOIP_INFO
   }
 

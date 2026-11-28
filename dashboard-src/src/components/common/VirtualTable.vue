@@ -3,7 +3,7 @@
     ref="parentRef"
     class="base-container m-3 h-full overflow-auto backdrop-blur-none!"
   >
-    <div class="bg-base-100/80 min-w-min">
+    <div class="table-glass min-w-min">
       <table :class="['table', sizeOfTable, tableClass]">
         <thead
           class="bg-base-100 border-base-300/60 sticky top-0 z-10 border-b backdrop-blur-none!"
@@ -64,7 +64,7 @@
               :style="{ height: `${estimateSize}px` }"
               class="hover:bg-(--table-hover)!"
               :class="[
-                virtualRow.index % 2 === 0 ? 'bg-base-150' : 'bg-base-100',
+                virtualRow.index % 2 === 0 && 'table-row-stripe',
                 rowClass?.(rows[virtualRow.index].original),
               ]"
               @click="emits('rowClick', rows[virtualRow.index].original)"
@@ -98,7 +98,8 @@
 <script setup lang="ts" generic="T">
 import { TABLE_SIZE } from '@/constant'
 import { backgroundImage } from '@/helper/indexeddb'
-import { copyToClipboard } from '@/helper/clipboard'
+import { showNotification } from '@/helper/notification'
+import { useStorage } from '@/composables/use-storage'
 import { tableSize } from '@/store/settings'
 import { ArrowDownCircleIcon, ArrowUpCircleIcon, CircleStackIcon } from '@heroicons/vue/24/outline'
 import {
@@ -113,7 +114,6 @@ import {
   type VisibilityState,
 } from '@tanstack/vue-table'
 import { useVirtualizer } from '@tanstack/vue-virtual'
-import { useDashboardStorage as useStorage } from '@/composables/use-storage'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -127,7 +127,6 @@ const props = withDefaults(
     overscan?: number
     columnVisibility?: VisibilityState
     rowClass?: (row: T) => string | undefined
-    getRowKey?: (row: T, index: number) => string | number
     tableClass?: string
   }>(),
   {
@@ -141,9 +140,8 @@ const emits = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const sorting = useStorage<SortingState>(props.sortingKey, props.initialSorting ?? [])
-const rowIdentities = new WeakMap<object, number>()
-let nextRowIdentity = 0
+
+const sorting = useStorage<SortingState>(props.sortingKey, () => props.initialSorting ?? [])
 
 const tanstackTable = useVueTable({
   get data() {
@@ -152,7 +150,6 @@ const tanstackTable = useVueTable({
   get columns() {
     return props.columns
   },
-  getRowId: (row, index) => String(props.getRowKey?.(row, index) ?? defaultRowKey(row, index)),
   state: {
     get sorting() {
       return sorting.value
@@ -170,60 +167,89 @@ const tanstackTable = useVueTable({
 
 const rows = computed(() => tanstackTable.getRowModel().rows)
 
-function defaultRowKey(row: T, index: number) {
-  if (row && typeof row === 'object') {
-    const record = row as Record<string, unknown>
-    for (const key of ['id', 'uuid', 'seq', 'name']) {
-      const value = record[key]
-      if (typeof value === 'string' || typeof value === 'number') return `${key}:${value}`
-    }
-    let identity = rowIdentities.get(row)
-    if (identity === undefined) {
-      identity = nextRowIdentity++
-      rowIdentities.set(row, identity)
-    }
-    return `object:${identity}`
-  }
-  return `${typeof row}:${String(row)}:${index}`
-}
-
 const parentRef = ref<HTMLElement | null>(null)
-const rowVirtualizerOptions = computed(() => ({
-  count: rows.value.length,
-  getScrollElement: () => parentRef.value,
-  estimateSize: () => props.estimateSize,
-  getItemKey: (index: number) => rows.value[index]?.id ?? index,
-  overscan: props.overscan,
-}))
+const rowVirtualizerOptions = computed(() => {
+  return {
+    count: rows.value.length,
+    getScrollElement: () => parentRef.value,
+    estimateSize: () => props.estimateSize,
+    overscan: props.overscan,
+  }
+})
+
 const rowVirtualizer = useVirtualizer(rowVirtualizerOptions)
 const virtualRows = computed(() => rowVirtualizer.value.getVirtualItems())
 const paddingTop = computed(() => virtualRows.value[0]?.start ?? 0)
 const paddingBottom = computed(() => {
   const last = virtualRows.value[virtualRows.value.length - 1]
 
-  return last ? rowVirtualizer.value.getTotalSize() - last.end : 0
+  if (!last) {
+    return 0
+  }
+
+  return rowVirtualizer.value.getTotalSize() - last.end
 })
 
-const sizeOfTable = computed(() => (tableSize.value === TABLE_SIZE.SMALL ? 'table-xs' : 'table-sm'))
-const inheritedStyle = computed(() =>
-  backgroundImage.value ? 'bg-inherit backdrop-blur-sm' : 'bg-inherit',
-)
+const classMap = {
+  [TABLE_SIZE.SMALL]: 'table-xs',
+  [TABLE_SIZE.LARGE]: 'table-sm',
+}
+const sizeOfTable = computed(() => classMap[tableSize.value])
 
-// Custom tooltips show the full value; the raw sorting value adds a competing title.
+const inheritedStyle = computed(() => {
+  const baseStyle = 'bg-inherit'
+
+  if (!backgroundImage.value) {
+    return baseStyle
+  }
+
+  return `${baseStyle} backdrop-blur-sm`
+})
+
 const cellTitle = (cell: Cell<T, unknown>) => {
-  if (cell.column.columnDef.meta?.noCellTitle) return undefined
+  if (cell.column.columnDef.meta?.noCellTitle) {
+    return undefined
+  }
 
   const value = cell.getValue()
 
   return typeof value === 'string' || typeof value === 'number' ? String(value) : undefined
 }
 
-const handleCellRightClick = (event: MouseEvent, cell: Cell<T, unknown>) => {
-  const value = cellTitle(cell)
+const copyToClipboard = async (text: string) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    showNotification({
+      content: 'copySuccess',
+      type: 'alert-success',
+      timeout: 2000,
+    })
+  } catch {
+    const textArea = document.createElement('textarea')
 
-  if (value && value !== '-') {
+    textArea.value = text
+    document.body.appendChild(textArea)
+    textArea.select()
+    try {
+      document.execCommand('copy')
+      showNotification({
+        content: 'copySuccess',
+        type: 'alert-success',
+        timeout: 2000,
+      })
+    } catch (error) {
+      console.error('复制失败:', error)
+    }
+    document.body.removeChild(textArea)
+  }
+}
+
+const handleCellRightClick = (event: MouseEvent, cell: Cell<T, unknown>) => {
+  const cellValue = cellTitle(cell)
+
+  if (cellValue && cellValue !== '-') {
     event.preventDefault()
-    copyToClipboard(value)
+    copyToClipboard(cellValue)
   }
 }
 </script>

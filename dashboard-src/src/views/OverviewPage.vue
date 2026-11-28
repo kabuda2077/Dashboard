@@ -4,10 +4,10 @@
     :style="padding"
   >
     <OverviewCtrl />
-    <div class="flex flex-col gap-3 p-3 md:pr-2">
+    <div class="flex flex-col gap-3 p-3">
       <component
         v-for="item in visibleCards"
-        :key="item"
+        :key="item.card"
         :is="cardComponents[item.card]"
       />
     </div>
@@ -18,7 +18,6 @@
 import OverviewCtrl from '@/components/controls/OverviewCtrl.vue'
 import ChartsCard from '@/components/overview/ChartsCard.vue'
 import ConnectionHistory from '@/components/overview/ConnectionHistory.vue'
-import NetworkCard from '@/components/overview/NetworkCard.vue'
 import ProviderTrafficOverview from '@/components/overview/ProviderTrafficOverview.vue'
 import RuleHitCountCard from '@/components/overview/RuleHitCountCard.vue'
 import TopologyCharts from '@/components/overview/TopologyCharts.vue'
@@ -27,24 +26,20 @@ import { overviewCardOrder } from '@/store/settings'
 import type { Component } from 'vue'
 import { computed } from 'vue'
 
-defineOptions({
-  name: 'OverviewPage',
-})
-
 const { padding } = usePaddingForViews({
   offsetTop: 0,
   offsetBottom: 0,
 })
-const visibleCards = computed(() => {
-  return overviewCardOrder.value.filter((card) => card.visible)
-})
 
 const cardComponents: Record<string, Component> = {
   ChartsCard,
-  NetworkCard,
   ProviderTrafficOverview,
   TopologyCharts,
   ConnectionHistory,
   RuleHitCountCard,
 }
+
+const visibleCards = computed(() =>
+  overviewCardOrder.value.filter((card) => card.visible && card.card in cardComponents),
+)
 </script>
