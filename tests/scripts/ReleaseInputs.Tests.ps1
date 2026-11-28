@@ -23,9 +23,9 @@ try {
     Put 'Dashboard.csproj' '<Project><PropertyGroup><Version>2.0.0</Version></PropertyGroup></Project>'
     Put 'dashboard-src/src/Page.vue' 'original source'
     Put 'dashboard-src/public/favicon.ico' 'tracked icon source'
-    Put 'resources/app.ico' 'old generated app icon'
-    Put 'resources/tray.ico' 'old generated tray icon'
-    Put 'resources/tray-light.ico' 'old generated light-taskbar icon'
+    Put 'resources/app.ico' 'tracked app icon'
+    Put 'resources/tray.ico' 'tracked tray icon'
+    Put 'resources/tray-light.ico' 'tracked light-taskbar icon'
     # Keep the production entry's normal tools/internal relative import.
     $null = New-Item -ItemType Directory -Force (Join-Path $fixture 'tools/internal')
     Copy-Item (Join-Path $repository 'tools/create-release.ps1') (Join-Path $fixture 'tools/create-release.ps1')
@@ -34,11 +34,11 @@ try {
 $script:RepositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $script:Stage = [IO.File]::ReadAllText((Join-Path $script:RepositoryRoot '.tmp/stage'))
 function Invoke-Verification {
-    [IO.File]::WriteAllText((Join-Path $script:RepositoryRoot 'resources/app.ico'), 'rebuilt app icon')
-    [IO.File]::WriteAllText((Join-Path $script:RepositoryRoot 'resources/tray.ico'), 'rebuilt tray icon')
-    [IO.File]::WriteAllText((Join-Path $script:RepositoryRoot 'resources/tray-light.ico'), 'rebuilt light-taskbar icon')
     if ($script:Stage -eq 'verification') {
         [IO.File]::WriteAllText((Join-Path $script:RepositoryRoot 'dashboard-src/src/Page.vue'), 'changed after verification')
+    }
+    if ($script:Stage -eq 'icon') {
+        [IO.File]::WriteAllText((Join-Path $script:RepositoryRoot 'resources/app.ico'), 'mutated app icon during verification')
     }
     if ($script:Stage -eq 'revision') {
         git -C $script:RepositoryRoot commit --quiet --allow-empty -m 'source revision changed'
@@ -82,12 +82,13 @@ function Assert-ReleaseArchive {
     Assert-True (($manifest -join "`n") -ceq ($starting.manifest -join "`n")) 'Release did not save the starting input manifest.'
     Assert-True ($record.sourceHead -ceq $starting.head -and $record.uncommittedChanges) 'Starting revision or dirty source was lost.'
     Assert-True (@($manifest | Where-Object { $_ -like 'dashboard-src/src/Untracked.vue*' }).Count -eq 1) 'Existing untracked input was omitted.'
-    Assert-True (@($manifest | Where-Object { $_ -match '^resources/(app|tray|tray-light)\.ico\t' }).Count -eq 0) 'Derived icons were treated as source inputs.'
+    Assert-True (@($manifest | Where-Object { $_ -match '^resources/(app|tray|tray-light)\.ico\t' }).Count -eq 3) 'Tracked icons were omitted from release source inputs.'
     Assert-ReleaseSourceSnapshot -Root $fixture -Snapshot $starting
     $zipHash = (Get-FileHash $zip).Hash
     $recordHash = (Get-FileHash (Join-Path $evidence 'verification.json')).Hash
-    foreach ($stage in @('verification', 'publish', 'archive', 'revision')) {
+    foreach ($stage in @('verification', 'icon', 'publish', 'archive', 'revision')) {
         Put 'dashboard-src/src/Page.vue' 'original source'
+        Put 'resources/app.ico' 'tracked app icon'
         Remove-Item (Join-Path $fixture 'dashboard-src/src/New.vue') -ErrorAction SilentlyContinue
         Put '.tmp/stage' $stage
         $output = @(& $engine -NoProfile -File (Join-Path $fixture 'tools/create-release.ps1') 2>&1)
@@ -96,7 +97,7 @@ function Assert-ReleaseArchive {
         Assert-True ((Get-FileHash (Join-Path $evidence 'verification.json')).Hash -ceq $recordHash) "Mutation during $stage replaced the previous verification record."
         Assert-True (@(Get-ChildItem (Split-Path $zip) -Filter '*.tmp').Count -eq 0) 'Rejected temporary ZIP was left behind.'
     }
-    Write-Host 'Release starting inputs, derived icons, mutations and old ZIP preservation passed.'
+    Write-Host 'Release starting inputs, tracked icons, mutations and old ZIP preservation passed.'
 }
 finally {
     Get-ChildItem -LiteralPath $fixture -Recurse -Force -File | ForEach-Object { $_.IsReadOnly = $false }

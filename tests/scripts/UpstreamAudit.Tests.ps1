@@ -66,8 +66,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $upstream 'src') -Destination (Join-Path $local 'dashboard-src/src') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $upstream 'public') -Destination (Join-Path $local 'dashboard-src/public') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $upstream 'README.md') -Destination (Join-Path $local 'dashboard-src/README.md')
-    Write-FixtureFile $local 'resources/app.ico' 'generated app icon'
-    Write-FixtureFile $local 'resources/tray.ico' 'generated tray icon'
+    Write-FixtureFile $local 'resources/app.ico' 'tracked app icon'
+    Write-FixtureFile $local 'resources/tray.ico' 'tracked tray icon'
     Write-FixtureFile $local '.gitignore' ".tmp/`n"
     Write-FixtureFile $local 'tools/check.ps1' "Write-Host 'fixture check'`n"
     Write-FixtureFile $local 'docs/development.md' '<a id="shared-behavior"></a>'
@@ -157,13 +157,14 @@ try {
     $zeroPlan = Read-Record 'plan.json'
     Assert-True ($zeroPlan.requiredPaths.Count -eq 0 -and $zeroPlan.checks.Count -eq 0 -and $zeroPlan.triggeredPending.Count -eq 0) 'Old pending created required paths/checks without incoming.'
     Assert-True (-not [IO.File]::ReadAllText((Join-Path $output 'report.md')).Contains('Original reason must survive')) 'Untriggered pending expanded in report.'
-    Write-FixtureFile $local 'resources/app.ico' 'app icon rebuilt after Plan'
     Invoke-Review 'Prepare'
     $zeroPolicy = Read-ForkPolicy -Root $local
     Assert-True (($zeroPolicy.pending | ConvertTo-Json -Depth 30 -Compress) -ceq ($fixturePolicy.pending | ConvertTo-Json -Depth 30 -Compress)) 'Untouched pending did not carry verbatim.'
     Assert-Fails { Invoke-Review 'Complete' } '*review actual*'
     Add-Evidence
-    Write-FixtureFile $local 'resources/tray.ico' 'tray icon rebuilt after Prepare'
+    Write-FixtureFile $local 'resources/tray.ico' 'changed tracked tray icon'
+    Assert-Fails { Invoke-Review 'Complete' } '*Prepared source or decisions changed*'
+    Write-FixtureFile $local 'resources/tray.ico' 'tracked tray icon'
     Write-FixtureFile $local 'dashboard-src/public/favicon.ico' 'changed favicon source'
     Assert-Fails { Invoke-Review 'Complete' } '*Prepared source or decisions changed*'
     Write-FixtureFile $local 'dashboard-src/public/favicon.ico' 'favicon source'

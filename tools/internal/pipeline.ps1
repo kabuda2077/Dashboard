@@ -65,7 +65,6 @@ function Build-Frontend {
     Get-ChildItem -LiteralPath (Join-Path $script:RepositoryRoot 'dashboard-src\dist') -Force |
         Copy-Item -Destination $target -Recurse -Force
     & (Join-Path $script:PipelineDirectory 'assert-dashboard-assets.ps1') -Path $target
-    & (Join-Path $script:PipelineDirectory 'create-app-icon.ps1')
     Test-StartupBundle -Path $target
 }
 

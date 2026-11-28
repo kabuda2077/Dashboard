@@ -36,14 +36,10 @@ $script:RepositoryRoot = $temp
 $publish = Join-Path $temp 'publish'
 New-Item -ItemType Directory -Force (Join-Path $publish 'resources\dashboard\assets') | Out-Null
 try {
-    # The restored favicon remains the source for desktop icon size variants.
-    $generator = Join-Path $temp 'tools/internal/create-app-icon.ps1'
-    New-Item -ItemType Directory -Force (Split-Path $generator), (Join-Path $temp 'resources/dashboard') | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot '../../tools/internal/create-app-icon.ps1') $generator
-    Copy-Item (Join-Path $PSScriptRoot '../../dashboard-src/public/favicon.ico') (Join-Path $temp 'resources/dashboard/favicon.ico')
-    & $generator
+    # Tracked desktop icons must keep their required size variants and tray theme colors.
+    $repoResources = Join-Path $PSScriptRoot '../../resources'
     foreach ($kind in @('app', 'tray', 'tray-light')) {
-        $bytes = [IO.File]::ReadAllBytes((Join-Path $temp "resources/$kind.ico"))
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $repoResources "$kind.ico"))
         Assert-True ([BitConverter]::ToUInt16($bytes, 4) -eq 7) 'Desktop icons lost required size variants.'
         $entry = 6 + 5 * 16
         $stream = [IO.MemoryStream]::new($bytes, [BitConverter]::ToInt32($bytes, $entry + 12), [BitConverter]::ToInt32($bytes, $entry + 8))
