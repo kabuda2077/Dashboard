@@ -2,9 +2,7 @@
 param(
     [ValidateSet('Application', 'Maintenance', 'All')][string]$Scope = 'Application',
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
-    [switch]$IncludeWebViewIntegration,
-    [switch]$IncludeRealCoreIntegration,
-    [switch]$IncludePerformanceIntegration
+    [switch]$IncludeWebViewIntegration
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'internal\pipeline.ps1')
@@ -18,7 +16,7 @@ try {
         }
     }
     if ($Scope -ne 'Maintenance') {
-        Invoke-Verification -Configuration $Configuration -IncludeWebViewIntegration ([bool]$IncludeWebViewIntegration) -IncludeRealCoreIntegration ([bool]$IncludeRealCoreIntegration) -IncludePerformanceIntegration ([bool]$IncludePerformanceIntegration)
+        Invoke-Verification -Configuration $Configuration -IncludeWebViewIntegration ([bool]$IncludeWebViewIntegration)
     }
 }
 catch {

@@ -12,11 +12,10 @@ function Test-FrontendTypes { $script:calls.Add('types') }
 function Build-Frontend { $script:calls.Add('ui') }
 function Test-HostFormat { $script:calls.Add('host-format') }
 function Test-Host { param($Configuration, $IncludeWebViewIntegration) $script:calls.Add("host:$Configuration") }
-function Test-Frontend { $script:calls.Add('frontend') }
 function Assert-True { param([bool]$Value, [string]$Message) if (-not $Value) { throw $Message } }
 
 Invoke-Verification -Configuration Release 6>$null
-Assert-True (($script:calls -join ',') -eq 'sources,install,format,lint,types,ui,host-format,host:Release,frontend') 'Verification order or step count changed.'
+Assert-True (($script:calls -join ',') -eq 'sources,install,format,lint,types,ui,host-format,host:Release') 'Verification order or step count changed.'
 $script:calls.Clear()
 function Test-FrontendTypes { $script:calls.Add('types'); throw 'expected type failure' }
 $failed = $false
@@ -92,7 +91,7 @@ try {
     Assert-True $failed 'User settings were allowed into the release.'
     Assert-True ((Get-FileHash $zip).Hash -eq $before) 'A failed candidate overwrote an existing archive.'
     Remove-Item (Join-Path $publish 'settings.json')
-    foreach ($relative in @('profiles\config.yaml', 'profile\nested\user.json', 'cores\renamed.exe', 'config\user.json', 'mihomo.exe', 'sing-box.exe', 'mihomo-windows-amd64.exe', 'config.json', 'config.test.json', 'custom.yml', 'webview-data-v2\user.db', 'icon-cache\cached.png', 'backups\state.json', '.hidden\settings.json')) {
+    foreach ($relative in @('profiles\config.yaml', 'profile\nested\user.json', 'cores\renamed.exe', 'config\user.json', 'mihomo.exe', 'sing-box.exe', 'mihomo-windows-amd64.exe', 'config.json', 'config.test.json', 'custom.yml', 'resources\webview\user.db', 'resources\logs\dashboard.log', 'backups\state.json', '.hidden\settings.json')) {
         $file = Join-Path $publish $relative
         New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
         [IO.File]::WriteAllText($file, 'must not be packaged')

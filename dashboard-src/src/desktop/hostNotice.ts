@@ -45,7 +45,8 @@ export const notifyHostResult = (response: BridgeResponse) => {
   const key = ERROR_KEY_MAP[code] || 'desktop.errUnknown'
   showNotification({
     content: key,
-    params: code === 'core_start_failed' && response.detail ? { detail: response.detail } : undefined,
+    params:
+      code === 'core_start_failed' && response.detail ? { detail: response.detail } : undefined,
     type: WARNING_CODES.has(code) ? 'alert-warning' : 'alert-error',
   })
 }

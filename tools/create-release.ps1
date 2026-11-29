@@ -1,16 +1,14 @@
 #requires -Version 7.0
 param(
     [string]$OutputZip = '',
-    [switch]$IncludeWebViewIntegration,
-    [switch]$IncludeRealCoreIntegration,
-    [switch]$IncludePerformanceIntegration
+    [switch]$IncludeWebViewIntegration
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'internal\pipeline.ps1')
 try {
     # A release invocation verifies its own inputs; it never trusts a previous check or a stale publish folder.
     $source = Get-ReleaseSourceSnapshot -Root $script:RepositoryRoot
-    Invoke-Verification -Configuration Release -IncludeWebViewIntegration ([bool]$IncludeWebViewIntegration) -IncludeRealCoreIntegration ([bool]$IncludeRealCoreIntegration) -IncludePerformanceIntegration ([bool]$IncludePerformanceIntegration)
+    Invoke-Verification -Configuration Release -IncludeWebViewIntegration ([bool]$IncludeWebViewIntegration)
     Assert-ReleaseSourceSnapshot -Root $script:RepositoryRoot -Snapshot $source
     $publish = Publish-Dashboard -Configuration Release
     $project = [xml][IO.File]::ReadAllText((Join-Path $script:RepositoryRoot 'Dashboard.csproj'))
@@ -27,12 +25,9 @@ try {
         inputsSha256 = (Get-FileHash $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
         zipSha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
         automatedChecks = 'passed'; webViewIntegration = [bool]$IncludeWebViewIntegration
-        realCoreIntegration = [bool]$IncludeRealCoreIntegration
-        performanceIntegration = [bool]$IncludePerformanceIntegration
         manualSystemAcceptance = 'not implied by this command'
-        schemaVersion = 2; oldSettingsMigration = $false
-        webViewResetPolicy = 'application-version'
-        webViewBrowserDataDirectory = 'resources/webview-data-v2/EBWebView'
+        schemaVersion = 3
+        webViewBrowserDataDirectory = 'resources/webview'
     }
     $record | ConvertTo-Json | Out-File (Join-Path $evidenceDirectory 'verification.json') -Encoding utf8
     Write-Host "Verified release candidate: $archive" -ForegroundColor Green

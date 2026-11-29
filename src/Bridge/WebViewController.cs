@@ -24,6 +24,8 @@ internal sealed class WebViewController : IDisposable
 
     private readonly Control _hostContainer;
     private readonly bool _enableDevTools;
+    private readonly string _userDataDirectory;
+    private readonly string _dashboardDirectory;
     private readonly Func<string, Task> _onWebMessage;
     private readonly Action _onReady;
     private readonly Action<string> _onFatalFailure;
@@ -38,10 +40,18 @@ internal sealed class WebViewController : IDisposable
         bool enableDevTools,
         Func<string, Task> onWebMessage,
         Action onReady,
-        Action<string> onFatalFailure)
+        Action<string> onFatalFailure,
+        string? userDataDirectory = null,
+        string? dashboardDirectory = null)
     {
         _hostContainer = hostContainer;
         _enableDevTools = enableDevTools;
+        _userDataDirectory = string.IsNullOrWhiteSpace(userDataDirectory)
+            ? AppSettings.WebViewDataDirectory
+            : Path.GetFullPath(userDataDirectory);
+        _dashboardDirectory = string.IsNullOrWhiteSpace(dashboardDirectory)
+            ? AppSettings.DashboardDirectory
+            : Path.GetFullPath(dashboardDirectory);
         _onWebMessage = onWebMessage;
         _onReady = onReady;
         _onFatalFailure = onFatalFailure;
@@ -49,17 +59,16 @@ internal sealed class WebViewController : IDisposable
 
     public bool IsInitialized => _webView?.CoreWebView2 is not null;
 
-    private bool AllowDevTools
-    {
-        get
-        {
+    internal bool AllowDevTools => ResolveDevToolsEnabled(_enableDevTools);
+
+    internal static bool ResolveDevToolsEnabled(bool enableDevToolsFlag, bool isDebugBuild = DefaultDevToolsEnabled) =>
+        isDebugBuild || enableDevToolsFlag;
+
 #if DEBUG
-            return true;
+    private const bool DefaultDevToolsEnabled = true;
 #else
-            return _enableDevTools;
+    private const bool DefaultDevToolsEnabled = false;
 #endif
-        }
-    }
 
     public async Task<bool> InitializeAsync()
     {
@@ -79,10 +88,10 @@ internal sealed class WebViewController : IDisposable
                 _webView.BringToFront();
             }
 
-            Directory.CreateDirectory(AppSettings.WebViewDataDirectory);
+            Directory.CreateDirectory(_userDataDirectory);
             var environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
-                userDataFolder: AppSettings.WebViewDataDirectory);
+                userDataFolder: _userDataDirectory);
 
             await _webView.EnsureCoreWebView2Async(environment);
             if (_disposed || _webView?.CoreWebView2 is null) return false;
@@ -90,7 +99,7 @@ internal sealed class WebViewController : IDisposable
             var core = _webView.CoreWebView2;
             core.SetVirtualHostNameToFolderMapping(
                 VirtualHostName,
-                AppSettings.DashboardDirectory,
+                _dashboardDirectory,
                 CoreWebView2HostResourceAccessKind.DenyCors);
 
             core.Settings.AreDevToolsEnabled = AllowDevTools;
@@ -242,8 +251,7 @@ internal sealed class WebViewController : IDisposable
                 continue;
             }
 
-            var keep = AllowedContextMenuItems.Contains(item.Name)
-                || (allowDevTools && string.Equals(item.Name, "inspectElement", StringComparison.OrdinalIgnoreCase));
+            var keep = ShouldKeepContextMenuItem(item.Name, allowDevTools);
             if (!keep)
             {
                 items.RemoveAt(i);
@@ -256,6 +264,20 @@ internal sealed class WebViewController : IDisposable
         }
     }
 
+    internal Task<string> ExecuteScriptAsync(string script)
+    {
+        var core = _webView?.CoreWebView2
+            ?? throw new InvalidOperationException("WebView2 is not initialized.");
+        return core.ExecuteScriptAsync(script);
+    }
+
+    internal static bool ShouldKeepContextMenuItem(string? name, bool allowDevTools)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        return AllowedContextMenuItems.Contains(name)
+            || (allowDevTools && string.Equals(name, "inspectElement", StringComparison.OrdinalIgnoreCase));
+    }
+
     internal static bool IsTrustedEntryUrl(string? url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
@@ -265,7 +287,7 @@ internal sealed class WebViewController : IDisposable
             && uri.AbsolutePath is "/" or "/index.html";
     }
 
-    private static bool TryGetExternalHttpUri(string? url, out Uri? uri)
+    internal static bool TryGetExternalHttpUri(string? url, out Uri? uri)
     {
         if (Uri.TryCreate(url, UriKind.Absolute, out uri)
             && uri.Scheme is "http" or "https"

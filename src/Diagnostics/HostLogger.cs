@@ -69,6 +69,11 @@ internal static class HostLogger
         catch { }
     }
 
+    internal static string FormatEntryForTest(string level, string category, string message, Exception? exception = null) =>
+        FormatEntry(level, category, message, exception);
+
+    internal static void WriteEntryToFile(string path, string content) => WriteToFile(path, content);
+
     internal static string Truncate(string text)
     {
         if (text.Length <= MaxEntryLength) return text;
