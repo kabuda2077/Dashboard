@@ -142,6 +142,7 @@ public sealed class HostBoundaryTests
         var posted = new List<string>();
         var windowCommands = new List<(string Command, string? Edge)>();
         var languageSyncs = new List<string>();
+        var relaunchCalls = new List<bool>();
         var previousLanguage = HostStrings.Language;
 
         try
@@ -158,7 +159,11 @@ public sealed class HostBoundaryTests
                 windowCommand: (cmd, edge) => windowCommands.Add((cmd, edge)),
                 languageChanged: languageSyncs.Add,
                 setAutoStart: _ => Task.FromResult<(bool, string?, string?)>((true, null, null)),
-                relaunchElevated: () => Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null)));
+                relaunchElevated: startCore =>
+                {
+                    relaunchCalls.Add(startCore);
+                    return Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null));
+                });
 
             await bridge.HandleMessageAsync("""{"id":"1","type":"getState"}""");
             using (var doc = JsonDocument.Parse(posted[^1]))
@@ -204,6 +209,22 @@ public sealed class HostBoundaryTests
                 Assert.Equal("unknown_command", doc.RootElement.GetProperty("errorCode").GetString());
             }
 
+            await bridge.HandleMessageAsync("""{"id":"9","type":"relaunchElevated"}""");
+            using (var doc = JsonDocument.Parse(posted[^1]))
+            {
+                if (Shell.ElevationHandoff.IsRunningAsAdministrator())
+                {
+                    Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+                    Assert.Empty(relaunchCalls);
+                }
+                else
+                {
+                    Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+                    Assert.Equal("elevation_cancelled", doc.RootElement.GetProperty("errorCode").GetString());
+                    Assert.Equal([false], relaunchCalls);
+                }
+            }
+
             // Invalid JSON is safely ignored without throwing or posting a response.
             var countBefore = posted.Count;
             await bridge.HandleMessageAsync("{not json");
@@ -213,5 +234,42 @@ public sealed class HostBoundaryTests
         {
             HostStrings.SetLanguage(previousLanguage);
         }
+    }
+
+    [Fact]
+    public async Task CoreManagerRequiresElevationOnlyWhenConfiguredTunIsEnabled()
+    {
+        using var temp = new TempTestDirectory("core-tun-elevation");
+        var fakeExe = Path.Combine(temp.Path, "mihomo.exe");
+        var configPath = Path.Combine(temp.Path, "config.yaml");
+        File.WriteAllText(fakeExe, "");
+
+        var settings = new SettingsStore(temp.Path);
+        settings.Update(s => s with
+        {
+            ActiveCore = "mihomo",
+            Mihomo = new CoreProfile(fakeExe, configPath)
+        });
+
+        using var core = new CoreManager(settings, isAdministrator: () => false);
+
+        File.WriteAllText(configPath, """
+            external-controller: 127.0.0.1:9090
+            tun:
+              enable: true
+            """);
+        Assert.True(core.RequiresElevationToStart());
+        var elevatedStart = await core.StartAsync();
+        Assert.False(elevatedStart.Ok);
+        Assert.Equal("elevation_required", elevatedStart.ErrorCode);
+
+        // Update file with TUN disabled; cached parser must observe the change and skip elevation.
+        File.WriteAllText(configPath, """
+            external-controller: 127.0.0.1:9090
+            tun:
+              enable: false
+            """);
+        File.SetLastWriteTimeUtc(configPath, DateTime.UtcNow.AddSeconds(2));
+        Assert.False(core.RequiresElevationToStart());
     }
 }

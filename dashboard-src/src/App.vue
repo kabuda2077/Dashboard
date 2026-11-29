@@ -2,12 +2,14 @@
 import './assembly/session'
 import './store/conn-history'
 import { computed, onMounted, onUnmounted, ref, type Ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { RouterView } from 'vue-router'
 import ConfirmDialogHost from './components/common/ConfirmDialogHost.vue'
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useKeyboard } from './composables/use-keyboard'
-import { EMOJIS, FONTS } from './constant'
+import { EMOJIS, FONTS, LANG } from './constant'
 import {
+  hostBridgeReady,
   hostState,
   initHostBridge,
   postWindowCommand,
@@ -49,7 +51,26 @@ watch(
   },
 )
 
+const { locale } = useI18n()
+let languageSynced = false
+
+watch(hostBridgeReady, (ready) => {
+  if (!ready || languageSynced) return
+  languageSynced = true
+  if (hostState.languageConfigured) {
+    const hostLang = hostState.language === LANG.EN_US ? LANG.EN_US : LANG.ZH_CN
+    if (language.value !== hostLang) {
+      language.value = hostLang
+    }
+    locale.value = hostLang
+  } else {
+    void syncHostLanguage(language.value)
+  }
+})
+
 watch(language, (next) => {
+  locale.value = next
+  if (!languageSynced) return
   void syncHostLanguage(next)
 })
 
@@ -97,7 +118,6 @@ const onWindowMouseDown = (event: MouseEvent) => {
 
 onMounted(() => {
   initHostBridge()
-  void syncHostLanguage(language.value)
   window.addEventListener('mousemove', onWindowMouseMove, true)
   window.addEventListener('mousedown', onWindowMouseDown, true)
 })

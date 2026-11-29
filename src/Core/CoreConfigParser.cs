@@ -7,11 +7,17 @@ namespace Dashboard.Core;
 internal sealed record ParsedCoreConfig(
     string ApiUrl,
     string Secret,
-    bool? SingBoxTunEnabled,
+    bool? TunEnabled,
     string? ErrorCode);
 
 internal static partial class CoreConfigParser
 {
+    private readonly record struct ConfigCacheKey(CoreKind Kind, string FullPath, long LastWriteTicksUtc, long Length);
+
+    private static readonly Lock CacheLock = new();
+    private static ConfigCacheKey? _cachedKey;
+    private static ParsedCoreConfig? _cachedValue;
+
     private static readonly JsonDocumentOptions JsonOptions = new()
     {
         CommentHandling = JsonCommentHandling.Skip,
@@ -25,17 +31,45 @@ internal static partial class CoreConfigParser
             return new ParsedCoreConfig("", "", null, "config_path_empty");
         }
 
-        if (!File.Exists(configPath))
+        string fullPath;
+        FileInfo info;
+        try
         {
-            return new ParsedCoreConfig("", "", null, "config_not_found");
+            fullPath = Path.GetFullPath(configPath);
+            info = new FileInfo(fullPath);
+            if (!info.Exists)
+            {
+                return new ParsedCoreConfig("", "", null, "config_not_found");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return new ParsedCoreConfig("", "", null, "config_read_failed");
+        }
+
+        var key = new ConfigCacheKey(kind, fullPath, info.LastWriteTimeUtc.Ticks, info.Length);
+        lock (CacheLock)
+        {
+            if (_cachedKey == key && _cachedValue is not null)
+            {
+                return _cachedValue;
+            }
         }
 
         try
         {
-            var content = File.ReadAllText(configPath);
-            return kind == CoreKind.SingBox
+            var content = File.ReadAllText(fullPath);
+            var parsed = kind == CoreKind.SingBox
                 ? ParseSingBoxJson(content)
                 : ParseMihomoYaml(content);
+
+            lock (CacheLock)
+            {
+                _cachedKey = key;
+                _cachedValue = parsed;
+            }
+
+            return parsed;
         }
         catch (IOException)
         {
@@ -51,42 +85,86 @@ internal static partial class CoreConfigParser
     {
         if (string.IsNullOrWhiteSpace(yaml))
         {
-            return new ParsedCoreConfig("", "", null, "controller_missing");
+            return new ParsedCoreConfig("", "", false, "controller_missing");
         }
 
         string? rawController = null;
         string secret = "";
+        var tunEnabled = false;
+        var inTunBlock = false;
+        int? tunChildIndent = null;
 
         foreach (var rawLine in yaml.Split('\n'))
         {
             var line = rawLine.TrimEnd('\r');
-            // Top-level keys only (no leading whitespace, not a comment).
-            if (line.Length == 0 || char.IsWhiteSpace(line[0]) || line[0] == '#')
+            var trimmed = line.Trim();
+            if (trimmed.Length == 0 || trimmed[0] == '#')
             {
                 continue;
             }
 
-            var controllerMatch = MihomoControllerRegex().Match(line);
-            if (controllerMatch.Success)
+            var indent = CountLeadingSpaces(line);
+            if (indent == 0)
             {
-                rawController = ParseYamlScalar(controllerMatch.Groups[1].Value);
+                inTunBlock = false;
+                tunChildIndent = null;
+
+                var controllerMatch = MihomoControllerRegex().Match(line);
+                if (controllerMatch.Success)
+                {
+                    rawController = ParseYamlScalar(controllerMatch.Groups[1].Value);
+                    continue;
+                }
+
+                var secretMatch = MihomoSecretRegex().Match(line);
+                if (secretMatch.Success)
+                {
+                    secret = ParseYamlScalar(secretMatch.Groups[1].Value);
+                    continue;
+                }
+
+                var tunMatch = MihomoTunRegex().Match(line);
+                if (tunMatch.Success)
+                {
+                    var rest = ParseYamlScalar(tunMatch.Groups[1].Value);
+                    if (rest.StartsWith('{'))
+                    {
+                        var inlineEnable = MihomoInlineEnableRegex().Match(rest);
+                        if (inlineEnable.Success)
+                        {
+                            tunEnabled = ParseYamlBool(inlineEnable.Groups[1].Value);
+                        }
+                    }
+                    else if (rest.Length == 0)
+                    {
+                        inTunBlock = true;
+                    }
+                }
+
                 continue;
             }
 
-            var secretMatch = MihomoSecretRegex().Match(line);
-            if (secretMatch.Success)
+            if (inTunBlock)
             {
-                secret = ParseYamlScalar(secretMatch.Groups[1].Value);
+                tunChildIndent ??= indent;
+                if (indent == tunChildIndent)
+                {
+                    var enableMatch = MihomoEnableRegex().Match(trimmed);
+                    if (enableMatch.Success)
+                    {
+                        tunEnabled = ParseYamlBool(ParseYamlScalar(enableMatch.Groups[1].Value));
+                    }
+                }
             }
         }
 
         var apiUrl = NormalizeControllerAddress(rawController);
         if (string.IsNullOrEmpty(apiUrl))
         {
-            return new ParsedCoreConfig("", secret, null, string.IsNullOrWhiteSpace(rawController) ? "controller_missing" : "controller_invalid");
+            return new ParsedCoreConfig("", secret, tunEnabled, string.IsNullOrWhiteSpace(rawController) ? "controller_missing" : "controller_invalid");
         }
 
-        return new ParsedCoreConfig(apiUrl, secret, null, null);
+        return new ParsedCoreConfig(apiUrl, secret, tunEnabled, null);
     }
 
     public static ParsedCoreConfig ParseSingBoxJson(string json)
@@ -323,9 +401,34 @@ internal static partial class CoreConfigParser
         return hasTun;
     }
 
+    private static int CountLeadingSpaces(string line)
+    {
+        var count = 0;
+        while (count < line.Length && line[count] == ' ')
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    private static bool ParseYamlBool(string value) =>
+        value.Equals("true", StringComparison.OrdinalIgnoreCase)
+        || value.Equals("yes", StringComparison.OrdinalIgnoreCase)
+        || value.Equals("on", StringComparison.OrdinalIgnoreCase);
+
     [GeneratedRegex(@"^external-controller\s*:\s*(.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex MihomoControllerRegex();
 
     [GeneratedRegex(@"^secret\s*:\s*(.*)$", RegexOptions.CultureInvariant)]
     private static partial Regex MihomoSecretRegex();
+
+    [GeneratedRegex(@"^tun\s*:\s*(.*)$", RegexOptions.CultureInvariant)]
+    private static partial Regex MihomoTunRegex();
+
+    [GeneratedRegex(@"^enable\s*:\s*(.*)$", RegexOptions.CultureInvariant)]
+    private static partial Regex MihomoEnableRegex();
+
+    [GeneratedRegex(@"(?:^|[{,\s])enable\s*:\s*([A-Za-z0-9_""']+)", RegexOptions.CultureInvariant)]
+    private static partial Regex MihomoInlineEnableRegex();
 }

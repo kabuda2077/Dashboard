@@ -22,7 +22,7 @@ internal sealed record CoreRuntimeSnapshot(
     string ApiUrl,
     string Secret,
     string CoreVersion,
-    bool? SingBoxTunEnabled,
+    bool? TunEnabled,
     string? ConfigError,
     long RuntimeEpoch,
     int? ProcessId);
@@ -79,6 +79,44 @@ internal sealed class CoreManager : IDisposable
         }
     }
 
+    public long RuntimeEpoch
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _runtimeEpoch;
+            }
+        }
+    }
+
+    public bool IsApiReady
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _process is { HasExited: false }
+                    && _status == CoreRuntimeStatus.Running
+                    && string.Equals(_apiStatus, "ready", StringComparison.Ordinal);
+            }
+        }
+    }
+
+    public bool RequiresElevationToStart()
+    {
+        var settings = _settings.Current;
+        var kind = settings.ActiveCoreKind;
+        var profile = settings.GetProfile(kind);
+        if (string.IsNullOrWhiteSpace(profile.ExePath) || !File.Exists(profile.ExePath))
+        {
+            return false;
+        }
+
+        var parsed = CoreConfigParser.ParseFile(kind, profile.ConfigPath);
+        return string.IsNullOrEmpty(parsed.ErrorCode) && parsed.TunEnabled == true;
+    }
+
     public CoreRuntimeSnapshot GetSnapshot()
     {
         var currentSettings = _settings.Current;
@@ -100,7 +138,7 @@ internal sealed class CoreManager : IDisposable
                 parsed.ApiUrl,
                 parsed.Secret,
                 running ? _coreVersion : "",
-                parsed.SingBoxTunEnabled,
+                parsed.TunEnabled,
                 parsed.ErrorCode,
                 _runtimeEpoch,
                 pid);
@@ -227,7 +265,7 @@ internal sealed class CoreManager : IDisposable
             return (false, parsed.ErrorCode, profile.ConfigPath);
         }
 
-        if (!_isAdministrator())
+        if (parsed.TunEnabled == true && !_isAdministrator())
         {
             return (false, "elevation_required", null);
         }

@@ -1,5 +1,6 @@
 import MetacubexLogo from '@/assets/images/metacubex.jpg'
 import { MIHOMO, MIHOMO_CHANNEL } from '@/constant'
+import { hostState } from '@/desktop/hostBridge'
 import { getRequestErrorMessage } from '@/helper/request-error'
 import { activeBackend } from '@/store/setup'
 import type { Backend } from '@/types'
@@ -22,7 +23,7 @@ export const backendProbe = ref<BackendProbe | undefined>()
 
 const detectCore = (versionString: string): Core => {
   if (!versionString) return Core.Unknown
-  return Core.Mihomo
+  return hostState.activeCore === 'sing-box' ? Core.SingBox : Core.Mihomo
 }
 
 export const coreBrand = computed(() => ({

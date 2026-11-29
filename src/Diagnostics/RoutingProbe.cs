@@ -1,11 +1,9 @@
-using System.Buffers;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
-using System.Text;
 using System.Text.Json;
 using Dashboard.Core;
 
@@ -21,31 +19,15 @@ internal sealed record RoutingProbeItem(
     string? Rule = null,
     string? Detail = null);
 
-internal sealed record RoutingProbeResponse(
-    long RuntimeEpoch,
-    string? OverallStatus,
-    RoutingProbeItem[] Results);
+internal sealed record RoutingProbeResponse(long RuntimeEpoch, string? OverallStatus, RoutingProbeItem[] Results);
 
-internal enum ProxyInboundKind
-{
-    Http,
-    Socks5
-}
+internal enum ProxyInboundKind { Http, Socks5 }
 
-internal sealed record ProxyInboundEndpoint(
-    ProxyInboundKind Kind,
-    string Host,
-    int Port);
+internal sealed record ProxyInboundEndpoint(ProxyInboundKind Kind, string Host, int Port);
 
-internal sealed record InboundDiscoveryResult(
-    ProxyInboundEndpoint? Endpoint,
-    string? FailureStatus,
-    string? Detail = null);
+internal sealed record InboundDiscoveryResult(ProxyInboundEndpoint? Endpoint, string? FailureStatus, string? Detail = null);
 
-internal sealed record ClashConnectionMatch(
-    string Outbound,
-    string[] Chain,
-    string Rule);
+internal sealed record ClashConnectionMatch(string Outbound, string[] Chain, string Rule);
 
 internal sealed class RoutingProbe : IDisposable
 {
@@ -61,7 +43,7 @@ internal sealed class RoutingProbe : IDisposable
     private static readonly TimeSpan ApiRequestTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan TargetProbeTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan ConnectionPollInterval = TimeSpan.FromMilliseconds(150);
-    private static readonly TimeSpan ConnectionPollBudget = TimeSpan.FromMilliseconds(1200);
+    private static readonly TimeSpan ConnectionPollBudget = TimeSpan.FromMilliseconds(1500);
     private static readonly TimeSpan KeepAliveGraceDelay = TimeSpan.FromMilliseconds(150);
 
     private static readonly JsonDocumentOptions SingBoxJsonOptions = new()
@@ -105,22 +87,13 @@ internal sealed class RoutingProbe : IDisposable
         _settings = settings;
         _core = core;
         _tlsCertValidator = tlsCertValidator;
-        if (apiClient is not null)
+        _ownsApiClient = apiClient is null;
+        _apiClient = apiClient ?? new HttpClient(new SocketsHttpHandler
         {
-            _apiClient = apiClient;
-            _ownsApiClient = false;
-        }
-        else
-        {
-            _apiClient = new HttpClient(new SocketsHttpHandler
-            {
-                UseProxy = false,
-                AutomaticDecompression = DecompressionMethods.None,
-                PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-            });
-            _ownsApiClient = true;
-        }
-
+            UseProxy = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+        });
         _core.StateChanged += OnCoreStateChanged;
     }
 
@@ -175,15 +148,11 @@ internal sealed class RoutingProbe : IDisposable
             var token = batchCts.Token;
             var profile = _settings.Current.GetProfile(snapshot.ActiveCore);
             var discovery = await DiscoverInboundAsync(
-                snapshot.ActiveCore,
-                snapshot.ApiUrl,
-                snapshot.Secret,
-                profile.ConfigPath,
-                token).ConfigureAwait(false);
+                snapshot.ActiveCore, snapshot.ApiUrl, snapshot.Secret, profile.ConfigPath, token).ConfigureAwait(false);
 
             if (!IsEpochCurrent(currentEpoch))
             {
-                return BuildUniformResponse(_core.GetSnapshot().RuntimeEpoch, targets, StatusStaleEpoch, StatusStaleEpoch);
+                return BuildUniformResponse(_core.RuntimeEpoch, targets, StatusStaleEpoch, StatusStaleEpoch);
             }
 
             if (discovery.Endpoint is null)
@@ -194,55 +163,38 @@ internal sealed class RoutingProbe : IDisposable
 
             var results = new RoutingProbeItem[targets.Length];
             using var gate = new SemaphoreSlim(MaxConcurrency, MaxConcurrency);
-            var tasks = new Task[targets.Length];
+            using var connections = new SharedConnectionsSnapshot(_apiClient, snapshot.ApiUrl, snapshot.Secret);
 
-            for (var i = 0; i < targets.Length; i++)
+            await Task.WhenAll(targets.Select(async (target, index) =>
             {
-                var index = i;
-                var target = targets[index];
-                tasks[index] = Task.Run(async () =>
+                await gate.WaitAsync(token).ConfigureAwait(false);
+                try
                 {
-                    await gate.WaitAsync(token).ConfigureAwait(false);
-                    try
-                    {
-                        results[index] = await ProbeTargetAsync(
-                            discovery.Endpoint,
-                            snapshot.ApiUrl,
-                            snapshot.Secret,
-                            currentEpoch,
-                            target,
-                            token).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        gate.Release();
-                    }
-                }, token);
-            }
-
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+                    results[index] = await ProbeTargetAsync(
+                        discovery.Endpoint, connections, currentEpoch, target, token).ConfigureAwait(false);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            })).ConfigureAwait(false);
 
             if (!IsEpochCurrent(currentEpoch))
             {
-                return BuildUniformResponse(_core.GetSnapshot().RuntimeEpoch, targets, StatusStaleEpoch, StatusStaleEpoch);
+                return BuildUniformResponse(_core.RuntimeEpoch, targets, StatusStaleEpoch, StatusStaleEpoch);
             }
 
-            var overallStatus = results.Length > 0
-                && results.All(static item => item.Status == StatusProxyAuthRequired)
+            var overallStatus = results.Length > 0 && results.All(static item => item.Status == StatusProxyAuthRequired)
                 ? StatusProxyAuthRequired
                 : null;
-
             return new RoutingProbeResponse(currentEpoch, overallStatus, results);
         }
         catch (OperationCanceledException)
         {
-            var latestEpoch = _core.GetSnapshot().RuntimeEpoch;
-            if (latestEpoch != currentEpoch)
-            {
-                return BuildUniformResponse(latestEpoch, targets, StatusStaleEpoch, StatusStaleEpoch);
-            }
-
-            return BuildUniformResponse(currentEpoch, targets, StatusCancelled, StatusCancelled);
+            var latestEpoch = _core.RuntimeEpoch;
+            return latestEpoch != currentEpoch
+                ? BuildUniformResponse(latestEpoch, targets, StatusStaleEpoch, StatusStaleEpoch)
+                : BuildUniformResponse(currentEpoch, targets, StatusCancelled, StatusCancelled);
         }
         finally
         {
@@ -260,10 +212,7 @@ internal sealed class RoutingProbe : IDisposable
 
     internal static RoutingTargetSpec[] ResolveTargets(IReadOnlyList<string>? targetIds)
     {
-        if (targetIds is null || targetIds.Count == 0)
-        {
-            return DefaultTargets;
-        }
+        if (targetIds is null || targetIds.Count == 0) return DefaultTargets;
 
         var selected = new List<RoutingTargetSpec>(targetIds.Count);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -281,24 +230,12 @@ internal sealed class RoutingProbe : IDisposable
     }
 
     internal async Task<InboundDiscoveryResult> DiscoverInboundAsync(
-        CoreKind coreKind,
-        string apiUrl,
-        string secret,
-        string? configPath,
-        CancellationToken ct)
-    {
-        if (coreKind == CoreKind.SingBox)
-        {
-            return DiscoverSingBoxInboundFromFile(configPath);
-        }
+        CoreKind coreKind, string apiUrl, string secret, string? configPath, CancellationToken ct) =>
+        coreKind == CoreKind.SingBox
+            ? DiscoverSingBoxInboundFromFile(configPath)
+            : await DiscoverMihomoInboundFromApiAsync(apiUrl, secret, ct).ConfigureAwait(false);
 
-        return await DiscoverMihomoInboundFromApiAsync(apiUrl, secret, ct).ConfigureAwait(false);
-    }
-
-    internal async Task<InboundDiscoveryResult> DiscoverMihomoInboundFromApiAsync(
-        string apiUrl,
-        string secret,
-        CancellationToken ct)
+    internal async Task<InboundDiscoveryResult> DiscoverMihomoInboundFromApiAsync(string apiUrl, string secret, CancellationToken ct)
     {
         try
         {
@@ -312,8 +249,7 @@ internal sealed class RoutingProbe : IDisposable
                 return new InboundDiscoveryResult(null, StatusNoInbound, $"configs_http_{(int)res.StatusCode}");
             }
 
-            var json = await res.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
-            return ParseMihomoConfigsInbound(json);
+            return ParseMihomoConfigsInbound(await res.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -328,10 +264,7 @@ internal sealed class RoutingProbe : IDisposable
 
     internal static InboundDiscoveryResult ParseMihomoConfigsInbound(string json)
     {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return new InboundDiscoveryResult(null, StatusNoInbound, "configs_empty");
-        }
+        if (string.IsNullOrWhiteSpace(json)) return new InboundDiscoveryResult(null, StatusNoInbound, "configs_empty");
 
         try
         {
@@ -343,19 +276,11 @@ internal sealed class RoutingProbe : IDisposable
 
             var root = doc.RootElement;
             if (TryReadPort(root, "mixed-port", out var mixedPort))
-            {
                 return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Http, "127.0.0.1", mixedPort), null);
-            }
-
             if (TryReadPort(root, "port", out var httpPort))
-            {
                 return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Http, "127.0.0.1", httpPort), null);
-            }
-
             if (TryReadPort(root, "socks-port", out var socksPort))
-            {
                 return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Socks5, "127.0.0.1", socksPort), null);
-            }
 
             return new InboundDiscoveryResult(null, StatusNoInbound, "mihomo_no_local_port");
         }
@@ -374,8 +299,7 @@ internal sealed class RoutingProbe : IDisposable
 
         try
         {
-            var json = File.ReadAllText(configPath);
-            return ParseSingBoxConfigInbound(json);
+            return ParseSingBoxConfigInbound(File.ReadAllText(configPath));
         }
         catch (Exception ex)
         {
@@ -386,10 +310,7 @@ internal sealed class RoutingProbe : IDisposable
 
     internal static InboundDiscoveryResult ParseSingBoxConfigInbound(string json)
     {
-        if (string.IsNullOrWhiteSpace(json))
-        {
-            return new InboundDiscoveryResult(null, StatusNoInbound, "singbox_config_empty");
-        }
+        if (string.IsNullOrWhiteSpace(json)) return new InboundDiscoveryResult(null, StatusNoInbound, "singbox_config_empty");
 
         try
         {
@@ -407,16 +328,10 @@ internal sealed class RoutingProbe : IDisposable
 
             foreach (var item in inbounds.EnumerateArray())
             {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                if (IsDisabledInbound(item)) continue;
+                if (item.ValueKind != JsonValueKind.Object || IsDisabledInbound(item)) continue;
+                if (!item.TryGetProperty("type", out var typeProp) || typeProp.ValueKind != JsonValueKind.String) continue;
 
-                if (!item.TryGetProperty("type", out var typeProp) || typeProp.ValueKind != JsonValueKind.String)
-                {
-                    continue;
-                }
-
-                var type = typeProp.GetString();
-                var (kind, priority) = type switch
+                var (kind, priority) = typeProp.GetString() switch
                 {
                     "mixed" => (ProxyInboundKind.Http, 0),
                     "http" => (ProxyInboundKind.Http, 1),
@@ -424,14 +339,8 @@ internal sealed class RoutingProbe : IDisposable
                     _ => (ProxyInboundKind.Http, -1)
                 };
 
-                if (priority < 0) continue;
-
-                if (!TryReadPort(item, "listen_port", out var port)) continue;
-
-                var listenRaw = item.TryGetProperty("listen", out var listenProp) && listenProp.ValueKind == JsonValueKind.String
-                    ? listenProp.GetString()
-                    : null;
-
+                if (priority < 0 || !TryReadPort(item, "listen_port", out var port)) continue;
+                var listenRaw = ReadStringProperty(item, "listen");
                 if (!TryNormalizeLocalConnectHost(listenRaw, out var connectHost)) continue;
 
                 if (HasNonEmptyUsersArray(item))
@@ -447,16 +356,8 @@ internal sealed class RoutingProbe : IDisposable
                 }
             }
 
-            if (bestEndpoint is not null)
-            {
-                return new InboundDiscoveryResult(bestEndpoint, null);
-            }
-
-            if (sawAuthProtected)
-            {
-                return new InboundDiscoveryResult(null, StatusProxyAuthRequired, "singbox_inbound_auth_required");
-            }
-
+            if (bestEndpoint is not null) return new InboundDiscoveryResult(bestEndpoint, null);
+            if (sawAuthProtected) return new InboundDiscoveryResult(null, StatusProxyAuthRequired, "singbox_inbound_auth_required");
             return new InboundDiscoveryResult(null, StatusNoInbound, "singbox_no_local_proxy_inbound");
         }
         catch (JsonException)
@@ -465,15 +366,9 @@ internal sealed class RoutingProbe : IDisposable
         }
     }
 
-    internal static ClashConnectionMatch? MatchConnectionBySourcePort(
-        string connectionsJson,
-        int localSourcePort,
-        string expectedHost)
+    internal static ClashConnectionMatch? MatchConnectionBySourcePort(string connectionsJson, int localSourcePort, string expectedHost)
     {
-        if (string.IsNullOrWhiteSpace(connectionsJson) || localSourcePort is < 1 or > 65535)
-        {
-            return null;
-        }
+        if (string.IsNullOrWhiteSpace(connectionsJson) || localSourcePort is < 1 or > 65535) return null;
 
         try
         {
@@ -486,17 +381,12 @@ internal sealed class RoutingProbe : IDisposable
             }
 
             ClashConnectionMatch? portOnlyFallback = null;
-
             foreach (var conn in connections.EnumerateArray())
             {
                 if (conn.ValueKind != JsonValueKind.Object
                     || !conn.TryGetProperty("metadata", out var metadata)
-                    || metadata.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                if (!TryReadPortValue(metadata, "sourcePort", out var sourcePort)
+                    || metadata.ValueKind != JsonValueKind.Object
+                    || !TryReadPort(metadata, "sourcePort", out var sourcePort)
                     || sourcePort != localSourcePort)
                 {
                     continue;
@@ -505,17 +395,9 @@ internal sealed class RoutingProbe : IDisposable
                 var chain = ReadChains(conn);
                 if (chain.Length == 0) continue;
 
-                var outbound = chain[0];
-                var rule = FormatRule(conn);
-                var match = new ClashConnectionMatch(outbound, chain, rule);
-
+                var match = new ClashConnectionMatch(chain[0], chain, FormatRule(conn));
                 var host = ReadStringProperty(metadata, "host");
-                if (!string.IsNullOrEmpty(host)
-                    && string.Equals(host, expectedHost, StringComparison.OrdinalIgnoreCase))
-                {
-                    return match;
-                }
-
+                if (string.Equals(host, expectedHost, StringComparison.OrdinalIgnoreCase)) return match;
                 portOnlyFallback ??= match;
             }
 
@@ -527,10 +409,50 @@ internal sealed class RoutingProbe : IDisposable
         }
     }
 
-    internal async Task<RoutingProbeItem> ProbeTargetAsync(
+    private HttpClient CreateProxyHttpClient(ProxyInboundEndpoint inbound, TaskCompletionSource<int> portTcs)
+    {
+        var scheme = inbound.Kind == ProxyInboundKind.Socks5 ? "socks5" : "http";
+        var host = inbound.Host.Contains(':') && !inbound.Host.StartsWith('[') ? $"[{inbound.Host}]" : inbound.Host;
+
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = true,
+            Proxy = new WebProxy($"{scheme}://{host}:{inbound.Port}"),
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            PooledConnectionLifetime = TimeSpan.Zero,
+            ConnectCallback = async (context, ct) =>
+            {
+                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await socket.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
+                    if (socket.LocalEndPoint is IPEndPoint localEndPoint && localEndPoint.Port > 0)
+                    {
+                        portTcs.TrySetResult(localEndPoint.Port);
+                    }
+
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            },
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                RemoteCertificateValidationCallback = _tlsCertValidator
+            }
+        };
+
+        return new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    private async Task<RoutingProbeItem> ProbeTargetAsync(
         ProxyInboundEndpoint inbound,
-        string apiUrl,
-        string secret,
+        SharedConnectionsSnapshot connections,
         long expectedEpoch,
         RoutingTargetSpec target,
         CancellationToken ct)
@@ -539,76 +461,102 @@ internal sealed class RoutingProbe : IDisposable
         targetCts.CancelAfter(TargetProbeTimeout);
         var token = targetCts.Token;
 
-        using var tcp = new TcpClient();
+        using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var portTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var proxyClient = CreateProxyHttpClient(inbound, portTcs);
+        var requestUri = target.Port == 443
+            ? $"https://{target.Host}{target.Path}"
+            : $"https://{target.Host}:{target.Port}{target.Path}";
+
+        using var request = new HttpRequestMessage(HttpMethod.Head, requestUri)
+        {
+            Version = HttpVersion.Version11,
+            VersionPolicy = HttpVersionPolicy.RequestVersionExact
+        };
+        request.Headers.TryAddWithoutValidation("User-Agent", "Dashboard-Probe/3");
+        request.Headers.ConnectionClose = false;
+
+        var sendTask = proxyClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestCts.Token);
+        HttpResponseMessage? response = null;
+
         try
         {
-            await tcp.ConnectAsync(inbound.Host, inbound.Port, token).ConfigureAwait(false);
-            if (tcp.Client.LocalEndPoint is not IPEndPoint localEndPoint || localEndPoint.Port <= 0)
+            var portWait = portTcs.Task.WaitAsync(token);
+            if (await Task.WhenAny(portWait, sendTask).ConfigureAwait(false) == sendTask)
+            {
+                response = await sendTask.ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.ProxyAuthenticationRequired)
+                {
+                    return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: "http_proxy_407");
+                }
+            }
+
+            if (!portTcs.Task.IsCompletedSuccessfully || portTcs.Task.Result <= 0)
             {
                 return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "local_port_unavailable");
             }
 
-            var localPort = localEndPoint.Port;
-            var networkStream = tcp.GetStream();
+            var localPort = portTcs.Task.Result;
+            var pollTask = PollForConnectionMatchAsync(connections, localPort, target.Host, expectedEpoch, token);
+            ClashConnectionMatch? match;
 
-            var tunnelError = inbound.Kind == ProxyInboundKind.Http
-                ? await EstablishHttpConnectTunnelAsync(networkStream, target.Host, target.Port, token).ConfigureAwait(false)
-                : await EstablishSocks5TunnelAsync(networkStream, target.Host, target.Port, token).ConfigureAwait(false);
-
-            if (tunnelError is not null)
+            if (response is null)
             {
-                return new RoutingProbeItem(target.Id, tunnelError.Status, Detail: tunnelError.Detail);
+                if (await Task.WhenAny(pollTask, sendTask).ConfigureAwait(false) == pollTask)
+                {
+                    match = await pollTask.ConfigureAwait(false);
+                    if (match is null && sendTask.IsFaulted)
+                    {
+                        await sendTask.ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    try
+                    {
+                        response = await sendTask.ConfigureAwait(false);
+                        if (response.StatusCode == HttpStatusCode.ProxyAuthenticationRequired)
+                        {
+                            return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: "http_proxy_407");
+                        }
+                    }
+                    catch (Exception ex) when (IsProxyAuthFailure(ex))
+                    {
+                        return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: ex.GetType().Name);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        match = await connections.MatchOnceAsync(localPort, target.Host, forceRefresh: true, token).ConfigureAwait(false);
+                        if (match is not null) return BuildConfirmedOrStale(target.Id, expectedEpoch, match);
+
+                        HostLogger.Diagnostic("routing", $"Probe '{target.Id}' unconfirmed: {ex.GetType().Name}: {ex.Message}");
+                        return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: ex.GetType().Name);
+                    }
+
+                    match = await pollTask.ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                match = await pollTask.ConfigureAwait(false);
             }
 
-            await using var ssl = new SslStream(
-                networkStream,
-                leaveInnerStreamOpen: true,
-                _tlsCertValidator);
-            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
-            {
-                TargetHost = target.Host,
-                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
-            }, token).ConfigureAwait(false);
-
-            // Send a tiny HTTP/1.1 HEAD request so the connection stays active long enough for /connections lookup.
-            var requestBytes = Encoding.ASCII.GetBytes(
-                $"HEAD {target.Path} HTTP/1.1\r\nHost: {target.Host}\r\nUser-Agent: Dashboard-Probe/3\r\nConnection: keep-alive\r\n\r\n");
-            await ssl.WriteAsync(requestBytes, token).ConfigureAwait(false);
-            await ssl.FlushAsync(token).ConfigureAwait(false);
-
-            var match = await PollForConnectionMatchAsync(
-                apiUrl,
-                secret,
-                localPort,
-                target.Host,
-                expectedEpoch,
-                token).ConfigureAwait(false);
-
-            // Keep socket open briefly only if not yet matched; once matched, close immediately.
             if (match is null)
             {
                 try { await Task.Delay(KeepAliveGraceDelay, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
 
-                match = await QueryConnectionMatchOnceAsync(apiUrl, secret, localPort, target.Host, token).ConfigureAwait(false);
+                match = await connections.MatchOnceAsync(localPort, target.Host, forceRefresh: true, token).ConfigureAwait(false);
             }
 
-            if (!IsEpochCurrent(expectedEpoch))
-            {
-                return new RoutingProbeItem(target.Id, StatusStaleEpoch);
-            }
-
-            if (match is null)
-            {
-                return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "connection_not_matched");
-            }
-
-            return new RoutingProbeItem(
-                target.Id,
-                StatusConfirmed,
-                Outbound: match.Outbound,
-                Chain: match.Chain,
-                Rule: string.IsNullOrEmpty(match.Rule) ? null : match.Rule);
+            if (!IsEpochCurrent(expectedEpoch)) return new RoutingProbeItem(target.Id, StatusStaleEpoch);
+            return match is null
+                ? new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "connection_not_matched")
+                : BuildConfirmedOrStale(target.Id, expectedEpoch, match);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -618,16 +566,43 @@ internal sealed class RoutingProbe : IDisposable
         {
             return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "probe_timeout");
         }
+        catch (Exception ex) when (IsProxyAuthFailure(ex))
+        {
+            return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: ex.GetType().Name);
+        }
         catch (Exception ex)
         {
             HostLogger.Diagnostic("routing", $"Probe '{target.Id}' unconfirmed: {ex.GetType().Name}: {ex.Message}");
             return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: ex.GetType().Name);
         }
+        finally
+        {
+            response?.Dispose();
+            requestCts.Cancel();
+            if (!sendTask.IsCompleted)
+            {
+                try { (await sendTask.ConfigureAwait(false)).Dispose(); }
+                catch { }
+            }
+            else if (sendTask.IsCompletedSuccessfully && response is null)
+            {
+                sendTask.Result.Dispose();
+            }
+        }
     }
 
+    private RoutingProbeItem BuildConfirmedOrStale(string targetId, long expectedEpoch, ClashConnectionMatch match) =>
+        !IsEpochCurrent(expectedEpoch)
+            ? new RoutingProbeItem(targetId, StatusStaleEpoch)
+            : new RoutingProbeItem(
+                targetId,
+                StatusConfirmed,
+                Outbound: match.Outbound,
+                Chain: match.Chain,
+                Rule: string.IsNullOrEmpty(match.Rule) ? null : match.Rule);
+
     private async Task<ClashConnectionMatch?> PollForConnectionMatchAsync(
-        string apiUrl,
-        string secret,
+        SharedConnectionsSnapshot connections,
         int localPort,
         string host,
         long expectedEpoch,
@@ -638,16 +613,9 @@ internal sealed class RoutingProbe : IDisposable
         {
             if (!IsEpochCurrent(expectedEpoch)) return null;
 
-            var match = await QueryConnectionMatchOnceAsync(apiUrl, secret, localPort, host, ct).ConfigureAwait(false);
-            if (match is not null)
-            {
-                return match;
-            }
-
-            if (Environment.TickCount64 >= deadline)
-            {
-                break;
-            }
+            var match = await connections.MatchOnceAsync(localPort, host, forceRefresh: false, ct).ConfigureAwait(false);
+            if (match is not null) return match;
+            if (Environment.TickCount64 >= deadline) break;
 
             await Task.Delay(ConnectionPollInterval, ct).ConfigureAwait(false);
         }
@@ -655,219 +623,34 @@ internal sealed class RoutingProbe : IDisposable
         return null;
     }
 
-    private async Task<ClashConnectionMatch?> QueryConnectionMatchOnceAsync(
-        string apiUrl,
-        string secret,
-        int localPort,
-        string host,
-        CancellationToken ct)
+    private static bool IsProxyAuthFailure(Exception ex)
     {
-        try
+        for (var current = ex; current is not null; current = current.InnerException)
         {
-            using var req = CreateApiRequest($"{apiUrl.TrimEnd('/')}/connections", secret);
-            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            attemptCts.CancelAfter(ApiRequestTimeout);
-
-            using var res = await _apiClient.SendAsync(req, attemptCts.Token).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return null;
-
-            var json = await res.Content.ReadAsStringAsync(attemptCts.Token).ConfigureAwait(false);
-            return MatchConnectionBySourcePort(json, localPort, host);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private sealed record TunnelFailure(string Status, string Detail);
-
-    private static async Task<TunnelFailure?> EstablishHttpConnectTunnelAsync(
-        Stream stream,
-        string host,
-        int port,
-        CancellationToken ct)
-    {
-        var connectReq = Encoding.ASCII.GetBytes(
-            $"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\nProxy-Connection: keep-alive\r\n\r\n");
-        await stream.WriteAsync(connectReq, ct).ConfigureAwait(false);
-        await stream.FlushAsync(ct).ConfigureAwait(false);
-
-        var headerText = await ReadHttpResponseHeadersAsync(stream, ct).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(headerText))
-        {
-            return new TunnelFailure(StatusUnconfirmed, "http_proxy_eof");
-        }
-
-        var lineEnd = headerText.IndexOf('\n');
-        var statusLine = (lineEnd >= 0 ? headerText[..lineEnd] : headerText).Trim();
-        var parts = statusLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2 || !int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var statusCode))
-        {
-            return new TunnelFailure(StatusUnconfirmed, "http_proxy_invalid_response");
-        }
-
-        if (statusCode == 407)
-        {
-            return new TunnelFailure(StatusProxyAuthRequired, "http_proxy_407");
-        }
-
-        if (statusCode is < 200 or >= 300)
-        {
-            return new TunnelFailure(StatusUnconfirmed, $"http_proxy_{statusCode}");
-        }
-
-        return null;
-    }
-
-    private static async Task<string> ReadHttpResponseHeadersAsync(Stream stream, CancellationToken ct)
-    {
-        const int maxHeaderBytes = 8192;
-        var buffer = ArrayPool<byte>.Shared.Rent(maxHeaderBytes);
-        try
-        {
-            var total = 0;
-            while (total < maxHeaderBytes)
+            if (current is HttpRequestException hre
+                && (hre.StatusCode == HttpStatusCode.ProxyAuthenticationRequired
+                    || (hre.HttpRequestError == HttpRequestError.ProxyTunnelError
+                        && hre.Message.Contains("407", StringComparison.Ordinal))))
             {
-                var read = await stream.ReadAsync(buffer.AsMemory(total, 1), ct).ConfigureAwait(false);
-                if (read == 0) break;
-                total += read;
-
-                if (total >= 4
-                    && buffer[total - 4] == '\r'
-                    && buffer[total - 3] == '\n'
-                    && buffer[total - 2] == '\r'
-                    && buffer[total - 1] == '\n')
-                {
-                    break;
-                }
+                return true;
             }
 
-            return total == 0 ? "" : Encoding.ASCII.GetString(buffer, 0, total);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
-
-    private static async Task<TunnelFailure?> EstablishSocks5TunnelAsync(
-        Stream stream,
-        string host,
-        int port,
-        CancellationToken ct)
-    {
-        // Greeting: VER=5, NMETHODS=1, METHOD=0x00 (No Authentication)
-        ReadOnlyMemory<byte> greeting = new byte[] { 0x05, 0x01, 0x00 };
-        await stream.WriteAsync(greeting, ct).ConfigureAwait(false);
-        await stream.FlushAsync(ct).ConfigureAwait(false);
-
-        var methodReply = new byte[2];
-        if (!await ReadExactAsync(stream, methodReply, ct).ConfigureAwait(false))
-        {
-            return new TunnelFailure(StatusUnconfirmed, "socks5_greeting_eof");
-        }
-
-        if (methodReply[0] != 0x05)
-        {
-            return new TunnelFailure(StatusUnconfirmed, "socks5_invalid_version");
-        }
-
-        if (methodReply[1] == 0xFF)
-        {
-            return new TunnelFailure(StatusProxyAuthRequired, "socks5_auth_required");
-        }
-
-        if (methodReply[1] != 0x00)
-        {
-            return new TunnelFailure(StatusProxyAuthRequired, $"socks5_method_{methodReply[1]}");
-        }
-
-        var hostBytes = Encoding.ASCII.GetBytes(host);
-        if (hostBytes.Length is 0 or > 255)
-        {
-            return new TunnelFailure(StatusUnconfirmed, "socks5_host_invalid");
-        }
-
-        var request = new byte[4 + 1 + hostBytes.Length + 2];
-        request[0] = 0x05; // VER
-        request[1] = 0x01; // CONNECT
-        request[2] = 0x00; // RSV
-        request[3] = 0x03; // DOMAINNAME
-        request[4] = (byte)hostBytes.Length;
-        hostBytes.CopyTo(request, 5);
-        request[^2] = (byte)(port >> 8);
-        request[^1] = (byte)(port & 0xFF);
-
-        await stream.WriteAsync(request, ct).ConfigureAwait(false);
-        await stream.FlushAsync(ct).ConfigureAwait(false);
-
-        var replyHead = new byte[4];
-        if (!await ReadExactAsync(stream, replyHead, ct).ConfigureAwait(false))
-        {
-            return new TunnelFailure(StatusUnconfirmed, "socks5_connect_eof");
-        }
-
-        if (replyHead[0] != 0x05 || replyHead[1] != 0x00)
-        {
-            return new TunnelFailure(StatusUnconfirmed, $"socks5_rep_{replyHead[1]}");
-        }
-
-        var remaining = replyHead[3] switch
-        {
-            0x01 => 4 + 2, // IPv4 + port
-            0x04 => 16 + 2, // IPv6 + port
-            0x03 => -1, // Domain length-prefixed + port
-            _ => -2
-        };
-
-        if (remaining == -2)
-        {
-            return new TunnelFailure(StatusUnconfirmed, "socks5_atyp_invalid");
-        }
-
-        if (remaining == -1)
-        {
-            var lenBuf = new byte[1];
-            if (!await ReadExactAsync(stream, lenBuf, ct).ConfigureAwait(false))
+            if (current.GetType().Name.Contains("Socks", StringComparison.OrdinalIgnoreCase)
+                && (current.Message.Contains("auth", StringComparison.OrdinalIgnoreCase)
+                    || current.Message.Contains("身份验证", StringComparison.Ordinal)
+                    || current.Message.Contains("认证", StringComparison.Ordinal)))
             {
-                return new TunnelFailure(StatusUnconfirmed, "socks5_domain_eof");
+                return true;
             }
-
-            remaining = lenBuf[0] + 2;
         }
 
-        var addrTail = new byte[remaining];
-        if (!await ReadExactAsync(stream, addrTail, ct).ConfigureAwait(false))
-        {
-            return new TunnelFailure(StatusUnconfirmed, "socks5_tail_eof");
-        }
-
-        return null;
-    }
-
-    private static async Task<bool> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
-    {
-        var offset = 0;
-        while (offset < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), ct).ConfigureAwait(false);
-            if (read == 0) return false;
-            offset += read;
-        }
-
-        return true;
+        return false;
     }
 
     private static HttpRequestMessage CreateApiRequest(string url, string secret)
     {
         var req = new HttpRequestMessage(HttpMethod.Get, url);
-        if (!string.IsNullOrEmpty(secret)
-            && AuthenticationHeaderValue.TryParse("Bearer " + secret, out var auth))
+        if (!string.IsNullOrEmpty(secret) && AuthenticationHeaderValue.TryParse("Bearer " + secret, out var auth))
         {
             req.Headers.Authorization = auth;
         }
@@ -879,28 +662,11 @@ internal sealed class RoutingProbe : IDisposable
     {
         port = 0;
         if (!obj.TryGetProperty(propertyName, out var prop)) return false;
-        return TryParsePortElement(prop, out port);
-    }
 
-    private static bool TryReadPortValue(JsonElement obj, string propertyName, out int port)
-    {
-        port = 0;
-        if (!obj.TryGetProperty(propertyName, out var prop)) return false;
-        return TryParsePortElement(prop, out port);
-    }
-
-    private static bool TryParsePortElement(JsonElement prop, out int port)
-    {
-        port = 0;
-        if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var numericPort))
+        if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var numericPort) && numericPort is >= 1 and <= 65535)
         {
-            if (numericPort is >= 1 and <= 65535)
-            {
-                port = numericPort;
-                return true;
-            }
-
-            return false;
+            port = numericPort;
+            return true;
         }
 
         if (prop.ValueKind == JsonValueKind.String
@@ -914,22 +680,9 @@ internal sealed class RoutingProbe : IDisposable
         return false;
     }
 
-    private static bool IsDisabledInbound(JsonElement item)
-    {
-        if (item.TryGetProperty("disabled", out var disabledProp)
-            && disabledProp.ValueKind == JsonValueKind.True)
-        {
-            return true;
-        }
-
-        if (item.TryGetProperty("enabled", out var enabledProp)
-            && enabledProp.ValueKind == JsonValueKind.False)
-        {
-            return true;
-        }
-
-        return false;
-    }
+    private static bool IsDisabledInbound(JsonElement item) =>
+        (item.TryGetProperty("disabled", out var disabledProp) && disabledProp.ValueKind == JsonValueKind.True)
+        || (item.TryGetProperty("enabled", out var enabledProp) && enabledProp.ValueKind == JsonValueKind.False);
 
     private static bool HasNonEmptyUsersArray(JsonElement item) =>
         item.TryGetProperty("users", out var usersProp)
@@ -957,19 +710,11 @@ internal sealed class RoutingProbe : IDisposable
             return true;
         }
 
-        if (IPAddress.TryParse(trimmed, out var ip))
+        if (IPAddress.TryParse(trimmed, out var ip)
+            && (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)))
         {
-            if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any))
-            {
-                connectHost = ip.AddressFamily == AddressFamily.InterNetworkV6 ? "::1" : "127.0.0.1";
-                return true;
-            }
-
-            if (ip.Equals(IPAddress.IPv6Any))
-            {
-                connectHost = "::1";
-                return true;
-            }
+            connectHost = ip.AddressFamily == AddressFamily.InterNetworkV6 ? "::1" : "127.0.0.1";
+            return true;
         }
 
         connectHost = "";
@@ -978,21 +723,14 @@ internal sealed class RoutingProbe : IDisposable
 
     private static string[] ReadChains(JsonElement conn)
     {
-        if (!conn.TryGetProperty("chains", out var chainsProp) || chainsProp.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
+        if (!conn.TryGetProperty("chains", out var chainsProp) || chainsProp.ValueKind != JsonValueKind.Array) return [];
 
         var list = new List<string>(chainsProp.GetArrayLength());
         foreach (var item in chainsProp.EnumerateArray())
         {
-            if (item.ValueKind == JsonValueKind.String)
+            if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } value && !string.IsNullOrWhiteSpace(value))
             {
-                var value = item.GetString();
-                if (!string.IsNullOrWhiteSpace(value))
-                {
-                    list.Add(value);
-                }
+                list.Add(value);
             }
         }
 
@@ -1003,54 +741,38 @@ internal sealed class RoutingProbe : IDisposable
     {
         var rule = ReadStringProperty(conn, "rule");
         var payload = ReadStringProperty(conn, "rulePayload");
-        if (string.IsNullOrEmpty(rule)) return "";
-        return string.IsNullOrEmpty(payload) ? rule : $"{rule} ({payload})";
+        return string.IsNullOrEmpty(rule) ? "" : (string.IsNullOrEmpty(payload) ? rule : $"{rule} ({payload})");
     }
 
     private static string ReadStringProperty(JsonElement obj, string name) =>
-        obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
-            ? prop.GetString() ?? ""
-            : "";
+        obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String ? prop.GetString() ?? "" : "";
 
     private static RoutingProbeResponse BuildUniformResponse(
-        long runtimeEpoch,
-        RoutingTargetSpec[] targets,
-        string overallStatus,
-        string itemStatus,
-        string? detail = null) =>
-        new(
-            runtimeEpoch,
-            overallStatus,
-            targets.Select(t => new RoutingProbeItem(t.Id, itemStatus, Detail: detail)).ToArray());
+        long runtimeEpoch, RoutingTargetSpec[] targets, string overallStatus, string itemStatus, string? detail = null) =>
+        new(runtimeEpoch, overallStatus, targets.Select(t => new RoutingProbeItem(t.Id, itemStatus, Detail: detail)).ToArray());
 
-    private bool IsEpochCurrent(long expectedEpoch) => _core.GetSnapshot().RuntimeEpoch == expectedEpoch;
+    private bool IsEpochCurrent(long expectedEpoch) => _core.RuntimeEpoch == expectedEpoch;
 
     internal async Task<RoutingProbeItem> ProbeTargetDirectForTestAsync(
-        ProxyInboundEndpoint inbound,
-        string apiUrl,
-        string secret,
-        RoutingTargetSpec target,
-        CancellationToken ct) =>
-        await ProbeTargetAsync(inbound, apiUrl, secret, _core.GetSnapshot().RuntimeEpoch, target, ct).ConfigureAwait(false);
+        ProxyInboundEndpoint inbound, string apiUrl, string secret, RoutingTargetSpec target, CancellationToken ct)
+    {
+        using var connections = new SharedConnectionsSnapshot(_apiClient, apiUrl, secret);
+        return await ProbeTargetAsync(inbound, connections, _core.RuntimeEpoch, target, ct).ConfigureAwait(false);
+    }
 
     private void OnCoreStateChanged(object? sender, EventArgs e)
     {
-        var snap = _core.GetSnapshot();
-        var shouldCancel = snap.Status != CoreRuntimeStatus.Running
-            || !string.Equals(snap.ApiStatus, "ready", StringComparison.Ordinal);
-
+        var shouldCancel = !_core.IsApiReady;
         if (!shouldCancel)
         {
+            var epoch = _core.RuntimeEpoch;
             lock (_batchLock)
             {
-                shouldCancel = _activeBatchCts is not null && _activeBatchEpoch != snap.RuntimeEpoch;
+                shouldCancel = _activeBatchCts is not null && _activeBatchEpoch != epoch;
             }
         }
 
-        if (shouldCancel)
-        {
-            CancelActiveBatch();
-        }
+        if (shouldCancel) CancelActiveBatch();
     }
 
     private static void CancelAndDispose(CancellationTokenSource? cts)
@@ -1067,9 +789,75 @@ internal sealed class RoutingProbe : IDisposable
         _disposed = true;
         _core.StateChanged -= OnCoreStateChanged;
         CancelActiveBatch();
-        if (_ownsApiClient)
+        if (_ownsApiClient) _apiClient.Dispose();
+    }
+
+    private sealed class SharedConnectionsSnapshot(HttpClient apiClient, string apiUrl, string secret) : IDisposable
+    {
+        private static readonly long MinRefreshMs = (long)ConnectionPollInterval.TotalMilliseconds - 20;
+
+        private readonly SemaphoreSlim _fetchGate = new(1, 1);
+        private readonly string _endpoint = $"{apiUrl.TrimEnd('/')}/connections";
+        private long _fetchedAtTick;
+        private string? _cachedJson;
+
+        public async Task<ClashConnectionMatch?> MatchOnceAsync(int localPort, string host, bool forceRefresh, CancellationToken ct)
         {
-            _apiClient.Dispose();
+            var json = await GetJsonAsync(forceRefresh, ct).ConfigureAwait(false);
+            return json is null ? null : MatchConnectionBySourcePort(json, localPort, host);
         }
+
+        private async Task<string?> GetJsonAsync(bool forceRefresh, CancellationToken ct)
+        {
+            if (!forceRefresh && TryReadFresh(out var cached)) return cached;
+
+            await _fetchGate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (!forceRefresh && TryReadFresh(out cached)) return cached;
+
+                try
+                {
+                    using var req = CreateApiRequest(_endpoint, secret);
+                    using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    attemptCts.CancelAfter(ApiRequestTimeout);
+
+                    using var res = await apiClient.SendAsync(req, attemptCts.Token).ConfigureAwait(false);
+                    if (!res.IsSuccessStatusCode) return null;
+
+                    var json = await res.Content.ReadAsStringAsync(attemptCts.Token).ConfigureAwait(false);
+                    Volatile.Write(ref _cachedJson, json);
+                    Volatile.Write(ref _fetchedAtTick, Environment.TickCount64);
+                    return json;
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+            finally
+            {
+                _fetchGate.Release();
+            }
+        }
+
+        private bool TryReadFresh(out string? json)
+        {
+            var snapshot = Volatile.Read(ref _cachedJson);
+            if (snapshot is not null && Environment.TickCount64 - Volatile.Read(ref _fetchedAtTick) < MinRefreshMs)
+            {
+                json = snapshot;
+                return true;
+            }
+
+            json = null;
+            return false;
+        }
+
+        public void Dispose() => _fetchGate.Dispose();
     }
 }
