@@ -48,13 +48,33 @@
           :setting-key="k.tunMode"
           :when="!!configs?.tun && !activeBackend?.disableTunMode"
         >
-          <div class="setting-item-label">{{ $t('tunMode') }}</div>
-          <input
-            v-model="configs!.tun.enable"
-            class="toggle"
-            type="checkbox"
-            @change="handlerTunModeChange"
-          />
+          <div class="setting-item-label">
+            {{ $t('tunMode') }}
+            <span
+              v-if="tunRequiresAdmin"
+              class="text-warning text-xs font-normal"
+            >
+              {{ $t('desktop.tunNeedsAdmin') }}
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="tunRequiresAdmin"
+              type="button"
+              class="btn btn-xs btn-warning btn-soft"
+              :disabled="relaunchingAdmin"
+              @click="onRelaunchElevated"
+            >
+              {{ $t('desktop.relaunchAsAdmin') }}
+            </button>
+            <input
+              v-model="configs!.tun.enable"
+              class="toggle"
+              type="checkbox"
+              :disabled="tunRequiresAdmin"
+              @change="handlerTunModeChange"
+            />
+          </div>
         </SettingItem>
         <SettingItem
           :setting-key="k.tunStack"
@@ -65,6 +85,7 @@
           <SelectInput
             v-model="tunStack"
             class="select select-sm min-w-24"
+            :disabled="tunRequiresAdmin"
             :options="tunStackOptions"
           />
         </SettingItem>
@@ -102,12 +123,14 @@ import SettingItem from '@/components/settings/SettingItem.vue'
 import { useIsSettingVisible } from '@/composables/use-setting-visibility'
 import { BACKEND_ITEM_KEYS } from '@/config/settings-items'
 import { TUN_STACK } from '@/constant'
+import { hostBridgeReady, hostState, relaunchElevated } from '@/desktop/hostBridge'
+import { notifyHostResult } from '@/desktop/hostNotice'
 import { notifyActionPending, showNotification } from '@/helper/notification'
 import { notifyRequestError } from '@/helper/request-error'
 import { isSettingVisible } from '@/helper/settings'
 import { activeBackend } from '@/store/setup'
 import { CircleStackIcon, CpuChipIcon, GlobeAltIcon, TrashIcon } from '@heroicons/vue/24/outline'
-import { computed, reactive, type Component } from 'vue'
+import { computed, reactive, ref, type Component } from 'vue'
 
 const k = BACKEND_ITEM_KEYS
 
@@ -115,6 +138,24 @@ const isVisiblePorts = useIsSettingVisible(k.ports)
 const isVisibleTunMode = useIsSettingVisible(k.tunMode)
 const isVisibleTunStack = useIsSettingVisible(k.tunStack)
 const isVisibleAllowLan = useIsSettingVisible(k.allowLan)
+
+const tunRequiresAdmin = computed(
+  () =>
+    hostBridgeReady.value &&
+    hostState.activeCore === 'mihomo' &&
+    !hostState.isAdministrator,
+)
+const relaunchingAdmin = ref(false)
+const onRelaunchElevated = async () => {
+  if (relaunchingAdmin.value) return
+  relaunchingAdmin.value = true
+  try {
+    const res = await relaunchElevated()
+    notifyHostResult(res)
+  } finally {
+    relaunchingAdmin.value = false
+  }
+}
 
 const runningMap = reactive<Record<string, boolean>>({})
 

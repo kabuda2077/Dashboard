@@ -49,7 +49,40 @@ public sealed class CoreConfigParserTests
         Assert.Null(result.ErrorCode);
         Assert.Equal("http://127.0.0.1:9097", result.ApiUrl);
         Assert.Equal("my-secret-123", result.Secret);
-        Assert.Null(result.SingBoxTunEnabled);
+        Assert.False(result.TunEnabled);
+    }
+
+    [Fact]
+    public void ParseMihomoYamlDetectsTunEnableBlockAndInlineForms()
+    {
+        var blockEnabled = CoreConfigParser.ParseMihomoYaml("""
+            external-controller: 127.0.0.1:9090
+            tun:
+              # comment inside tun block
+              enable: true # inline comment
+              stack: mixed
+            dns:
+              enable: false
+            """);
+        Assert.Null(blockEnabled.ErrorCode);
+        Assert.True(blockEnabled.TunEnabled);
+
+        var blockDisabled = CoreConfigParser.ParseMihomoYaml("""
+            external-controller: 127.0.0.1:9090
+            tun:
+              enable: false
+            dns:
+              enable: true
+            """);
+        Assert.Null(blockDisabled.ErrorCode);
+        Assert.False(blockDisabled.TunEnabled);
+
+        var inlineEnabled = CoreConfigParser.ParseMihomoYaml("""
+            external-controller: 127.0.0.1:9090
+            tun: { enable: true, stack: system }
+            """);
+        Assert.Null(inlineEnabled.ErrorCode);
+        Assert.True(inlineEnabled.TunEnabled);
     }
 
     [Fact]
@@ -100,7 +133,7 @@ public sealed class CoreConfigParserTests
         Assert.Null(result.ErrorCode);
         Assert.Equal("http://127.0.0.1:9095", result.ApiUrl);
         Assert.Equal("sb-secret", result.Secret);
-        Assert.True(result.SingBoxTunEnabled);
+        Assert.True(result.TunEnabled);
     }
 
     [Fact]
@@ -125,7 +158,7 @@ public sealed class CoreConfigParserTests
         Assert.Null(result.ErrorCode);
         Assert.Equal("http://127.0.0.1:9091", result.ApiUrl);
         Assert.Equal("", result.Secret);
-        Assert.False(result.SingBoxTunEnabled);
+        Assert.False(result.TunEnabled);
     }
 
     [Fact]
@@ -134,6 +167,6 @@ public sealed class CoreConfigParserTests
         var result = CoreConfigParser.ParseSingBoxJson("{ broken json");
 
         Assert.Equal("config_invalid", result.ErrorCode);
-        Assert.Null(result.SingBoxTunEnabled);
+        Assert.Null(result.TunEnabled);
     }
 }

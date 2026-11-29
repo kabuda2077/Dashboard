@@ -33,18 +33,19 @@ internal sealed record HostStatePayload(
     bool StartCoreOnLaunch,
     bool CloseToTray,
     string Language,
+    bool LanguageConfigured,
     string CoreStatus,
     string ApiStatus,
     string ApiUrl,
     string Secret,
     string CoreVersion,
-    bool? SingBoxTunEnabled,
+    bool? TunEnabled,
     string? ConfigError,
     long RuntimeEpoch,
     int? ProcessId,
     bool WindowMaximized,
     bool IsAdministrator,
-    string Logs);
+    string? Logs);
 
 internal sealed record BridgeEventMessage(
     string Type,
@@ -82,7 +83,7 @@ internal sealed class WebBridge
     private readonly Action<string, string?> _windowCommand;
     private readonly Action<string> _languageChanged;
     private readonly Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> _setAutoStart;
-    private readonly Func<Task<(bool Ok, string? ErrorCode, string? Detail)>> _relaunchElevated;
+    private readonly Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> _relaunchElevated;
 
     public WebBridge(
         SettingsStore settings,
@@ -96,7 +97,7 @@ internal sealed class WebBridge
         Action<string, string?> windowCommand,
         Action<string> languageChanged,
         Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> setAutoStart,
-        Func<Task<(bool Ok, string? ErrorCode, string? Detail)>> relaunchElevated)
+        Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> relaunchElevated)
     {
         _settings = settings;
         _core = core;
@@ -126,6 +127,7 @@ internal sealed class WebBridge
             StartCoreOnLaunch: settings.StartCoreOnLaunch,
             CloseToTray: settings.CloseToTray,
             Language: HostStrings.Language,
+            LanguageConfigured: !string.IsNullOrWhiteSpace(settings.Language),
             CoreStatus: runtime.Status switch
             {
                 CoreRuntimeStatus.Starting => "starting",
@@ -137,13 +139,13 @@ internal sealed class WebBridge
             ApiUrl: runtime.ApiUrl,
             Secret: runtime.Secret,
             CoreVersion: runtime.CoreVersion,
-            SingBoxTunEnabled: runtime.SingBoxTunEnabled,
+            TunEnabled: runtime.TunEnabled,
             ConfigError: runtime.ConfigError,
             RuntimeEpoch: runtime.RuntimeEpoch,
             ProcessId: runtime.ProcessId,
             WindowMaximized: _isWindowMaximized(),
             IsAdministrator: ElevationHandoff.IsRunningAsAdministrator(),
-            Logs: includeLogs ? _core.GetLogTail() : "");
+            Logs: includeLogs ? _core.GetLogTail() : null);
     }
 
     public void PushState() => Post(new BridgeEventMessage("hostState", State: BuildStatePayload()));
@@ -211,6 +213,10 @@ internal sealed class WebBridge
                         await HandleCoreStartActionAsync(request.Id, () => _core.SwitchCoreAsync(target));
                         break;
                     }
+
+                case "relaunchElevated":
+                    await HandleRelaunchElevatedAsync(request.Id);
+                    break;
 
                 case "clearCoreLogs":
                     _core.ClearLogs();
@@ -284,18 +290,34 @@ internal sealed class WebBridge
         var (ok, code, detail) = await action();
         if (!ok && string.Equals(code, "elevation_required", StringComparison.Ordinal))
         {
-            var elevated = await _relaunchElevated();
-            if (elevated.Ok)
-            {
-                Reply(requestId, true, errorCode: "elevation_relaunching", state: BuildStatePayload(includeLogs: false));
-                return;
-            }
-
-            Reply(requestId, false, elevated.ErrorCode, elevated.Detail, state: BuildStatePayload(includeLogs: false));
+            await ReplyRelaunchElevatedAsync(requestId, startCore: true);
             return;
         }
 
         Reply(requestId, ok, code, detail, state: BuildStatePayload(includeLogs: false));
+    }
+
+    private async Task HandleRelaunchElevatedAsync(string? requestId)
+    {
+        if (ElevationHandoff.IsRunningAsAdministrator())
+        {
+            Reply(requestId, true, state: BuildStatePayload(includeLogs: false));
+            return;
+        }
+
+        await ReplyRelaunchElevatedAsync(requestId, startCore: _core.IsRunning);
+    }
+
+    private async Task ReplyRelaunchElevatedAsync(string? requestId, bool startCore)
+    {
+        var elevated = await _relaunchElevated(startCore);
+        if (elevated.Ok)
+        {
+            Reply(requestId, true, errorCode: "elevation_relaunching", state: BuildStatePayload(includeLogs: false));
+            return;
+        }
+
+        Reply(requestId, false, elevated.ErrorCode, elevated.Detail, state: BuildStatePayload(includeLogs: false));
     }
 
     private void HandleSaveProfile(BridgeRequest request)

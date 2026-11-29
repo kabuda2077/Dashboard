@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 
 export enum Core {
   Mihomo = 'mihomo',
-  Honk = 'honk',
+  SingBox = 'sing-box',
   Unknown = 'unknown',
 }
 

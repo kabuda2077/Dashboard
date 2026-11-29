@@ -16,18 +16,19 @@ export interface HostRuntimeState {
   startCoreOnLaunch: boolean
   closeToTray: boolean
   language: string
+  languageConfigured: boolean
   coreStatus: 'stopped' | 'starting' | 'running' | 'stopping'
   apiStatus: 'stopped' | 'probing' | 'ready' | 'unauthorized' | 'unreachable'
   apiUrl: string
   secret: string
   coreVersion: string
-  singBoxTunEnabled: boolean | null
+  tunEnabled: boolean | null
   configError: string | null
   runtimeEpoch: number
   processId: number | null
   windowMaximized: boolean
   isAdministrator: boolean
-  logs: string
+  logs?: string | null
 }
 
 export type RoutingProbeItemStatus =
@@ -90,7 +91,7 @@ declare global {
   }
 }
 
-export const hostState = reactive<HostRuntimeState>({
+export const hostState = reactive<HostRuntimeState & { logs: string }>({
   activeCore: 'mihomo',
   mihomo: { exePath: '', configPath: '' },
   singBox: { exePath: '', configPath: '' },
@@ -99,12 +100,13 @@ export const hostState = reactive<HostRuntimeState>({
   startCoreOnLaunch: false,
   closeToTray: true,
   language: 'zh-CN',
+  languageConfigured: false,
   coreStatus: 'stopped',
   apiStatus: 'stopped',
   apiUrl: '',
   secret: '',
   coreVersion: '',
-  singBoxTunEnabled: null,
+  tunEnabled: null,
   configError: null,
   runtimeEpoch: 0,
   processId: null,
@@ -120,7 +122,7 @@ let requestSeq = 0
 let initialized = false
 const pending = new Map<
   string,
-  { resolve: (res: BridgeResponse) => void; timer: ReturnType<typeof setTimeout> }
+  { resolve: (res: BridgeResponse) => void; timer?: ReturnType<typeof setTimeout> }
 >()
 
 const applyState = (next: HostRuntimeState) => {
@@ -132,21 +134,20 @@ const applyState = (next: HostRuntimeState) => {
   hostState.startCoreOnLaunch = next.startCoreOnLaunch
   hostState.closeToTray = next.closeToTray
   hostState.language = next.language
+  hostState.languageConfigured = next.languageConfigured === true
   hostState.coreStatus = next.coreStatus
   hostState.apiStatus = next.apiStatus
   hostState.apiUrl = next.apiUrl
   hostState.secret = next.secret
   hostState.coreVersion = next.coreVersion
-  hostState.singBoxTunEnabled = next.singBoxTunEnabled ?? null
+  hostState.tunEnabled = next.tunEnabled ?? null
   hostState.configError = next.configError ?? null
   hostState.runtimeEpoch = next.runtimeEpoch
   hostState.processId = next.processId ?? null
   hostState.windowMaximized = next.windowMaximized
   hostState.isAdministrator = next.isAdministrator
-  if (typeof next.logs === 'string' && next.logs.length > 0) {
+  if (typeof next.logs === 'string') {
     hostState.logs = next.logs
-  } else if (next.coreStatus === 'stopped' && next.logs === '') {
-    // Keep existing logs on stop unless explicitly cleared.
   }
   hostBridgeReady.value = true
 }
@@ -178,7 +179,7 @@ const handleEnvelope = (raw: unknown) => {
     const waiter = pending.get(msg.id)
     if (msg.state) applyState(msg.state)
     if (waiter) {
-      clearTimeout(waiter.timer)
+      if (waiter.timer !== undefined) clearTimeout(waiter.timer)
       pending.delete(msg.id)
       waiter.resolve({
         id: msg.id,
@@ -224,10 +225,13 @@ export const sendHostCommand = (
   }
 
   return new Promise<BridgeResponse>((resolve) => {
-    const timer = setTimeout(() => {
-      pending.delete(id)
-      resolve({ id, ok: false, errorCode: 'host_timeout' })
-    }, timeoutMs)
+    const timer =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            pending.delete(id)
+            resolve({ id, ok: false, errorCode: 'host_timeout' })
+          }, timeoutMs)
+        : undefined
 
     pending.set(id, { resolve, timer })
     webview.postMessage({ id, type, ...payload })
@@ -253,12 +257,13 @@ export const stopManagedCore = () => sendHostCommand('stopCore')
 export const restartManagedCore = () => sendHostCommand('restartCore', {}, 45_000)
 export const switchManagedCore = (core: ManagedCoreKind) =>
   sendHostCommand('switchCore', { core }, 45_000)
+export const relaunchElevated = () => sendHostCommand('relaunchElevated', {}, 45_000)
 export const clearManagedCoreLogs = async () => {
   hostState.logs = ''
   return sendHostCommand('clearCoreLogs')
 }
 export const chooseManagedFile = (core: ManagedCoreKind, target: 'exe' | 'config') =>
-  sendHostCommand('chooseFile', { core, target })
+  sendHostCommand('chooseFile', { core, target }, 0)
 export const openManagedLocation = (core: ManagedCoreKind, target: 'exe' | 'config') =>
   sendHostCommand('openLocation', { core, target })
 

@@ -104,7 +104,9 @@ internal sealed partial class MainForm : Form
         _restoreWindowState = placement.IsMaximized ? FormWindowState.Maximized : FormWindowState.Normal;
 
         var shouldStartCore = _settings.Current.StartCoreOnLaunch || launchOptions.StartCore;
-        var willRelaunchElevated = shouldStartCore && !ElevationHandoff.IsRunningAsAdministrator();
+        var willRelaunchElevated = shouldStartCore
+            && _core.RequiresElevationToStart()
+            && !ElevationHandoff.IsRunningAsAdministrator();
         _startHidden = launchOptions.StartMinimized || willRelaunchElevated;
         if (_startHidden)
         {
@@ -137,7 +139,7 @@ internal sealed partial class MainForm : Form
             HandleWindowCommand,
             _ => RunOnUi(() => _tray?.RefreshText()),
             SetAutoStartAsync,
-            () => RelaunchElevatedAsync(startCore: true, startMinimized: IsHiddenOrMinimized()));
+            startCore => RelaunchElevatedAsync(startCore, startMinimized: IsHiddenOrMinimized()));
 
         _webView = new WebViewController(
             _contentPanel,
@@ -312,7 +314,7 @@ internal sealed partial class MainForm : Form
     private async Task RunStartupAsync()
     {
         var shouldStartCore = _settings.Current.StartCoreOnLaunch || _launchOptions.StartCore;
-        if (shouldStartCore && !ElevationHandoff.IsRunningAsAdministrator())
+        if (shouldStartCore && _core.RequiresElevationToStart() && !ElevationHandoff.IsRunningAsAdministrator())
         {
             var elevated = await RelaunchElevatedAsync(startCore: true, startMinimized: _launchOptions.StartMinimized);
             if (elevated.Ok) return;

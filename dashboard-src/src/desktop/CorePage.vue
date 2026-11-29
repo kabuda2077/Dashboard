@@ -201,21 +201,16 @@
             </span>
           </div>
 
-          <div
-            v-if="hostState.activeCore === 'sing-box'"
-            class="flex items-center justify-between gap-2 text-sm"
-          >
-            <span class="text-base-content/70">{{ $t('desktop.singBoxTun') }}</span>
+          <div class="flex items-center justify-between gap-2 text-sm">
+            <span class="text-base-content/70">{{ $t('desktop.parsedTun') }}</span>
             <span
               class="badge badge-sm"
-              :class="
-                hostState.singBoxTunEnabled === true ? 'badge-success badge-soft' : 'badge-ghost'
-              "
+              :class="hostState.tunEnabled === true ? 'badge-success badge-soft' : 'badge-ghost'"
             >
               {{
-                hostState.singBoxTunEnabled === true
+                hostState.tunEnabled === true
                   ? $t('desktop.tunEnabled')
-                  : hostState.singBoxTunEnabled === false
+                  : hostState.tunEnabled === false
                     ? $t('desktop.tunDisabled')
                     : $t('desktop.tunUnknown')
               }}
@@ -345,8 +340,10 @@ watch(
 watch(
   () => hostState.logs,
   async () => {
+    const el = logsEl.value
+    const wasNearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight <= 32
     await nextTick()
-    if (logsEl.value) {
+    if (logsEl.value && wasNearBottom) {
       logsEl.value.scrollTop = logsEl.value.scrollHeight
     }
   },

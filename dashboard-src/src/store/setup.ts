@@ -21,7 +21,7 @@ const parseManagedBackend = (): Backend | undefined => {
       port: parsed.port || defaultPort,
       secondaryPath: parsed.pathname === '/' ? '' : parsed.pathname.replace(/^\/+|\/+$/g, ''),
       password: hostState.secret || '',
-      uuid: `${MANAGED_BACKEND_UUID}:${hostState.activeCore}:${hostState.runtimeEpoch}`,
+      uuid: `${MANAGED_BACKEND_UUID}:${hostState.activeCore}`,
       label: `${hostState.activeCore} (${parsed.host})`,
       disableUpgradeCore: true,
       disableTunMode: hostState.activeCore === 'sing-box',
