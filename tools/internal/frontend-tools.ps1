@@ -4,8 +4,7 @@
 function Initialize-FrontendTools {
     $frontend = Join-Path $script:RepositoryRoot 'dashboard-src'
     $project = [IO.File]::ReadAllText((Join-Path $frontend 'package.json')) | ConvertFrom-Json
-    if ($project.packageManager -notmatch '^pnpm@([^+]+)') { throw 'Declare the pnpm version in dashboard-src/package.json.' }
-    $expectedPnpm = $Matches[1]
+    $expectedPnpm = if ($project.PSObject.Properties['packageManager'] -and $project.packageManager -match '^pnpm@([^+]+)') { $Matches[1] } else { '' }
     $expectedNode = [IO.File]::ReadAllText((Join-Path $script:RepositoryRoot '.node-version')).Trim()
     if ($expectedNode -notmatch '^\d+\.\d+\.\d+$') { throw '.node-version must contain an exact Node version.' }
     $launcher = Get-Command pnpm.cmd -ErrorAction SilentlyContinue
@@ -13,9 +12,13 @@ function Initialize-FrontendTools {
     $script:FrontendPnpm = $launcher.Source
     Push-Location $frontend
     try {
-        # Check from the package directory so the pnpm launcher can honor packageManager.
+        # Check from the package directory so the pnpm launcher can honor packageManager when declared.
         $actualPnpm = [string](& $script:FrontendPnpm --version)
-        if ($LASTEXITCODE -ne 0 -or $actualPnpm.Trim() -ne $expectedPnpm) {
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Unable to determine pnpm version in dashboard-src.'
+        }
+        $actualPnpm = $actualPnpm.Trim()
+        if ($expectedPnpm -and $actualPnpm -ne $expectedPnpm) {
             throw "pnpm $expectedPnpm is required by packageManager; the frontend directory resolved $actualPnpm."
         }
         $script:FrontendNode = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
@@ -32,7 +35,7 @@ function Initialize-FrontendTools {
         if ($LASTEXITCODE -ne 0 -or $actualNode.Trim() -ne "v$expectedNode") { throw 'Resolved Node version does not match .node-version.' }
         $store = [string](& $script:FrontendPnpm --reporter silent store path)
         if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the configured pnpm store.' }
-        Write-Host "pnpm launcher: $script:FrontendPnpm ($expectedPnpm)"
+        Write-Host "pnpm launcher: $script:FrontendPnpm ($actualPnpm)"
         Write-Host "Node: $script:FrontendNode ($expectedNode)"
         Write-Host "pnpm store: $($store.Trim())"
     }

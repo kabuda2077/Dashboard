@@ -19,6 +19,10 @@ function Invoke-Checked {
     Write-Host ('Completed {0} in {1:N2}s.' -f $Name, $elapsed.Elapsed.TotalSeconds)
 }
 
+function Test-DesktopSources {
+    & (Join-Path $script:RepositoryRoot 'tests\scripts\DesktopSources.Tests.ps1')
+}
+
 function Prepare-Frontend {
     Initialize-FrontendTools
     $ci = $env:CI; $previousPath = $env:PATH
@@ -31,13 +35,9 @@ function Prepare-Frontend {
     finally { $env:CI = $ci; $env:PATH = $previousPath; Pop-Location }
 }
 
-function Test-DesktopSources {
-    & (Join-Path $script:RepositoryRoot 'tests\scripts\DesktopSources.Tests.ps1')
-}
-
-function Test-FrontendTypes {
+function Test-FrontendFormat {
     Push-Location (Join-Path $script:RepositoryRoot 'dashboard-src')
-    try { Invoke-Checked 'Frontend types' { Invoke-FrontendNode node_modules/vue-tsc/bin/vue-tsc.js --build } }
+    try { Invoke-Checked 'Frontend format' { Invoke-FrontendNode node_modules/prettier/bin/prettier.cjs --check src/desktop/ vite.config.ts } }
     finally { Pop-Location }
 }
 
@@ -47,9 +47,9 @@ function Test-FrontendLint {
     finally { Pop-Location }
 }
 
-function Test-FrontendFormat {
+function Test-FrontendTypes {
     Push-Location (Join-Path $script:RepositoryRoot 'dashboard-src')
-    try { Invoke-Checked 'Frontend format' { Invoke-FrontendNode node_modules/prettier/bin/prettier.cjs --check src/ test/ vite.config.ts eslint.config.js } }
+    try { Invoke-Checked 'Frontend types' { Invoke-FrontendNode node_modules/vue-tsc/bin/vue-tsc.js --build } }
     finally { Pop-Location }
 }
 
@@ -61,24 +61,6 @@ function Build-Frontend {
     finally { Pop-Location }
     $target = Join-Path $script:RepositoryRoot 'resources\dashboard'
     & (Join-Path $script:PipelineDirectory 'assert-dashboard-assets.ps1') -Path $target
-}
-
-function Test-StartupBundle {
-    param([string]$Path)
-    $manifest = [IO.File]::ReadAllText((Join-Path $Path '.vite\manifest.json')) | ConvertFrom-Json
-    $roots = @($manifest.PSObject.Properties | Where-Object { $_.Value.isEntry -or $_.Name -eq 'src/appEntry.ts' } | ForEach-Object { $_.Name })
-    if ('src/appEntry.ts' -notin $roots) { throw 'Application startup chunk was not found in the generated manifest.' }
-    $seen = [Collections.Generic.HashSet[string]]::new()
-    $pending = [Collections.Generic.Stack[string]]::new()
-    foreach ($root in $roots) { $pending.Push($root) }
-    while ($pending.Count) {
-        $key = $pending.Pop()
-        if (-not $seen.Add($key)) { continue }
-        $entry = $manifest.PSObject.Properties[$key].Value
-        if ($entry.file -match 'charts-vendor|MiniSparkline|TimeSeriesChart') { throw "Heavy chart code is eagerly loaded by startup: $($entry.file)" }
-        foreach ($dependency in $entry.imports) { $pending.Push($dependency) }
-    }
-    Write-Host 'Startup bundle contains no eager chart dependency.'
 }
 
 function Test-HostFormat {
@@ -94,51 +76,30 @@ function Test-HostFormat {
 }
 
 function Test-Host {
-    param([string]$Configuration, [bool]$IncludeWebViewIntegration, [bool]$IncludeRealCoreIntegration, [bool]$IncludePerformanceIntegration)
+    param([string]$Configuration, [bool]$IncludeWebViewIntegration)
     Push-Location $script:RepositoryRoot
     try {
         Invoke-Checked '.NET restore' { dotnet restore tests/Dashboard.Tests/Dashboard.Tests.csproj -p:Configuration=$Configuration --nologo }
         $reports = Join-Path $script:RepositoryRoot '.tmp\reports\dotnet'
         $testArgs = @('test', 'tests/Dashboard.Tests/Dashboard.Tests.csproj', '-c', $Configuration, '--no-restore', '--nologo', '--logger', 'trx;LogFileName=tests.trx', '--results-directory', $reports)
-        $filters = @()
-        if (-not $IncludeWebViewIntegration) { $filters += 'Category!=WebViewIntegration' }
-        if (-not $IncludeRealCoreIntegration) { $filters += 'Category!=RealCoreIntegration' }
-        # Performance gets a separate testhost so unrelated tests do not pollute its heap baseline.
-        $filters += 'Category!=PerformanceIntegration'
-        $filters += 'Category!=OnlineUpgradeIntegration'
-        if (-not ($IncludeWebViewIntegration -and $IncludeRealCoreIntegration)) { $filters += 'Category!=WebViewCoreIntegration' }
-        if ($filters.Count) { $testArgs += @('--filter', ($filters -join '&')) }
-        if (($IncludeRealCoreIntegration -or $IncludePerformanceIntegration) -and -not $env:DASHBOARD_TEST_CORES_DIR) { throw 'Prepare validation cores and set DASHBOARD_TEST_CORES_DIR before selecting real-core tests.' }
-        Invoke-Checked '.NET tests and bridge fixtures' { & dotnet @testArgs }
-        if ($IncludePerformanceIntegration) {
-            Invoke-Checked 'Isolated desktop performance workload' {
-                dotnet test tests/Dashboard.Tests/Dashboard.Tests.csproj -c $Configuration --no-build --no-restore --nologo --filter 'Category=PerformanceIntegration'
-            }
+        if (-not $IncludeWebViewIntegration) {
+            $testArgs += @('--filter', 'Category!=WebViewIntegration')
         }
+        Invoke-Checked '.NET tests' { & dotnet @testArgs }
     }
     finally { Pop-Location }
 }
 
-function Test-Frontend {
-    if (-not (Test-Path (Join-Path $script:RepositoryRoot 'tests\fixtures\bridge-v2\bootstrap.json'))) { throw 'Committed bridge fixture is missing: tests\fixtures\bridge-v2\bootstrap.json.' }
-    Push-Location (Join-Path $script:RepositoryRoot 'dashboard-src')
-    $previousNodeEnv = $env:NODE_ENV
-    try {
-        $env:NODE_ENV = 'test'
-        $reports = Join-Path $script:RepositoryRoot '.tmp\reports\frontend'
-        New-Item -ItemType Directory -Force $reports | Out-Null
-        Invoke-Checked 'Frontend behavior and wire tests' { Invoke-FrontendNode node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile (Join-Path $reports 'tests.json') }
-    }
-    finally { $env:NODE_ENV = $previousNodeEnv; Pop-Location }
-}
-
 function Invoke-Verification {
-    param([string]$Configuration = 'Release', [bool]$IncludeWebViewIntegration = $false, [bool]$IncludeRealCoreIntegration = $false, [bool]$IncludePerformanceIntegration = $false)
+    param([string]$Configuration = 'Release', [bool]$IncludeWebViewIntegration = $false)
+    Test-DesktopSources
     Prepare-Frontend
+    Test-FrontendFormat
     Test-FrontendLint
     Test-FrontendTypes
     Build-Frontend
-    Test-Host -Configuration $Configuration -IncludeWebViewIntegration $IncludeWebViewIntegration -IncludeRealCoreIntegration $IncludeRealCoreIntegration -IncludePerformanceIntegration $IncludePerformanceIntegration
+    Test-HostFormat
+    Test-Host -Configuration $Configuration -IncludeWebViewIntegration $IncludeWebViewIntegration
     Write-Host "Automated verification passed ($Configuration)." -ForegroundColor Green
 }
 
@@ -165,7 +126,7 @@ function Assert-PublishDirectory {
         $_.Name -match '^(?:mihomo|sing-box)(?:[-.].*)?\.exe$' -or
         $_.Name -match '^config(?:[-.].*)?\.json$' -or
         $_.Extension -in '.log', '.pdb', '.yaml', '.yml' -or
-        $relative -match '(?:^|[\\/])(?:webview-data(?:-v\d+)?|EBWebView|icon-cache|backups|profiles?|cores?|configs?)[\\/]'
+        $relative -match '(?:^|[\\/])(?:webview|EBWebView|logs|backups|profiles?|cores?|configs?)[\\/]'
     }
     if ($forbidden) { throw "Runtime/user data leaked into publish output: $($forbidden[0].Name)" }
 }

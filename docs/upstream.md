@@ -1,43 +1,38 @@
 # 上游跟进
 
-仅供比较、摘取和登记上游（zashboard）变化时使用。基础工作规则见 [AGENTS.md](../AGENTS.md)，架构边界与检查入口见 [development.md](development.md)；普通开发无需阅读本文。
+仅供比较、按提交借鉴和登记上游（`Zephyruso/zashboard`）变化时使用。基础工作规则见 [AGENTS.md](../AGENTS.md)，架构边界与检查入口见 [development.md](development.md)；日常开发无需阅读本文。
 
-基线（已审到的上游版本与 SHA）、排除范围和已跳过提交列表以 [ownership.json](upstream/ownership.json) 为准，不在本文重复版本流水。
+当前上游基线（tag 与精确 SHA）、排除路径与已跳过提交统一维护在 [ownership.json](upstream/ownership.json) 中，不在本文重复版本号流水。
 
-<a id="excluded-product-scope"></a>
-## 采用边界与本地差异
+## 三区边界
 
-- 独立 Settings、多后端桌面管理、dae、sing-box native API/protobuf、Tools、Terminal、Tailscale、USB/IP、OpenVPN、DNS Query 页面、Earth/HonkStats 和上游 UI 自升级不在当前范围；改变范围需新的产品决定。排除模块中的通用修复可单独采用。
-- iOS 状态栏/Safari 专用适配、Android/KernelSU 入口、手机浏览器安装和系统手势联动等移动平台专属逻辑不引入，也不维护移动平台验收。混合改动拆出桌面适用部分；无桌面影响的简单兼容样式可随共享实现保留，不构成移动支持承诺。桌面适应性按 development 的布局约定判断，不因 `Mobile` 命名或来源排除通用改进。
-- 上游发布说明、部署样例、文档和图标工具不替换本地发布、品牌及图标链，也不随桌面分发；测试脚本仅按本地验证需要选择。旧 TUN 睡眠唤醒自动重启已撤下，替代方案需另行验证。
-- 采用上游组件时检查宿主权限、会话、持久化及既定视觉选择是否受影响，相关边界见 [development.md](development.md) 对应章节；确认行为和外观等价后移除重复适配。无需重审无关模块或复制完整功能规格。
+前端采用 **B+ 分工（架构独立、组件同源）**，跟进上游时按三区判断归属：
 
-## 按提交摘取流程
+- **红区（桌面自有，不向上游对齐）**：`dashboard-src/src/desktop/`（`hostBridge.ts`、`CorePage.vue`、`diagnostics/`、`WindowControls.vue`、`hostNotice.ts`、`i18n.ts`）、宿主 `src/`、本地图标与发布脚本。
+- **黄区（局部适配点，手工合并）**：`App.vue`、`router/index.ts`、`views/HomePage.vue`、`views/OverviewPage.vue`、`views/SettingsPage.vue`、`store/setup.ts`、`assembly/` 会话接入及裁剪项。
+- **绿区（同源共享，优先直接借鉴）**：`Proxies`、`Connections`、`Rules`、`Logs`、概览图表卡片、通用组件、Tailwind/DaisyUI 主题 token 与视觉动效。
 
-收到上游跟进请求时按以下顺序进行。**默认只跟进最新正式 Release**（排除 draft/prerelease），核对 tag 与准确 SHA；未发布 `main` 不进入范围，除非用户明确指定。
+### 明确排除的上游范围
 
-1. **列出新提交**：对本地上游克隆运行 [review-upstream.ps1](../tools/review-upstream.ps1)，按提交列出基线（`ownership.json` 中的 `upstream.revision`）到目标 tag 之间的全部提交及涉及文件。脚本会自动标出全部/部分落在 `excludedPaths` 中的提交，以及已在 `skippedCommits` 中登记的提交。
+`dae` 全部代码、多后端管理（`SetupPage` / `BackendSwitch` / `BackendManager` / `BackendForm`）、同源自动连接、URL 导入与云同步、网页核心/配置升级弹窗、`EarthGlobe` / `HonkStats` / 原版 `NetworkCard`、`Tools` / `Terminal` / `DnsQuery` / `Tailscale` / `OpenVPN` / `UsbIp`、PWA 与 iOS/Android 移动端专属适配、繁中与俄语语言包、上游 `test/` 与 `bench/`。上述排除路径登记在 `ownership.json` 的 `excludedPaths` 中。
+
+## 按提交借鉴流程
+
+收到上游跟进请求时，默认只审查最新正式 Release（排除 draft/prerelease）：
+
+1. **列出新增提交**：对本地上游克隆运行 [review-upstream.ps1](../tools/review-upstream.ps1)，自动对照 `ownership.json` 标记 `[REVIEW]`、`[MIXED]`、`[EXCLUDED]` 和 `[SKIPPED]`：
 
    ```powershell
    pwsh -NoProfile -File .\tools\review-upstream.ps1 -UpstreamRoot <上游克隆路径> -TargetRef <目标tag>
    ```
 
-   需要机器可读结果时加 `-AsJson`；默认隐藏 `chore(main): release ...` 提交，需要查看时加 `-IncludeReleaseCommits`。
+   需要机器可读输出时加 `-AsJson`；默认隐藏 `chore(main): release ...` 提交，需要查看时加 `-IncludeReleaseCommits`。
 
-2. **分组展示清单**：人工阅读新提交的 diff，向用户展示分成三组的提交清单，不能只写在本地文件：
-   - **建议采用**：通用功能修复、依赖安全补丁、以及**配色和视觉微调**（已定默认采用）。简述改动、本地适配点与计划验证方式。
-   - **建议跳过**：移动端专属（iOS/Android）、dae 等排除模块、纯目录/重命名/删注释重构。每个提交各记一行跳过原因。
-   - **需要用户定**：新增用户操作、改变现有交互、影响持久化/权限或涉及产品范围边界的改动。说明当前与上游行为、影响和选项，未回答不等于同意。
+2. **分组确认**：人工阅读相关 diff，向用户列出三组清单：
+   - **建议采用**：通用缺陷修复、依赖安全补丁、绿区页面与视觉/动效改进。
+   - **建议跳过**：命中排除范围或移动端专属提交，逐条附简短原因。
+   - **需要决定**：影响交互、设置项或边界范围的改动，待确认后再实施。
 
-3. **逐项摘取与验证**：按用户确认的范围手工移植（受本地目录结构和宿主适配影响时直接改写，不强求上游目录对齐）。完成后按 [验证选择](development.md#validation) 与 [检查与打包入口](development.md#verification) 运行对应检查。
+3. **按需移植与验证**：仅移植确认采纳的提交，按 [检查与打包入口](development.md#verification) 运行验证。
 
-4. **更新登记**：将本次跳过的上游提交（`sha`、`subject`、`reason`）追加到 `docs/upstream/ownership.json` 的 `skippedCommits`，并将 `upstream.tag` 与 `upstream.revision` 推进到本次审查的目标版本。
-
-## 瘦身后的校验范围与代价
-
-`ownership.json` 只记录三项信息：上游基线（`upstream`）、排除路径（`excludedPaths`）与已跳过的上游提交及原因（`skippedCommits`）。原四阶段审计流程、路径归属分类表与测试引用清单已移除。
-
-相应代价需明确知晓：
-
-- **不再校验原 3 个镜像文件的逐字节哈希来源**：`dashboard-src/src/components/common/SelectInput.vue`、`dashboard-src/src/assets/styles/base/elements.css`、`dashboard-src/src/assets/styles/components/tooltip.css` 不再由自动化脚本对照上游 blob 校验是否被本地修改。
-- **不再校验原 30 个保留旧版本文件的上游来源映射**（原 `adaptations` 中的 `assembly/*` 等历史来源指针）：检查脚本不再验证这些文件对应的上游旧提交路径是否存在或仍一致，修改或摘取时由开发者结合当前代码自行判断。
+4. **推进基线**：将确认跳过的提交记录到 `docs/upstream/ownership.json` 的 `skippedCommits`，并将 `upstream.tag` 与 `upstream.revision` 更新到本次审查的 Release。

@@ -209,9 +209,7 @@
             <span
               class="badge badge-sm"
               :class="
-                hostState.singBoxTunEnabled === true
-                  ? 'badge-success badge-soft'
-                  : 'badge-ghost'
+                hostState.singBoxTunEnabled === true ? 'badge-success badge-soft' : 'badge-ghost'
               "
             >
               {{
@@ -262,7 +260,9 @@
               type="checkbox"
               class="toggle toggle-sm"
               :checked="hostState.startCoreOnLaunch"
-              @change="onToggleOption('startCoreOnLaunch', ($event.target as HTMLInputElement).checked)"
+              @change="
+                onToggleOption('startCoreOnLaunch', ($event.target as HTMLInputElement).checked)
+              "
             />
           </label>
 
@@ -295,7 +295,7 @@
         <pre
           ref="logsEl"
           class="bg-base-200/80 text-base-content/85 h-64 overflow-auto rounded-lg p-3 font-mono text-xs leading-5 whitespace-pre-wrap"
-        >{{ hostState.logs || $t('desktop.noLogsYet') }}</pre>
+          >{{ hostState.logs || $t('desktop.noLogsYet') }}</pre>
       </div>
     </section>
   </div>
@@ -303,12 +303,7 @@
 
 <script setup lang="ts">
 import { showNotification } from '@/helper/notification'
-import {
-  ArrowPathIcon,
-  FolderOpenIcon,
-  PlayIcon,
-  StopIcon,
-} from '@heroicons/vue/24/outline'
+import { ArrowPathIcon, FolderOpenIcon, PlayIcon, StopIcon } from '@heroicons/vue/24/outline'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import NetworkDiagnostics from './diagnostics/NetworkDiagnostics.vue'
@@ -484,7 +479,11 @@ const onRestart = () =>
 
 const onSavePaths = () =>
   void runBusy(async () => {
-    const res = await saveCoreProfile(hostState.activeCore, exePathInput.value, configPathInput.value)
+    const res = await saveCoreProfile(
+      hostState.activeCore,
+      exePathInput.value,
+      configPathInput.value,
+    )
     if (res.ok) {
       showNotification({ content: 'desktop.pathsSaved', type: 'alert-success' })
     } else {

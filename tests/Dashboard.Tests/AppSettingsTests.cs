@@ -5,21 +5,11 @@ namespace Dashboard.Tests;
 
 public sealed class AppSettingsTests : IDisposable
 {
-    private readonly string _tempDir;
+    private readonly TempTestDirectory _temp = new("settings");
 
-    public AppSettingsTests()
-    {
-        _tempDir = Path.Combine(Path.GetTempPath(), "dashboard-v3-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_tempDir);
-    }
+    private string _tempDir => _temp.Path;
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_tempDir))
-        {
-            Directory.Delete(_tempDir, recursive: true);
-        }
-    }
+    public void Dispose() => _temp.Dispose();
 
     [Fact]
     public void SettingsStoreCreatesDefaultFileAndPersistsAtomicUpdates()

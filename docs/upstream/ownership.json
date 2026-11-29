@@ -10,89 +10,41 @@
     "public/*",
     "scripts/gen-icon.mjs",
     "docs/*",
+    "test/*",
+    "bench/*",
     "Caddyfile",
     "Dockerfile",
     "CHANGELOG.md",
     "README*",
-    "src/views/SettingsPage.vue",
+    "src/views/SetupPage.vue",
     "src/views/ToolsPage.vue",
     "src/views/TerminalPage.vue",
     "src/views/DnsQueryPage.vue",
-    "src/components/settings/SettingsSearch.vue",
-    "src/config/settingsItems.ts",
-    "src/config/settings-items.ts",
+    "src/components/overview/NetworkCard.vue",
+    "src/components/settings/BackendSwitch.vue",
+    "src/components/settings/backend/BackendManager*",
+    "src/components/settings/backend/BackendForm*",
+    "src/components/settings/backend/UpgradeCoreModal*",
+    "src/components/settings/backend/UpdateConfigModal*",
     "src/composables/use-overscroll-lock.ts",
-    "src/composables/useOverscrollLock.ts",
     "src/composables/use-theme-color.ts",
-    "src/composables/useThemeColor.ts",
+    "src/assembly/storage.ts",
     "src/assembly/driver/dae*",
     "src/api/dae*",
+    "src/i18n/zh-tw.ts",
+    "src/i18n/ru.ts",
     "*dae*",
     "*Dae*",
     "*Earth*",
     "*earth*",
     "*Honk*",
     "*honk*",
+    "*DnsDiagnostics*",
+    "*DnsQuery*",
     "*Terminal*",
     "*Tailscale*",
     "*OpenVPN*",
     "*UsbIp*"
   ],
-  "skippedCommits": [
-    {
-      "sha": "f0f47e85ccf97a2b2529209f052ef55e361b36b0",
-      "subject": "feat: update icon components and add icon generation script",
-      "reason": "上游图标链与独立设置页搜索不在桌面产品范围，本地保留自有品牌与图标链"
-    },
-    {
-      "sha": "50c873c8d75da33222391e265c311657be3c8091",
-      "subject": "feat: add overscroll lock functionality for iOS to prevent page bounce",
-      "reason": "iOS 移动端防橡皮筋专属逻辑，不适用于 Windows 桌面"
-    },
-    {
-      "sha": "f0dbc2aa1b95b0460ab8b4c99bade14abee283a9",
-      "subject": "refactor: remove all comments",
-      "reason": "纯清理注释重构（已按需同步仅差注释的 8 个共享文件，其余本地注释保留）"
-    },
-    {
-      "sha": "00e56c7c64a153d583084073c237ab5f256a8e48",
-      "subject": "refactor: assembly layer",
-      "reason": "纯架构目录重组，本地已确认保留现有 assembly 布局不对齐"
-    },
-    {
-      "sha": "67f74d7582b7170188c8ca8a8e22109e6bc9c577",
-      "subject": "refactor: rename ts files to kebab-case",
-      "reason": "纯文件重命名重构，本地共享层已有对应命名与目录结构"
-    },
-    {
-      "sha": "d1adea49250a40cbde2cdfd6b2b6b9a47c951e6a",
-      "subject": "refactor: split composables and helper by use-prefix, drop unused exports",
-      "reason": "纯目录与导出拆分重构，本地已独立清理无用导出"
-    },
-    {
-      "sha": "b54e3575e2178aa2eee8a86704d476eeaae114d4",
-      "subject": "feat: support dae API",
-      "reason": "dae 后端不在桌面产品范围"
-    },
-    {
-      "sha": "0d682591d9056dc7a24b3610f83f29abe4969413",
-      "subject": "fix: sync iOS status bar tint with theme and overlay dimming",
-      "reason": "iOS 状态栏着色专属适配，不适用于 Windows 桌面"
-    },
-    {
-      "sha": "9b867b76a8cbca014423e93af59f7ce0996bc4f4",
-      "subject": "feat: sync dae native API contract",
-      "reason": "dae 后端不在桌面产品范围"
-    },
-    {
-      "sha": "4e13b0cf485b514ef03b288b5c04ad5c898c22e7",
-      "subject": "fix: give the fixed top bar a status-bar inset on Android (#806)",
-      "reason": "Android 状态栏安全区内边距专属适配，不适用于 Windows 桌面"
-    },
-    {
-      "sha": "63cb0e04994866c6537b8a3dd70a0630aa558648",
-      "subject": "feat: auto-connect to same-origin backend on initial setup (#810)",
-      "reason": "纯 Web 自托管同源后端自动连接（桌面版由宿主管理后端；其中 Clash /version 响应校验已在本地采纳）"
-    }
-  ]
+  "skippedCommits": []
 }

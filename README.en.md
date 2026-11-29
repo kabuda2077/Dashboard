@@ -2,10 +2,10 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-**A Windows desktop proxy dashboard for mihomo and sing-box**, built on [zashboard](https://github.com/Zephyruso/zashboard). Manage two core profiles, select and benchmark nodes, inspect live connections, traffic, rules and logs, and use desktop tray and network diagnostics in one place.
+**A lightweight Windows x64 core manager and proxy dashboard for mihomo and sing-box**, embedding a trimmed [zashboard](https://github.com/Zephyruso/zashboard) (`v3.30.0`) UI. A minimal .NET 10 WinForms host manages local core processes, system tray residency, and Windows integration, while the frontend provides proxy controls, live connections and metrics, rules, logs, a dedicated Settings page, and Core-page network diagnostics.
 
 - **Latest release**: [Releases](https://github.com/kabuda2077/Dashboard/releases)
-- **Supported cores**: mihomo, sing-box (with Clash API enabled)
+- **Supported cores**: `mihomo`, `sing-box` (with Clash API enabled)
 - **Platform**: Windows x64
 
 ---
@@ -17,81 +17,78 @@
 Make sure the following are installed before running Dashboard:
 
 - **Windows x64**
-- **[.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)** (required even if .NET 9 is already installed)
+- **[.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)**
 - **[Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)**
 
 ### Installation & Setup
 
-1. Download the latest archive from [Releases](https://github.com/kabuda2077/Dashboard/releases), extract all files, and run `Dashboard.exe`.
+1. Download the release archive from [Releases](https://github.com/kabuda2077/Dashboard/releases), extract all files, and run `Dashboard.exe`.
 2. Prepare your own `mihomo` or Clash-API-enabled `sing-box` executable and configuration file (the release package does not bundle proxy cores or user configs).
-3. Open the **Core** page, select the core type, fill in the executable path, configuration file path, API address, and Secret, then save and start the core.
+3. On the **Core** page, choose the core type, browse or enter the executable and config file paths, save them, and click **Start Core**.
 
-> **Core API Configuration**
-> - **mihomo**: enable `external-controller` (for example `127.0.0.1:9090`) and match the Secret with your `secret` field.
-> - **sing-box**: enable `experimental.clash_api.external_controller` and match the Secret with your configuration.
-> - If the core starts but stays disconnected, check the API address and Secret. If the target API does not belong to the currently managed core, Dashboard warns you and disables mihomo upgrades through that API.
-> - UAC is requested when administrator privileges are required. Elevate with the **current Windows account**; elevating with another account cancels the handoff and keeps the original window.
+> **Config File as Single Source of Truth**
+> - **mihomo**: automatically reads `external-controller` and `secret` from the selected YAML config file.
+> - **sing-box**: automatically reads `experimental.clash_api.external_controller`, `secret`, and read-only `tun` inbound status from the selected JSON config file (comments and trailing commas supported).
+> - There is no separate API URL or Secret form to duplicate; edit your config file directly to change them.
+> - Starting a core requests UAC when administrator privileges are required. Elevate with the **current Windows account**; cross-account elevation is rejected and keeps the existing window open.
 
 ---
 
 ## Features
 
-### Core & Desktop Management
+### Core Management & Config Parsing
 
-- **Dual core profiles**: store two independent core configurations and start, stop, restart, or switch the active core at any time.
-- **TUN controls**: the TUN mode and allow-LAN switches stay in the main backend section; the TUN stack selector is located under the expanded **Settings → Connection settings → TUN settings** when supported (switching stacks may briefly interrupt connections). On connection, switch states wait for runtime configuration stability checks. Entering Core, restoring the window, and configuration writes synchronize state without continuous polling.
-- **System tray, window memory & lightweight mode**: supports tray residency, autostart, and close-to-tray. The tray icon follows Windows light or dark mode and updates when the mode changes while running. The main window and tray menu scale automatically for the display DPI at startup, and remember the last window position, size, and maximized state (falling back to a visible screen if a monitor is disconnected). With lightweight mode enabled, hiding the window for one minute releases the WebView interface and restores it when reopened.
+- **Dual core profiles**: independently store executable and config paths for `mihomo` and `sing-box`, with start, stop, restart, one-click core switching, and live core stdout/stderr logs (secrets automatically redacted).
+- **Managed session sync**: the host drives frontend reconnection with an incrementing `runtimeEpoch` and `/version` readiness probing so switching or stopping a core invalidates stale state.
+- **Process isolation**: core processes are launched via `ProcessStartInfo.ArgumentList` (handling drive-root config paths safely) and bound to a Win32 Job Object so child processes always terminate if the host exits unexpectedly.
 
-### Proxies, Connections & Preferences
+### Core-Page Network Diagnostics
 
-- **Daily proxy workflow**: switch proxy groups and nodes, run latency tests, and inspect live connections, traffic, rules, and logs. All settings are consolidated on the Core page.
-- **Group icon caching**: automatically cache remote proxy group icons, including newly added groups and custom icons set in the interface. Reopening the interface prefers the local cache.
-- **Connection views & history**: switch between **Active** and **All** connections, and click **All** again to filter for **Closed only**. Connection history is a capacity-bounded aggregate trimmed and saved periodically even in the background; lower-traffic entries may be evicted and accumulate again if they reappear. Aggregation mode and table sorting are saved and exported with interface preferences (statistical data itself is not exported).
-- **Customization & source labels**: customize themes, background images (with glass blur), fonts (`MiSans` / `SystemUI`), and source IP labels, and import/export interface preferences via local JSON files (remote URL import is hidden in the desktop app). Optional source-IP hostname resolution is available (disabled by default; manual labels take priority and unsupported lookups keep the original IP).
+The Core page includes a Bento network diagnostics card with **Latency** and **Routing** tabs on the left and **Domestic / International exit IP** cards on the right:
 
-### Overview & Network Diagnostics
+- **Latency checks**: tests 8 domestic and international targets with up to 4 concurrent targets and 5 sequential samples each, displaying the median of successful samples alongside per-sample status bars (respecting reduced-motion preferences).
+- **Routing probes**: tests 8 targets by opening independent host HTTPS connections through an existing local proxy inbound of the active core (`mixed-port` / `port` / `socks-port` from mihomo `/configs`, or local `mixed` / `http` / `socks` inbounds from the sing-box config), matching the active connection in `/connections` by local source port after TLS handshake to report the final outbound or direct route. Missing or auth-protected inbounds are reported clearly without modifying core configs.
+- **Domestic & international exit IP**: queries domestic (`ipip.net`) and international (the provider chosen under **IP info API** in Settings) exit IP, location, ASN, and ISP in parallel, with one-click privacy masking across both visible text and hover tooltips.
+- **Cooldown & epoch reset**: click any target tile or the top action button to retest manually; automatic checks run when the card is visible and the core API is ready according to per-panel cooldowns, and in-flight probes cancel and reset automatically whenever `runtimeEpoch` changes.
 
-Use the left-hand tabs to switch between **Latency** and **Routing**, while the right-hand side shows **Domestic / International exit information**:
+> **Diagnostic notes**: HTTP request time is not ICMP Ping. Host routing probes may match different process or inbound rules than WebView, TUN, or other applications; results reflect only the observed probe connection and do not guarantee site unblocking.
 
-- **Latency checks**: tests 8 targets with up to 4 concurrent targets and 5 sequential samples each, displaying the median of successful samples. Sample bars grow as results arrive, queued bars stay still, and failed samples appear as short red bars (animations respect reduced-motion preferences).
-- **Routing checks**: covers 8 targets by opening independent host HTTPS connections through an existing local proxy inbound of the active core, matching the final node or direct route. Confirmed results show a green dot and green bottom track, while unconfirmed or failed results stay gray; an active check shows a moving segment (indicating activity only, not latency or percentage progress). Checks require a usable local inbound and never modify core configuration.
-- **On-demand & automatic refresh**: click any target tile to retest it, or use the lightning button to retest the current tab. Previous results remain visible during retests, persist across page navigation and lightweight-mode disposal within the same app session, and clear on full exit. Automatic checks run only while the card is visible: latency follows its auto-check toggle, runs when no valid result exists or when returning with results older than 5 minutes, and does not restart on ordinary path changes. Routing runs on first view or relevant path changes, with at least 30 seconds between automatic batches; changes coalesce, and hidden cards wait until viewed again. Manual checks bypass this interval. None of the three checks polls continuously.
-- **Exit IP & attribution**: queries domestic and international exits in parallel. Automatic queries wait for a visible card and a ready core, refresh on outlet changes, and reuse successful results younger than 10 minutes when returning to the card. Failed exits receive at most two retries, paused while the card is hidden. Previous addresses remain marked as “Previous result” until a successful refresh replaces them. The domestic card queries `ipip.net` once for IP, location, and ISP (without ASN); the international card queries the provider selected under **IP info API** once for the observed exit IP, location, ASN, and ISP/organization, showing the provider name in the title. Details are ordered as **Location | ASN number | ISP** with single-line truncation and full hover tooltips; privacy masking applies consistently to both visible text and hover titles. The same API setting is used for online attribution in connection details, while the connection list uses separate GeoIP country and ASN databases.
+### Desktop Shell, Tray & System Residency
 
-> **Diagnostic notes**: HTTP request time is not ICMP Ping. Host routing probes may hit different process or inbound rules than WebView, TUN, or other applications; results do not represent every application and do not guarantee website unblocking or full site functionality.
+- **Frameless window & placement memory**: web-drawn minimize / maximize-restore / close buttons with DWM rounded corners; DPI-aware initial and minimum window sizing clamped to the working area, persisting bounds and maximized state on hide/exit (falling back centered on the primary screen if a monitor is disconnected).
+- **Native tray & lightweight suspend**: left-click restores the window and right-click opens a bilingual rounded tray menu (Show Window / Restart Core / Stop Core / Exit), with icons and menu theme adapting automatically to Windows light/dark mode. When **Close window to system tray** is enabled, hiding calls `CoreWebView2.TrySuspendAsync()` to cut idle CPU while keeping page state for instant resume.
+- **Single-instance, UAC handoff & Task Scheduler autostart**: per-user-SID mutex and named-pipe activation; elevated relaunch verifies same-user SID handoff over a secured named pipe; sign-in autostart creates an elevated Windows Scheduled Task (avoiding boot-time UAC prompts) and validates task ownership (user SID, executable path, and working directory) before modifying or removing it.
+
+### Proxy Dashboard & Dedicated Settings
+
+- **Daily proxy workflow**: includes **Overview** (traffic/speed/connections/memory charts, provider traffic, topology, connection history, rule hit counts), **Proxies**, **Connections**, **Rules**, and **Logs**.
+- **Dedicated Settings page**: retains categorized navigation and settings search for themes, custom backgrounds, fonts (`MiSans` / `SystemUI`), keyboard shortcuts, appearance options, and local JSON import/export of UI preferences.
+- **Bilingual UI**: Simplified Chinese (`zh-CN`) and English (`en-US`) stay synchronized across the web UI, native dialogs, and tray menu.
 
 ---
 
-## Updates & Upgrades
+## Updating
 
-### Updating 2.x
-
-- **Fully exit** Dashboard from the system tray, extract the new archive over the existing application files, and keep your `settings.json`, core executables, and configuration files.
-- Application version changes reset WebView browser data (clearing connection history and local background images, so local backgrounds need to be selected again), while saved settings and interface preferences are restored automatically.
-
-### Upgrading from 1.x to 2.x
-
-- **Do not overwrite an existing 1.x folder.** Back up the old directory, extract 2.x into a new empty directory, and configure it again. Settings, history, backgrounds, and autostart entries from 1.x are not migrated automatically.
-
-### Application & Core Updates
-
-- **Dashboard**: check for updates in the About section to open the release page and replace files manually.
-- **Original mihomo**: recognized original builds upgrade through the managed core API and report completion only after the restarted process and API are confirmed ready.
-- **Core project page**: click the core version at the top to open the recognized core’s GitHub project page. For example, TanakaLun opens `TanakaLun/mihomo`, and reF1nd sing-box opens `reF1nd/sing-box`. Unknown sources do not fall back to a fixed repository.
-- **Manual core updates**: for recognized forks (such as TanakaLun and Smart) and sing-box, **Upgrade core** opens the corresponding releases page, with manual update instructions on hover. The same button opens the releases page when an official mihomo core cannot currently upgrade directly. reF1nd sing-box points to its dedicated releases repository. Download the archive, stop the core, and replace the executable manually. The button is disabled for unknown sources and never falls back to an upstream update URL.
+1. **Fully exit** Dashboard from the system tray.
+2. Extract the new release over your existing installation directory while keeping `settings.json`, your core executables, config files, and `resources/webview/`.
+3. Frontend assets are content-hashed, so WebView2 automatically loads the updated UI without clearing the browser data directory.
 
 ---
 
 ## Notes & Troubleshooting
 
-- **sing-box scope**: managed through the Clash API with a read-only desktop TUN stack; native API, Tools, and Terminal are not supported. Automatic TUN recovery after system sleep/wake has not been verified.
-- **Secret protection**: Secrets are encrypted for the current Windows user. If decryption fails after switching Windows accounts, re-enter and save the Secret on the Core page.
-- **Port & autostart**: the local UI uses port `33291` and cannot start if that port is occupied. Autostart scheduled tasks with conflicting ownership are not overwritten; check existing tasks in Windows Task Scheduler.
-- **Logs & debugging**: runtime logs are stored under `resources/logs` (unhandled UI exceptions also write `crash.log` and show its path). Launch with `Dashboard.exe --diagnostic-log` for verbose diagnostic logging. Release builds disable built-in browser DevTools and browser shortcut keys by default and trim browser-specific items from the context menu (keeping text editing actions); launch with `Dashboard.exe --enable-devtools` to temporarily enable DevTools for debugging.
+- **Virtual host serving (no local UI port)**: the UI is served through WebView2 virtual host mapping at `http://dashboard.app.invalid/`, so Dashboard does not open or conflict on any local HTTP port.
+- **Corrupted settings protection**: `settings.json` is written atomically. If the file is corrupted or has an unsupported schema, Dashboard preserves the original file, displays the file path, and refuses to overwrite it.
+- **sing-box TUN behavior**: sing-box is managed via the Clash API; the Core page shows read-only TUN inbound status parsed from the config file and does not mutate sing-box config files at runtime.
+- **Logs & command-line switches**:
+  - Host logs are written to a single rotating file at `resources/logs/dashboard.log` (entries over 8,192 characters are idempotently truncated while preserving trailing newlines). Unhandled crashes are written to `resources/logs/crash.log` (first UI-thread crash shows a dialog with the log path).
+  - Pass `Dashboard.exe --diagnostic-log` for verbose diagnostic logs.
+  - Release builds disable DevTools and browser accelerator keys by default and trim the context menu to text editing actions (`cut`, `copy`, `paste`, `delete`, `selectAll`, `undo`, `redo`). Pass `Dashboard.exe --enable-devtools` to temporarily enable DevTools (forwarded across elevated relaunch and enabling **Inspect** in the context menu).
 
 ---
 
 ## Development & License
 
-- See [docs/development.md](docs/development.md) for development and verification workflows, and [docs/upstream.md](docs/upstream.md) for upstream synchronization (both in Chinese).
+- See [docs/development.md](docs/development.md) for architecture boundaries, development conventions, and verification commands (in Chinese).
+- See [docs/upstream.md](docs/upstream.md) for tracking and cherry-picking upstream `zashboard` changes (in Chinese).
 - Released under the [MIT License](LICENSE); upstream frontend copyright is retained in [dashboard-src/LICENSE](dashboard-src/LICENSE).

@@ -125,38 +125,28 @@ public sealed class RoutingProbeTests
     [Fact]
     public async Task ProbeAsyncRejectsStaleEpochAndStoppedCore()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"dashboard-routing-test-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            var settings = new SettingsStore(tempDir);
-            using var core = new CoreManager(settings, () => true);
-            using var probe = new RoutingProbe(settings, core);
+        using var temp = new TempTestDirectory("routing-epoch");
+        var settings = new SettingsStore(temp.Path);
+        using var core = new CoreManager(settings, () => true);
+        using var probe = new RoutingProbe(settings, core);
 
-            var currentEpoch = core.GetSnapshot().RuntimeEpoch;
+        var currentEpoch = core.GetSnapshot().RuntimeEpoch;
 
-            var stale = await probe.ProbeAsync(["github", "google"], expectedRuntimeEpoch: currentEpoch + 1);
-            Assert.Equal(RoutingProbe.StatusStaleEpoch, stale.OverallStatus);
-            Assert.Equal(2, stale.Results.Length);
-            Assert.All(stale.Results, item => Assert.Equal(RoutingProbe.StatusStaleEpoch, item.Status));
+        var stale = await probe.ProbeAsync(["github", "google"], expectedRuntimeEpoch: currentEpoch + 1);
+        Assert.Equal(RoutingProbe.StatusStaleEpoch, stale.OverallStatus);
+        Assert.Equal(2, stale.Results.Length);
+        Assert.All(stale.Results, item => Assert.Equal(RoutingProbe.StatusStaleEpoch, item.Status));
 
-            var notReady = await probe.ProbeAsync(["github"], expectedRuntimeEpoch: currentEpoch);
-            Assert.Equal(RoutingProbe.StatusCoreNotReady, notReady.OverallStatus);
-            Assert.Single(notReady.Results);
-            Assert.Equal(RoutingProbe.StatusCoreNotReady, notReady.Results[0].Status);
-        }
-        finally
-        {
-            try { Directory.Delete(tempDir, recursive: true); }
-            catch { }
-        }
+        var notReady = await probe.ProbeAsync(["github"], expectedRuntimeEpoch: currentEpoch);
+        Assert.Equal(RoutingProbe.StatusCoreNotReady, notReady.OverallStatus);
+        Assert.Single(notReady.Results);
+        Assert.Equal(RoutingProbe.StatusCoreNotReady, notReady.Results[0].Status);
     }
 
     [Fact]
     public async Task ProbeTargetEndToEndMatchesLoopbackTlsConnectionBySourcePort()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"dashboard-routing-loopback-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
+        using var temp = new TempTestDirectory("routing-loopback");
         using var cert = CreateSelfSignedCert("github.com");
         using var proxyListener = new TcpListener(IPAddress.Loopback, 0);
         proxyListener.Start();
@@ -207,7 +197,7 @@ public sealed class RoutingProbeTests
                 };
             }));
 
-            var settings = new SettingsStore(tempDir);
+            var settings = new SettingsStore(temp.Path);
             using var core = new CoreManager(settings, () => true);
             var expectedThumbprint = cert.Thumbprint;
             using var probe = new RoutingProbe(
@@ -235,16 +225,13 @@ public sealed class RoutingProbeTests
             await serverCts.CancelAsync();
             try { await proxyTask; }
             catch { }
-            try { Directory.Delete(tempDir, recursive: true); }
-            catch { }
         }
     }
 
     [Fact]
     public async Task ProbeTargetClassifiesHttp407AndSocks5AuthRejection()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"dashboard-routing-auth-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
+        using var temp = new TempTestDirectory("routing-auth");
         using var httpListener = new TcpListener(IPAddress.Loopback, 0);
         using var socksListener = new TcpListener(IPAddress.Loopback, 0);
         httpListener.Start();
@@ -271,7 +258,7 @@ public sealed class RoutingProbeTests
 
         try
         {
-            var settings = new SettingsStore(tempDir);
+            var settings = new SettingsStore(temp.Path);
             using var core = new CoreManager(settings, () => true);
             using var probe = new RoutingProbe(settings, core);
             var target = new RoutingTargetSpec("github", "github.com", 443, "/robots.txt");
@@ -296,8 +283,6 @@ public sealed class RoutingProbeTests
         {
             await cts.CancelAsync();
             try { await Task.WhenAll(httpTask, socksTask); }
-            catch { }
-            try { Directory.Delete(tempDir, recursive: true); }
             catch { }
         }
     }

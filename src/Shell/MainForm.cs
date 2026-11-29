@@ -59,7 +59,16 @@ internal sealed partial class MainForm : Form
     private bool _autostartUpdating;
     private Panel? _failurePanel;
 
-    public MainForm(SettingsStore settings, CoreManager core, LaunchOptions launchOptions)
+    internal event EventHandler? WebViewReadyForTest;
+    internal WebViewController WebViewControllerForTest => _webView;
+    internal void RequestExitForTest() => RequestExit();
+
+    public MainForm(
+        SettingsStore settings,
+        CoreManager core,
+        LaunchOptions launchOptions,
+        string? webViewUserDataDirectory = null,
+        string? dashboardDirectory = null)
     {
         _settings = settings;
         _core = core;
@@ -138,8 +147,11 @@ internal sealed partial class MainForm : Form
             {
                 HideFailurePanel();
                 _bridge.PushState();
+                WebViewReadyForTest?.Invoke(this, EventArgs.Empty);
             }),
-            message => RunOnUi(() => ShowFailurePanel(message)));
+            message => RunOnUi(() => ShowFailurePanel(message)),
+            webViewUserDataDirectory,
+            dashboardDirectory);
 
         _tray = new TrayController(
             ShowFromTray,
@@ -205,6 +217,7 @@ internal sealed partial class MainForm : Form
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
+        if (_webView is null || _bridge is null) return;
         ApplyWindowChrome();
         if (WindowState == FormWindowState.Minimized)
         {

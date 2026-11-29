@@ -20,7 +20,7 @@ function Invoke-FixtureGit([string[]]$Arguments) {
 }
 try {
     Put '.gitignore' ".tmp/`nartifacts/`nresources/dashboard/`n"
-    Put 'Dashboard.csproj' '<Project><PropertyGroup><Version>2.0.0</Version></PropertyGroup></Project>'
+    Put 'Dashboard.csproj' '<Project><PropertyGroup><Version>3.0.0</Version></PropertyGroup></Project>'
     Put 'dashboard-src/src/Page.vue' 'original source'
     Put 'dashboard-src/public/favicon.ico' 'tracked icon source'
     Put 'resources/app.ico' 'tracked app icon'
@@ -75,8 +75,8 @@ function Assert-ReleaseArchive {
     $starting = Get-ReleaseSourceSnapshot -Root $fixture
     $output = @(& $engine -NoProfile -File (Join-Path $fixture 'tools/create-release.ps1') 2>&1)
     Assert-True ($LASTEXITCODE -eq 0) ($output -join "`n")
-    $zip = Join-Path $fixture 'artifacts/releases/Dashboard-v2.0.0-win-x64.zip'
-    $evidence = Join-Path $fixture 'artifacts/verification/Dashboard-v2.0.0-win-x64'
+    $zip = Join-Path $fixture 'artifacts/releases/Dashboard-v3.0.0-win-x64.zip'
+    $evidence = Join-Path $fixture 'artifacts/verification/Dashboard-v3.0.0-win-x64'
     $manifest = [IO.File]::ReadAllLines((Join-Path $evidence 'inputs.tsv'))
     $record = [IO.File]::ReadAllText((Join-Path $evidence 'verification.json')) | ConvertFrom-Json
     Assert-True (($manifest -join "`n") -ceq ($starting.manifest -join "`n")) 'Release did not save the starting input manifest.'
