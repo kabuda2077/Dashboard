@@ -42,11 +42,6 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     icon: ServerIcon,
     items: [
       {
-        key: `${SETTINGS_MENU_KEY.backend}.restartCore`,
-        label: 'restartCore',
-        section: 'settingsSectionCoreOperations',
-      },
-      {
         key: `${SETTINGS_MENU_KEY.backend}.reloadConfigs`,
         label: 'reloadConfigs',
         section: 'settingsSectionCoreOperations',
@@ -106,10 +101,6 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         section: 'settingsSectionApplication',
         searchEntries: [
           {
-            anchorKey: `${SETTINGS_MENU_KEY.general}.zashboardSettings.actions.upgradeDashboard`,
-            label: 'upgradeDashboard',
-          },
-          {
             anchorKey: `${SETTINGS_MENU_KEY.general}.zashboardSettings.actions`,
             label: 'dashboardSettings',
           },
@@ -167,11 +158,6 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         section: 'settingsSectionApplication',
       },
       {
-        key: `${SETTINGS_MENU_KEY.general}.zashboardSettings.autoUpgradeDashboard`,
-        label: 'autoUpgradeDashboard',
-        section: 'settingsSectionApplication',
-      },
-      {
         key: `${SETTINGS_MENU_KEY.general}.autoDisconnectIdleUDP`,
         label: 'autoDisconnectIdleUDP',
         section: 'settingsSectionNetworkData',
@@ -219,11 +205,6 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
       {
         key: `${SETTINGS_MENU_KEY.general}.shortcuts`,
         label: 'keyboardShortcuts',
-        section: 'settingsSectionInteraction',
-      },
-      {
-        key: `${SETTINGS_MENU_KEY.general}.displayAllFeatures`,
-        label: 'displayAllFeatures',
         section: 'settingsSectionInteraction',
       },
     ],

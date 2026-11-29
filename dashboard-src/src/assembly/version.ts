@@ -10,7 +10,6 @@ import { driver } from './driver'
 export const version = ref()
 export const isCoreUpdateAvailable = ref(false)
 export const isUIUpdateAvailable = ref(false)
-export const zashboardVersion = ref(__APP_VERSION__)
 
 export type BackendProbe = {
   uuid: string
@@ -46,13 +45,6 @@ export const mihomo = computed<[MIHOMO, string] | undefined>(() => {
       return [MIHOMO.Meta, version.value]
   }
 })
-
-export const restartCore = () => driver().system.restartCore()
-
-export const upgradeCore = (channel: 'release' | 'alpha' | 'auto') =>
-  driver().system.upgradeCore(channel)
-
-export const upgradeUI = () => driver().system.upgradeUI()
 
 const probeBackendVersion = async (backend: Backend) => {
   const startAt = Date.now()

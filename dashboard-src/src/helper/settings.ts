@@ -61,7 +61,6 @@ export function applyMinimalPreset(): void {
     ) {
       minimalHiddenKeys.push(key)
     } else if (
-      key.includes('displayAllFeatures') ||
       key.includes('IPInfoAPI') ||
       key.includes('numberOfChartsInSidebar') ||
       key.includes('proxyGroupIconSize') ||

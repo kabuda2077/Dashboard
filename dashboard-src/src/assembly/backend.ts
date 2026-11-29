@@ -1,4 +1,3 @@
-import { displayAllFeatures } from '@/store/settings'
 import { activeBackend } from '@/store/setup'
 import { computed, ref } from 'vue'
 
@@ -13,12 +12,6 @@ export const core = ref<Core>(Core.Unknown)
 export const resetCore = () => {
   core.value = Core.Unknown
 }
-
-const isNonMihomoCore = computed(() => core.value === Core.Honk)
-
-const isForkCoreOverride = computed(() => isNonMihomoCore.value && displayAllFeatures.value)
-
-export const showDisplayAllFeatures = computed(() => !!activeBackend.value && isNonMihomoCore.value)
 
 export type Cap =
   | 'coreUpgrade'
@@ -66,17 +59,16 @@ type Caps = Partial<Record<Cap, boolean>>
 
 const clashCaps = computed<Caps>(() => {
   const mihomo = core.value === Core.Mihomo
-  const mihomoOrForkCore = mihomo || isForkCoreOverride.value
 
   return {
     coreUpgrade: false,
-    coreRestart: mihomoOrForkCore,
+    coreRestart: false,
     dashboardUpgrade: false,
-    reloadConfigs: mihomoOrForkCore,
+    reloadConfigs: mihomo,
     updateConfigs: false,
-    updateGeoDatabase: mihomoOrForkCore,
+    updateGeoDatabase: mihomo,
     syncSettings: false,
-    independentLatency: mihomoOrForkCore,
+    independentLatency: mihomo,
     coreUpdateCheck: false,
     configPatch: mihomo,
 

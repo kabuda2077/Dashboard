@@ -262,7 +262,7 @@ const en = {
 
   independentLatencyTest: 'Independent latency test',
   independentLatencyTestTip:
-    "When enabled, the latency test will use URLs specified in the configuration file instead of zashboard's URL settings. Latency will be displayed independently based on the URLs set in policy groups.",
+    "When enabled, the latency test will use URLs specified in the configuration file instead of Dashboard's URL settings. Latency will be displayed independently based on the URLs set in policy groups.",
   search: 'Search',
   searchVisibleColumns: 'Search displayed columns',
   searchHiddenColumns: 'Search hidden columns too',
@@ -349,7 +349,7 @@ const en = {
   flushSmartWeights: 'Clear smart weights',
   IPInfoAPI: 'IP info API',
   IPInfoAPITip:
-    "This API is used for IP geolocation lookups in connection details and zashboard's DNS query feature. IP Check and Earth use their own API selections.",
+    'Used for international exit IP lookups on the Core page and online IP attribution in connection details. Domestic exit always uses ipip.net.',
   general: 'General',
   groupProxiesByProvider: 'Group proxies by provider',
   useSmartGroupSort: 'Sort smart groups by usage frequency',
@@ -357,7 +357,7 @@ const en = {
   autoDisconnectIdleUDP: 'Auto-disconnect idle UDP connections',
   autoDisconnectIdleUDPTime: 'UDP idle time',
   autoDisconnectIdleUDPTip:
-    "When enabled, opening zashboard will close UDP connections that have been idle longer than the configured time. This can help with UDP connections that don't disconnect automatically.",
+    "When enabled, opening Dashboard will close UDP connections that have been idle longer than the configured time. This can help with UDP connections that don't disconnect automatically.",
   connectionTopology: 'Connection topology',
   applyConnectionFilter: 'Apply connection filters',
   topologyPause: 'Pause topology updates',

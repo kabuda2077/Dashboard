@@ -10,7 +10,10 @@ import { fetchProxies } from './proxies'
 import { fetchRules } from './rules'
 import { probeActiveBackend } from './version'
 
+let sessionSeq = 0
+
 export const startBackendSession = async () => {
+  const seq = ++sessionSeq
   stopConnections()
   stopLogs()
   stopSatistic()
@@ -22,6 +25,10 @@ export const startBackendSession = async () => {
   }
 
   await probeActiveBackend().catch(() => {})
+
+  if (seq !== sessionSeq || !activeBackend.value) {
+    return
+  }
 
   fetchConfigs()
   fetchProxies()
