@@ -2,11 +2,9 @@ import {
   blockConnectionByIdAPI,
   createClashWebSocket,
   deleteFixedProxyAPI,
-  deleteStorageAPI,
   disconnectAllClashAPI,
   disconnectClashByIdAPI,
   fetchClashVersion,
-  fetchHonkStatsAPI,
   fetchProxiesAPI,
   fetchProxyGroupLatencyAPI,
   fetchProxyLatencyAPI,
@@ -19,23 +17,18 @@ import {
   flushFakeIPAPI,
   flushSmartGroupWeightsAPI,
   getConfigsAPI,
-  getStorageAPI,
   patchConfigsAPI,
   probeClashChannel,
   proxyProviderHealthCheckAPI,
   queryDNSAPI,
   reloadConfigsAPI,
-  restartCoreAPI,
   selectProxyAPI,
-  setStorageAPI,
   toggleRuleDisabledAPI,
   toggleRuleDisabledRefindAPI,
   updateConfigsAPI,
   updateGeoDataAPI,
   updateProxyProviderAPI,
   updateRuleProviderAPI,
-  upgradeCoreAPI,
-  upgradeUIAPI,
 } from '@/api/clash'
 import { proxyMap } from '@/assembly/proxies/state'
 import { PROXY_TYPE } from '@/constant'
@@ -158,18 +151,11 @@ export const clashDriver: Driver = {
   system: {
     probe: (backend, timeout, signal) => probeClashChannel(backend, timeout, signal),
     fetchVersion: async () => (await fetchClashVersion()).data?.version || '',
-    upgradeCore: (channel) => done(upgradeCoreAPI(channel)),
-    restartCore: () => done(restartCoreAPI()),
-    upgradeUI: () => done(upgradeUIAPI()),
-    getStorage: async () => (await getStorageAPI()).data,
-    setStorage: (value) => done(setStorageAPI(value)),
-    deleteStorage: () => done(deleteStorageAPI()),
   },
 
   metrics: {
     traffic: () => createClashWebSocket<TrafficSample>('traffic'),
     memory: () => createClashWebSocket<MemorySample>('memory'),
-    fetchRuntimeStats: async () => (await fetchHonkStatsAPI()).data,
   },
 
   proxies: {

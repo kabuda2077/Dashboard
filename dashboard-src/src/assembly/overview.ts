@@ -1,5 +1,4 @@
-import type { HonkStats } from '@/types'
-import { ref, shallowRef, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { can } from './backend'
 import { activeConnections, downloadTotal, uploadTotal } from './connections'
 import { driver } from './driver'
@@ -141,38 +140,4 @@ export const stopSatistic = () => {
   uploadSpeedHistory.value = makeInitValue()
   memoryHistory.value = makeInitValue()
   connectionsHistory.value = makeInitValue()
-}
-
-export const honkStats = shallowRef<HonkStats>()
-
-const POLL_INTERVAL = 5000
-
-let timer: ReturnType<typeof setInterval> | undefined
-
-export const fetchHonkStats = async () => {
-  if (!can('runtimeStats')) {
-    honkStats.value = undefined
-    return
-  }
-
-  try {
-    honkStats.value = await driver().metrics.fetchRuntimeStats()
-  } catch {
-    honkStats.value = undefined
-  }
-}
-
-export const startHonkStats = () => {
-  if (timer) return
-
-  fetchHonkStats()
-  timer = setInterval(fetchHonkStats, POLL_INTERVAL)
-}
-
-export const stopHonkStats = () => {
-  if (timer) {
-    clearInterval(timer)
-    timer = undefined
-  }
-  honkStats.value = undefined
 }

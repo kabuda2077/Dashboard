@@ -105,7 +105,7 @@ internal sealed class WebViewController : IDisposable
             core.Settings.AreDevToolsEnabled = AllowDevTools;
             core.Settings.AreDefaultContextMenusEnabled = true;
             core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreBrowserAcceleratorKeysEnabled = AllowDevTools;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
 
             core.ContextMenuRequested += OnContextMenuRequested;
             core.NavigationStarting += OnNavigationStarting;

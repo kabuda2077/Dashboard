@@ -338,7 +338,7 @@ const zh: LANG_MESSAGE = {
   flushSmartWeights: '清空Smart权重',
   IPInfoAPI: 'IP信息API',
   IPInfoAPITip:
-    '此API仅用于连接详情与面板DNS查询中的IP地理信息查询；IP检查与地球组件使用各自的API选项。',
+    '用于核心页国外出口 IP 与归属查询，以及连接详情的在线 IP 归属查询；国内出口固定使用 ipip.net。',
   general: '通用',
   groupProxiesByProvider: '节点根据提供商分组',
   useSmartGroupSort: 'Smart组根据使用频率排序',
@@ -346,7 +346,7 @@ const zh: LANG_MESSAGE = {
   autoDisconnectIdleUDP: '自动断开空闲UDP',
   autoDisconnectIdleUDPTime: 'UDP空闲时间',
   autoDisconnectIdleUDPTip:
-    '启用后，打开zashboard时将关闭持续时间超过配置分钟数的UDP连接，这可能对某些无法正常自动断开的UDP连接带来帮助。(这是作者自己的私货，你大概率不需要打开它)',
+    '启用后，打开 Dashboard 时将关闭持续时间超过配置分钟数的UDP连接，这可能对某些无法正常自动断开的UDP连接带来帮助。(这是作者自己的私货，你大概率不需要打开它)',
   connectionTopology: '连接拓扑',
   applyConnectionFilter: '应用连接筛选',
   topologyPause: '暂停拓扑更新',

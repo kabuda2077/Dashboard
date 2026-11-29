@@ -49,13 +49,9 @@ watch(
   },
 )
 
-watch(
-  language,
-  (next) => {
-    void syncHostLanguage(next)
-  },
-  { immediate: true },
-)
+watch(language, (next) => {
+  void syncHostLanguage(next)
+})
 
 const RESIZE_BORDER = 6
 const RESIZE_CURSORS: Record<string, string> = {
@@ -101,6 +97,7 @@ const onWindowMouseDown = (event: MouseEvent) => {
 
 onMounted(() => {
   initHostBridge()
+  void syncHostLanguage(language.value)
   window.addEventListener('mousemove', onWindowMouseMove, true)
   window.addEventListener('mousedown', onWindowMouseDown, true)
 })

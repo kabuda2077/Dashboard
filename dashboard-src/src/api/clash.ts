@@ -5,7 +5,6 @@ import type {
   Backend,
   Config,
   DNSQuery,
-  HonkStats,
   NodeRank,
   Proxy,
   ProxyProvider,
@@ -239,32 +238,6 @@ export const updateGeoDataAPI = () => {
   return axios.post('/configs/geo')
 }
 
-export const upgradeCoreAPI = (type: 'release' | 'alpha' | 'auto') => {
-  const url = type === 'auto' ? '/upgrade' : `/upgrade?channel=${type}`
-
-  return axios.post(url)
-}
-
-export const restartCoreAPI = () => {
-  return axios.post('/restart')
-}
-
-export const upgradeUIAPI = () => {
-  return axios.post('/upgrade/ui')
-}
-
-export const getStorageAPI = () => {
-  return axios.get<Record<string, unknown>>(`/storage/zashboard`)
-}
-
-export const setStorageAPI = (value: Record<string, string>) => {
-  return axios.put(`/storage/zashboard`, value)
-}
-
-export const deleteStorageAPI = () => {
-  return axios.delete(`/storage/zashboard`)
-}
-
 export const fetchSmartWeightsAPI = () => {
   return axios.get<{
     message: string
@@ -279,8 +252,6 @@ export const flushSmartGroupWeightsAPI = () => {
 export const blockConnectionByIdAPI = (id: string) => {
   return axios.delete(`/connections/smart/${id}`)
 }
-
-export const fetchHonkStatsAPI = () => axios.get<HonkStats>('/stats')
 
 export const toggleRuleDisabledRefindAPI = (uuid: string) => {
   return axios.put(`/rules/${encodeURIComponent(uuid)}`)

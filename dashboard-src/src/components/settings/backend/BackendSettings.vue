@@ -96,7 +96,6 @@ import {
   updateGeoData,
 } from '@/assembly/config'
 import { flushSmartGroupWeights, hasSmartGroup } from '@/assembly/proxies'
-import { restartCore } from '@/assembly/version'
 import SelectInput, { type SelectOption } from '@/components/common/SelectInput.vue'
 import BackendPortsGrid from '@/components/settings/backend/BackendPortsGrid.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
@@ -107,13 +106,7 @@ import { notifyActionPending, showNotification } from '@/helper/notification'
 import { notifyRequestError } from '@/helper/request-error'
 import { isSettingVisible } from '@/helper/settings'
 import { activeBackend } from '@/store/setup'
-import {
-  ArrowPathIcon,
-  CircleStackIcon,
-  CpuChipIcon,
-  GlobeAltIcon,
-  TrashIcon,
-} from '@heroicons/vue/24/outline'
+import { CircleStackIcon, CpuChipIcon, GlobeAltIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import { computed, reactive, type Component } from 'vue'
 
 const k = BACKEND_ITEM_KEYS
@@ -149,15 +142,6 @@ const wrapAction = (key: string, label: string, fn: () => Promise<void>) => asyn
 
 const coreActions = computed<ActionItem[]>(() => {
   const list: ActionItem[] = []
-  if (can('coreRestart')) {
-    list.push({
-      key: k.restartCore,
-      label: 'restartCore',
-      icon: ArrowPathIcon,
-      running: !!runningMap[k.restartCore],
-      run: wrapAction(k.restartCore, 'restartCore', restartCore),
-    })
-  }
   if (can('reloadConfigs')) {
     list.push({
       key: k.reloadConfigs,
