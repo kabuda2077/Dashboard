@@ -1,8 +1,8 @@
 <template>
-  <div class="desktop-core-page h-full overflow-y-auto">
-    <!-- Differentiated Sticky Core Topbar -->
+  <div class="desktop-core-page flex h-full flex-col overflow-hidden">
+    <!-- Differentiated Core Topbar (outside scroll area so scrolled cards never bleed behind) -->
     <div
-      class="sticky top-0 z-30 grid grid-cols-1 items-center gap-3 px-3 py-3 lg:grid-cols-2"
+      class="z-30 grid shrink-0 grid-cols-1 items-center gap-3 px-3 py-3 lg:grid-cols-2"
       data-window-drag
     >
       <div class="flex min-w-0 items-center gap-2 pr-[9.25rem] lg:pr-0">
@@ -166,8 +166,8 @@
       <div class="hidden h-9 items-center pr-[9.25rem] lg:flex" />
     </div>
 
-    <!-- 3-Row Full-Width Content -->
-    <div class="flex flex-col gap-4 px-3 pt-1 pb-6 text-sm">
+    <!-- 3-Row Full-Width Scrollable Content -->
+    <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-1 pb-6 text-sm">
       <!-- Row 1: Core Config + Desktop Behavior -->
       <div class="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
         <!-- Left Section: Core Config -->
@@ -396,10 +396,12 @@
             </div>
           </div>
 
-          <div class="bg-base-100 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl p-2">
+          <div
+            class="bg-base-100 relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl p-2 lg:min-h-[300px]"
+          >
             <pre
               ref="logsEl"
-              class="desktop-bento-tile text-base-content/85 h-[240px] flex-1 overflow-auto p-3 font-mono text-xs leading-5 whitespace-pre-wrap lg:h-0 lg:min-h-[300px]"
+              class="desktop-bento-tile text-base-content/85 h-[240px] overflow-auto p-3 font-mono text-xs leading-5 break-words whitespace-pre-wrap lg:absolute lg:inset-2 lg:h-auto"
               >{{ hostState.logs || $t('desktop.noLogsYet') }}</pre>
           </div>
         </section>

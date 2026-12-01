@@ -14,6 +14,11 @@ const MOCK_LOGS = [
   'time="2026-11-30T15:10:02+08:00" level=info msg="Mixed(http+socks) proxy listening at: 127.0.0.1:7897"',
   'time="2026-11-30T15:10:03+08:00" level=info msg="Tun adapter listening at: Meta(198.18.0.1), mtu: 9000, auto route: true"',
   'time="2026-11-30T15:10:03+08:00" level=info msg="Initial configuration complete, total time: 312ms"',
+  ...Array.from(
+    { length: 24 },
+    (_, i) =>
+      `time="2026-11-30T15:${String(11 + i).padStart(2, '0')}:08+08:00" level=info msg="[TCP] 198.18.0.1:${52000 + i} --> example-${i + 1}.com:443 match RuleSet(proxy) using 香港Y05 | IEPL"`,
+  ),
 ].join('\n')
 
 const makeMockConnection = (
