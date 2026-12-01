@@ -46,13 +46,6 @@
         />
       </div>
     </div>
-    <div class="network-tile-track">
-      <div
-        class="network-tile-track-fill"
-        :class="trackColor"
-        :style="{ width: trackWidth }"
-      />
-    </div>
   </div>
 </template>
 
@@ -120,14 +113,6 @@ const sampleHeight = (value: number | undefined) => {
   const px = Math.max(5, Math.min(15, Math.round((value / 330) * 15)))
   return `${px}px`
 }
-const trackColor = computed(() => {
-  if (!props.data.length || !median.value) return 'bg-base-content/15'
-  return sampleColor(median.value)
-})
-const trackWidth = computed(() => {
-  if (!props.data.length || !median.value) return '0%'
-  return `${Math.max(12, Math.min(100, Math.round((median.value / 360) * 100)))}%`
-})
 const sampleTip = (value: number | undefined, index: number) =>
   `${props.name} · ${index + 1}/${props.rounds} · ${value === undefined ? t('desktop.diagNotTestedYet') : value > 0 ? `${value}ms` : t('desktop.diagFailed')}`
 </script>
@@ -142,7 +127,7 @@ const sampleTip = (value: number | undefined, index: number) =>
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
-  margin-top: 0.5rem;
+  margin-top: 0.25rem;
 }
 .network-latency-metric {
   display: flex;
@@ -151,8 +136,8 @@ const sampleTip = (value: number | undefined, index: number) =>
   font-variant-numeric: tabular-nums;
 }
 .network-latency-number {
-  font-size: 1.375rem;
-  line-height: 1.625rem;
+  font-size: 1.25rem;
+  line-height: 1.4375rem;
   font-weight: 300;
   letter-spacing: -0.015em;
 }

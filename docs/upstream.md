@@ -2,14 +2,14 @@
 
 仅供比较、按提交借鉴和登记上游（`Zephyruso/zashboard`）变化时使用。通用工作规则见 [AGENTS.md](../AGENTS.md)，架构边界与检查入口见 [development.md](development.md)；日常开发无需阅读本文。
 
-上游基线（tag 与精确 SHA）、排除路径（`excludedPaths`）与已跳过提交（`skippedCommits`）统一维护在 [ownership.json](upstream/ownership.json) 中，不在本文重复列举。
+上游基线（tag 与精确 SHA）、适配路径（`adaptedPaths`）、排除路径（`excludedPaths`）与已跳过提交（`skippedCommits`）统一维护在 [ownership.json](upstream/ownership.json) 中，不在本文重复列举。
 
 ## 三层维护边界
 
 前端遵循**桌面自有层独立演进、面板业务组件与上游保持同源**的原则，跟进上游时按三层划分归属：
 
 - **桌面自有层（不向上游对齐）**：`dashboard-src/src/desktop/`、宿主 `src/`、本地图标与构建发布脚本。
-- **适配层（按需手工移植）**：`App.vue`、`router/index.ts`、`views/HomePage.vue`、`views/OverviewPage.vue`、`views/SettingsPage.vue`、`store/setup.ts`、`config/settings-items.ts` 及 `assembly/` 桌面会话接入点。
+- **适配层（按需手工移植）**：统一登记在 `ownership.json` 的 `adaptedPaths` 中，仅做极薄接线；[DesktopSources.Tests.ps1](../tests/scripts/DesktopSources.Tests.ps1) 会自动拦截未登记的上游文件反向引入 `@/desktop/`。
 - **上游共享层（优先直接借鉴）**：`Proxies`、`Connections`、`Rules`、`Logs`、概览图表卡片、通用组件、Tailwind/DaisyUI 主题 token 与视觉动效。
 
 排除范围涵盖非 Clash 协议后端、多后端与浏览器部署、移动端专属与非桌面构建、已移除的概览/工具模块以及非简中/英文语言包，具体路径规则以 `ownership.json` 的 `excludedPaths` 为准。
@@ -18,7 +18,7 @@
 
 收到上游跟进请求时，默认仅审查最新正式 Release（排除 draft/prerelease）：
 
-1. **列出新增提交**：对本地上游克隆运行 [review-upstream.ps1](../tools/review-upstream.ps1)，自动对照 `ownership.json` 标记 `[REVIEW]`、`[MIXED]`、`[EXCLUDED]` 与 `[SKIPPED]`：
+1. **列出新增提交**：对本地上游克隆运行 [review-upstream.ps1](../tools/review-upstream.ps1)，自动对照 `ownership.json` 标记 `[REVIEW]`、`[ADAPTED]`、`[MIXED]`、`[EXCLUDED]` 与 `[SKIPPED]`：
 
    ```powershell
    pwsh -NoProfile -File .\tools\review-upstream.ps1 -UpstreamRoot <上游克隆路径> -TargetRef <目标tag>

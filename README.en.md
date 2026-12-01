@@ -22,7 +22,7 @@
 
 1. Download the archive from [Releases](https://github.com/kabuda2077/Dashboard/releases), extract all files, and run `Dashboard.exe`.
 2. Prepare your own `mihomo` or Clash-API-enabled `sing-box` executable and config file (proxy cores and user configs are not bundled).
-3. Open the **Core** page, select a core type, set the executable and config file paths, save them, and click **Start Core**.
+3. Open the **Core** page, select a core type via **Switch**, set the executable and config file paths, save your changes, and click **Start**.
 
 > **Configuration Notes**
 > - Dashboard reads the API address and secret directly from your selected config file (`external-controller` / `secret` for `mihomo`, `experimental.clash_api.external_controller` / `secret` for `sing-box`). Edit your config file directly whenever you need to change them.
@@ -32,10 +32,10 @@
 
 ## Features
 
-- **Dual Core Management**: Independently store paths for `mihomo` and `sing-box`, start, stop, restart, switch cores with one click, and view live core logs (secrets are automatically masked).
+- **Dual Core Management**: Independently store paths for `mihomo` and `sing-box`, start, stop, restart, reload configs, and switch cores safely with confirmation, check for core updates across mainstream distributions with in-place updates for official `mihomo`, view the top 4 active download connections, and inspect live core logs (secrets are automatically masked).
 - **Core-Page Network Diagnostics**: Built-in latency checks (8 domestic and international targets, multi-sample median), routing checks (inspects actual outbound/direct routes via your core's existing local proxy inbound without modifying configs), and domestic/international exit IP lookups with one-click privacy masking.
 - **Daily Proxy Dashboard**: Includes **Overview** (traffic/speed/memory charts, provider traffic, connection topology, connection history, rule hit statistics), **Proxies**, **Connections**, **Rules**, and **Logs**.
-- **Desktop Residency & Adaptive Layout**: System tray with automatic Windows light/dark icon adaptation, close-to-tray background suspension to reduce idle resource usage, sign-in autostart (via Scheduled Task without boot-time UAC prompts), DPI-aware sizing, and window position/maximized-state memory.
+- **Desktop Residency & Adaptive Layout**: System tray with automatic taskbar icon adaptation and a theme-synced context menu for quick core control, close-to-tray background suspension to reduce idle resource usage, sign-in autostart (via Scheduled Task without boot-time UAC prompts), DPI-aware sizing, and window position/maximized-state memory.
 - **Dedicated Settings & Bilingual UI**: Categorized Settings page with search for themes, custom backgrounds, fonts (`MiSans` / `SystemUI`), keyboard shortcuts, and local JSON preference import/export. Simplified Chinese and English are synchronized across the UI, native dialogs, and tray menu.
 
 > **Diagnostic Notes**: Latency checks measure HTTP request time rather than ICMP Ping. Routing checks reflect only the probe connection itself and do not represent all applications or guarantee site unblocking.

@@ -6,6 +6,64 @@
     "revision": "bf4f00bb8d905f8a78f627af7cf84457c4db53c4",
     "localPrefix": "dashboard-src/"
   },
+  "adaptedPaths": [
+    {
+      "path": "src/App.vue",
+      "reason": "挂载宿主桥接、语言同步与桌面窗口壳"
+    },
+    {
+      "path": "src/assets/main.css",
+      "reason": "引入集中式桌面样式表 styles/desktop.css"
+    },
+    {
+      "path": "src/assembly/session.ts",
+      "reason": "桌面宿主驱动的单后端会话接入"
+    },
+    {
+      "path": "src/assembly/version.ts",
+      "reason": "桌面版版本展示与禁用浏览器 UI 自更新"
+    },
+    {
+      "path": "src/components/common/CtrlsBar.vue",
+      "reason": "提供融合顶栏样式挂点与桌面窗口拖拽区标记"
+    },
+    {
+      "path": "src/components/proxies/ProxyIcon.vue",
+      "reason": "接入桌面本地持久化图标缓存，避免代理页图标反复闪烁重载"
+    },
+    {
+      "path": "src/components/settings/backend/BackendSettings.vue",
+      "reason": "非管理员时 TUN 提权引导入口"
+    },
+    {
+      "path": "src/config/settings-items.ts",
+      "reason": "隐藏非桌面与多后端设置项"
+    },
+    {
+      "path": "src/constant/index.ts",
+      "reason": "补充 core 路由常量与双语枚举裁剪"
+    },
+    {
+      "path": "src/i18n/index.ts",
+      "reason": "合并桌面中英文词条并收口双语"
+    },
+    {
+      "path": "src/router/index.ts",
+      "reason": "注册桌面 Core 路由与默认入口"
+    },
+    {
+      "path": "src/store/setup.ts",
+      "reason": "从宿主状态派生单一受管后端，移除多后端表单"
+    },
+    {
+      "path": "src/views/OverviewPage.vue",
+      "reason": "裁剪已迁至 Core 页的网络诊断卡片"
+    },
+    {
+      "path": "src/views/SettingsPage.vue",
+      "reason": "独立桌面设置页与本地 JSON 导入导出"
+    }
+  ],
   "excludedPaths": [
     "public/*",
     "scripts/gen-icon.mjs",

@@ -379,7 +379,6 @@ export enum IP_INFO_API {
   IPIP = 'ipip.net',
   IPSB = 'ip.sb',
   IPWHOIS = 'ipwho.is',
-  IPAPI = 'ipapi.is',
 }
 
 export const GEOIP_COUNTRY_DATABASE_URL =

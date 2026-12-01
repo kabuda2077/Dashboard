@@ -108,11 +108,6 @@ internal sealed partial class MainForm : Form
             && _core.RequiresElevationToStart()
             && !ElevationHandoff.IsRunningAsAdministrator();
         _startHidden = launchOptions.StartMinimized || willRelaunchElevated;
-        if (_startHidden)
-        {
-            ShowInTaskbar = false;
-            Opacity = 0;
-        }
 
         _appIcon = LoadAppIcon();
         Icon = _appIcon;
@@ -139,7 +134,9 @@ internal sealed partial class MainForm : Form
             HandleWindowCommand,
             _ => RunOnUi(() => _tray?.RefreshText()),
             SetAutoStartAsync,
-            startCore => RelaunchElevatedAsync(startCore, startMinimized: IsHiddenOrMinimized()));
+            startCore => RelaunchElevatedAsync(startCore, startMinimized: IsHiddenOrMinimized()),
+            OpenExternalUrl,
+            isDark => RunOnUi(() => _tray?.SetAppTheme(isDark)));
 
         _webView = new WebViewController(
             _contentPanel,
@@ -157,6 +154,7 @@ internal sealed partial class MainForm : Form
 
         _tray = new TrayController(
             ShowFromTray,
+            StartCoreFromTrayAsync,
             RestartCoreFromTrayAsync,
             StopCoreFromTrayAsync,
             RequestExit,
@@ -196,24 +194,40 @@ internal sealed partial class MainForm : Form
         ApplyWindowChrome();
     }
 
-    protected override async void OnShown(EventArgs e)
+    protected override void SetVisibleCore(bool value)
+    {
+        if (_startHidden && value)
+        {
+            if (!IsHandleCreated) CreateHandle();
+            _hiddenToTray = true;
+            base.SetVisibleCore(false);
+            BeginStartupOnce();
+            return;
+        }
+
+        base.SetVisibleCore(value);
+    }
+
+    protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        ApplyPendingMaximize();
+        BeginStartupOnce();
+    }
+
+    private void BeginStartupOnce()
+    {
         if (_initialized) return;
         _initialized = true;
 
-        if (_startHidden)
+        if (IsHandleCreated)
         {
-            _hiddenToTray = true;
-            Hide();
-            Opacity = 1;
+            BeginInvoke(() => _ = RunStartupAsync());
         }
         else
         {
-            ApplyPendingMaximize();
+            _ = RunStartupAsync();
         }
-
-        await RunStartupAsync();
     }
 
     protected override void OnResize(EventArgs e)
@@ -221,6 +235,7 @@ internal sealed partial class MainForm : Form
         base.OnResize(e);
         if (_webView is null || _bridge is null) return;
         ApplyWindowChrome();
+        if (_hiddenToTray || !Visible) return;
         if (WindowState == FormWindowState.Minimized)
         {
             _ = _webView.SuspendAsync();
@@ -288,8 +303,6 @@ internal sealed partial class MainForm : Form
             if (_exiting || IsDisposed || Disposing) return;
             _hiddenToTray = false;
             _startHidden = false;
-            if (Opacity < 1) Opacity = 1;
-            ShowInTaskbar = true;
             if (!Visible) Show();
             ApplyPendingMaximize();
             if (WindowState == FormWindowState.Minimized)
@@ -298,6 +311,8 @@ internal sealed partial class MainForm : Form
                     ? FormWindowState.Maximized
                     : FormWindowState.Normal;
             }
+
+            ApplyWindowChrome();
 
             if (!_webView.IsInitialized)
             {
@@ -313,6 +328,7 @@ internal sealed partial class MainForm : Form
 
     private async Task RunStartupAsync()
     {
+        _core.ScheduleMetadataRefresh();
         var shouldStartCore = _settings.Current.StartCoreOnLaunch || _launchOptions.StartCore;
         if (shouldStartCore && _core.RequiresElevationToStart() && !ElevationHandoff.IsRunningAsAdministrator())
         {
@@ -436,6 +452,25 @@ internal sealed partial class MainForm : Form
         }
     }
 
+    private async Task StartCoreFromTrayAsync()
+    {
+        var (ok, code, _) = await _core.StartAsync();
+        if (!ok && string.Equals(code, "elevation_required", StringComparison.Ordinal))
+        {
+            var elevated = await RelaunchElevatedAsync(startCore: true, startMinimized: IsHiddenOrMinimized());
+            if (!elevated.Ok && !string.Equals(elevated.ErrorCode, "elevation_cancelled", StringComparison.Ordinal))
+            {
+                ShowElevationError(elevated.ErrorCode);
+            }
+
+            return;
+        }
+
+        _tray.ShowBalloon(
+            ok ? HostStrings.TrayCoreStarted : HostStrings.TrayCoreActionFailed,
+            ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
+    }
+
     private async Task RestartCoreFromTrayAsync()
     {
         var (ok, code, _) = await _core.RestartAsync();
@@ -484,12 +519,11 @@ internal sealed partial class MainForm : Form
 
     private void HideToTray()
     {
-        if (_hiddenToTray) return;
+        if (_exiting || IsDisposed || Disposing || (_hiddenToTray && !Visible)) return;
         RememberRestoreState();
         PersistWindowPlacement();
         _hiddenToTray = true;
-        Hide();
-        ShowInTaskbar = false;
+        if (Visible) Hide();
         _ = _webView.SuspendAsync();
     }
 
@@ -557,7 +591,7 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private bool IsHiddenOrMinimized() => _hiddenToTray || !Visible || !ShowInTaskbar || WindowState == FormWindowState.Minimized;
+    private bool IsHiddenOrMinimized() => _hiddenToTray || !Visible || WindowState == FormWindowState.Minimized;
 
     private void UpdateDpiMetrics(int deviceDpi)
     {
@@ -673,6 +707,24 @@ internal sealed partial class MainForm : Form
         catch (Exception ex)
         {
             HostLogger.Warn("shell", $"Failed to open path location: {ex.Message}");
+        }
+    }
+
+    private static void OpenExternalUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            HostLogger.Warn("shell", $"Failed to open external URL: {ex.Message}");
         }
     }
 

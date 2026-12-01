@@ -5,11 +5,13 @@ namespace Dashboard.Shell;
 internal sealed class TrayController : IDisposable
 {
     private readonly Action _onShowWindow;
+    private readonly Func<Task> _onStartCore;
     private readonly Func<Task> _onRestartCore;
     private readonly Func<Task> _onStopCore;
     private readonly Action _onExit;
     private readonly Action<Action> _dispatchToUi;
-    private readonly Func<bool> _usesLightTheme;
+    private readonly Func<bool> _usesLightTaskbar;
+    private readonly Func<bool> _usesLightAppTheme;
     private readonly NotifyIcon _notifyIcon;
     private readonly Icon _darkTaskbarIcon;
     private readonly Icon _lightTaskbarIcon;
@@ -17,22 +19,27 @@ internal sealed class TrayController : IDisposable
     private TrayMenuForm? _menuForm;
     private DateTime _lastLeftClickAt = DateTime.MinValue;
     private bool _coreRunning;
+    private bool? _appDarkTheme;
     private bool _disposed;
 
     public TrayController(
         Action onShowWindow,
+        Func<Task> onStartCore,
         Func<Task> onRestartCore,
         Func<Task> onStopCore,
         Action onExit,
         Action<Action> dispatchToUi,
-        Func<bool>? usesLightTheme = null)
+        Func<bool>? usesLightTaskbar = null,
+        Func<bool>? usesLightAppTheme = null)
     {
         _onShowWindow = onShowWindow;
+        _onStartCore = onStartCore;
         _onRestartCore = onRestartCore;
         _onStopCore = onStopCore;
         _onExit = onExit;
         _dispatchToUi = dispatchToUi;
-        _usesLightTheme = usesLightTheme ?? SystemUsesLightTheme;
+        _usesLightTaskbar = usesLightTaskbar ?? SystemUsesLightTheme;
+        _usesLightAppTheme = usesLightAppTheme ?? AppsUseLightTheme;
 
         _darkTaskbarIcon = LoadIcon("tray.ico");
         _lightTaskbarIcon = LoadIcon("tray-light.ico", fallback: _darkTaskbarIcon);
@@ -74,6 +81,13 @@ internal sealed class TrayController : IDisposable
         RefreshText();
     }
 
+    public void SetAppTheme(bool isDark)
+    {
+        _appDarkTheme = isDark;
+    }
+
+    internal bool ResolveMenuDarkTheme() => _appDarkTheme ?? !_usesLightAppTheme();
+
     public void ShowBalloon(string message, ToolTipIcon icon = ToolTipIcon.Info)
     {
         if (_disposed || string.IsNullOrWhiteSpace(message)) return;
@@ -94,14 +108,16 @@ internal sealed class TrayController : IDisposable
 
         var items = new TrayMenuItem[]
         {
-            new(HostStrings.TrayShowWindow, _onShowWindow),
-            new(HostStrings.TrayRestartCore, () => _ = _onRestartCore(), Enabled: _coreRunning),
-            new(HostStrings.TrayStopCore, () => _ = _onStopCore(), Enabled: _coreRunning),
+            new(HostStrings.TrayShowWindow, _onShowWindow, Icon: TrayMenuIcon.ShowWindow),
+            new(HostStrings.TrayRestartCore, () => _ = _onRestartCore(), Enabled: _coreRunning, Icon: TrayMenuIcon.Restart),
+            _coreRunning
+                ? new(HostStrings.TrayStopCore, () => _ = _onStopCore(), Icon: TrayMenuIcon.Stop, IsDanger: true)
+                : new(HostStrings.TrayStartCore, () => _ = _onStartCore(), Icon: TrayMenuIcon.Start),
             TrayMenuItem.Separator(),
-            new(HostStrings.TrayExit, _onExit)
+            new(HostStrings.TrayExit, _onExit, Icon: TrayMenuIcon.Exit, IsDanger: true)
         };
 
-        var darkMenu = !_usesLightTheme();
+        var darkMenu = ResolveMenuDarkTheme();
         var menu = new TrayMenuForm(items, darkMenu);
         menu.FormClosed += (sender, _) =>
         {
@@ -124,7 +140,7 @@ internal sealed class TrayController : IDisposable
     private void RefreshTheme()
     {
         if (_disposed) return;
-        var nextIcon = _usesLightTheme() ? _lightTaskbarIcon : _darkTaskbarIcon;
+        var nextIcon = _usesLightTaskbar() ? _lightTaskbarIcon : _darkTaskbarIcon;
         if (!ReferenceEquals(_notifyIcon.Icon, nextIcon))
         {
             _notifyIcon.Icon = nextIcon;
@@ -135,6 +151,12 @@ internal sealed class TrayController : IDisposable
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
         return key?.GetValue("SystemUsesLightTheme") is int value && value != 0;
+    }
+
+    private static bool AppsUseLightTheme()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("AppsUseLightTheme") is not int value || value != 0;
     }
 
     private static Icon LoadIcon(string fileName, Icon? fallback = null)

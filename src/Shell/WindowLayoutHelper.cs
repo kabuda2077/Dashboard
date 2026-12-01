@@ -11,10 +11,15 @@ internal readonly record struct ResolvedWindowPlacement(
 internal readonly record struct TrayMenuMetrics(
     int CornerRadius,
     int HoverCornerRadius,
-    int MenuWidth,
+    int MinMenuWidth,
+    int MaxMenuWidth,
     int OuterPadding,
-    int TextHorizontalPadding,
+    int ItemHorizontalPadding,
+    int ItemTrailingPadding,
+    int IconSize,
+    int IconTextGap,
     int ItemHeight,
+    int ItemGap,
     int SeparatorHeight,
     int ScreenEdgeMargin);
 
@@ -29,13 +34,18 @@ internal static class WindowLayoutHelper
     private const int MinVisibleOverlapWidth = 100;
     private const int MinVisibleOverlapHeight = 60;
 
-    private const int BaseTrayCornerRadius = 12;
-    private const int BaseTrayHoverCornerRadius = 8;
-    private const int BaseTrayMenuWidth = 186;
-    private const int BaseTrayOuterPadding = 5;
-    private const int BaseTrayTextHorizontalPadding = 14;
-    private const int BaseTrayItemHeight = 36;
-    private const int BaseTraySeparatorHeight = 11;
+    private const int BaseTrayCornerRadius = 8;
+    private const int BaseTrayHoverCornerRadius = 5;
+    private const int BaseTrayMinMenuWidth = 128;
+    private const int BaseTrayMaxMenuWidth = 220;
+    private const int BaseTrayOuterPadding = 4;
+    private const int BaseTrayItemHorizontalPadding = 9;
+    private const int BaseTrayItemTrailingPadding = 14;
+    private const int BaseTrayIconSize = 14;
+    private const int BaseTrayIconTextGap = 8;
+    private const int BaseTrayItemHeight = 30;
+    private const int BaseTrayItemGap = 2;
+    private const int BaseTraySeparatorHeight = 9;
     private const int BaseTrayScreenEdgeMargin = 8;
 
     internal static double GetScaleFactor(int deviceDpi) => deviceDpi > 0 ? deviceDpi / 96.0 : 1.0;
@@ -197,19 +207,46 @@ internal static class WindowLayoutHelper
     internal static TrayMenuMetrics CalculateTrayMenuMetrics(int deviceDpi) => new(
         CornerRadius: ScalePixels(BaseTrayCornerRadius, deviceDpi),
         HoverCornerRadius: ScalePixels(BaseTrayHoverCornerRadius, deviceDpi),
-        MenuWidth: ScalePixels(BaseTrayMenuWidth, deviceDpi),
+        MinMenuWidth: ScalePixels(BaseTrayMinMenuWidth, deviceDpi),
+        MaxMenuWidth: ScalePixels(BaseTrayMaxMenuWidth, deviceDpi),
         OuterPadding: ScalePixels(BaseTrayOuterPadding, deviceDpi),
-        TextHorizontalPadding: ScalePixels(BaseTrayTextHorizontalPadding, deviceDpi),
+        ItemHorizontalPadding: ScalePixels(BaseTrayItemHorizontalPadding, deviceDpi),
+        ItemTrailingPadding: ScalePixels(BaseTrayItemTrailingPadding, deviceDpi),
+        IconSize: ScalePixels(BaseTrayIconSize, deviceDpi),
+        IconTextGap: ScalePixels(BaseTrayIconTextGap, deviceDpi),
         ItemHeight: ScalePixels(BaseTrayItemHeight, deviceDpi),
+        ItemGap: ScalePixels(BaseTrayItemGap, deviceDpi),
         SeparatorHeight: ScalePixels(BaseTraySeparatorHeight, deviceDpi),
         ScreenEdgeMargin: ScalePixels(BaseTrayScreenEdgeMargin, deviceDpi));
+
+    internal static int CalculateTrayMenuWidth(TrayMenuMetrics metrics, int maxTextWidth)
+    {
+        var contentWidth = metrics.OuterPadding * 2
+            + metrics.ItemHorizontalPadding
+            + metrics.IconSize
+            + metrics.IconTextGap
+            + Math.Max(0, maxTextWidth)
+            + metrics.ItemTrailingPadding;
+        return Math.Clamp(contentWidth, metrics.MinMenuWidth, metrics.MaxMenuWidth);
+    }
 
     internal static int CalculateTrayMenuHeight(TrayMenuMetrics metrics, IEnumerable<bool> isSeparatorFlags)
     {
         var total = metrics.OuterPadding * 2;
+        var previousWasItem = false;
         foreach (var isSeparator in isSeparatorFlags)
         {
-            total += isSeparator ? metrics.SeparatorHeight : metrics.ItemHeight;
+            if (isSeparator)
+            {
+                total += metrics.SeparatorHeight;
+                previousWasItem = false;
+            }
+            else
+            {
+                if (previousWasItem) total += metrics.ItemGap;
+                total += metrics.ItemHeight;
+                previousWasItem = true;
+            }
         }
 
         return total;

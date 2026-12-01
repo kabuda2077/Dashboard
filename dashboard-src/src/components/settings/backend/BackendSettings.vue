@@ -14,7 +14,8 @@
           <div class="setting-item-label">{{ $t(action.label) }}</div>
           <button
             class="btn btn-sm min-w-11"
-            :disabled="action.running"
+            :disabled="action.running || action.disabled"
+            :title="action.title"
             :aria-label="$t(action.label)"
             @click="action.run()"
           >
@@ -110,6 +111,7 @@
 import { can } from '@/assembly/backend'
 import {
   configs,
+  fetchConfigs,
   flushDNSCache,
   flushFakeIP,
   reloadConfigs,
@@ -122,17 +124,42 @@ import BackendPortsGrid from '@/components/settings/backend/BackendPortsGrid.vue
 import SettingItem from '@/components/settings/SettingItem.vue'
 import { useIsSettingVisible } from '@/composables/use-setting-visibility'
 import { BACKEND_ITEM_KEYS } from '@/config/settings-items'
-import { TUN_STACK } from '@/constant'
-import { hostBridgeReady, hostState, relaunchElevated } from '@/desktop/hostBridge'
+import { ROUTE_NAME, SETTINGS_MENU_KEY, TUN_STACK } from '@/constant'
+import {
+  hostBridgeReady,
+  hostState,
+  openCoreRelease,
+  relaunchElevated,
+  upgradeManagedCore,
+} from '@/desktop/hostBridge'
 import { notifyHostResult } from '@/desktop/hostNotice'
 import { notifyActionPending, showNotification } from '@/helper/notification'
 import { notifyRequestError } from '@/helper/request-error'
 import { isSettingVisible } from '@/helper/settings'
 import { activeBackend } from '@/store/setup'
-import { CircleStackIcon, CpuChipIcon, GlobeAltIcon, TrashIcon } from '@heroicons/vue/24/outline'
-import { computed, reactive, ref, type Component } from 'vue'
+import {
+  ArrowTopRightOnSquareIcon,
+  ArrowUpCircleIcon,
+  CircleStackIcon,
+  CpuChipIcon,
+  GlobeAltIcon,
+  TrashIcon,
+} from '@heroicons/vue/24/outline'
+import { computed, reactive, ref, watch, type Component } from 'vue'
+import { useRoute } from 'vue-router'
 
 const k = BACKEND_ITEM_KEYS
+const route = useRoute()
+
+watch(
+  () => [route.name, route.query.section, activeBackend.value?.uuid],
+  ([name, section, uuid]) => {
+    if (uuid && name === ROUTE_NAME.settings && section === SETTINGS_MENU_KEY.backend) {
+      void fetchConfigs().catch(() => {})
+    }
+  },
+  { immediate: true },
+)
 
 const isVisiblePorts = useIsSettingVisible(k.ports)
 const isVisibleTunMode = useIsSettingVisible(k.tunMode)
@@ -140,10 +167,7 @@ const isVisibleTunStack = useIsSettingVisible(k.tunStack)
 const isVisibleAllowLan = useIsSettingVisible(k.allowLan)
 
 const tunRequiresAdmin = computed(
-  () =>
-    hostBridgeReady.value &&
-    hostState.activeCore === 'mihomo' &&
-    !hostState.isAdministrator,
+  () => hostBridgeReady.value && hostState.activeCore === 'mihomo' && !hostState.isAdministrator,
 )
 const relaunchingAdmin = ref(false)
 const onRelaunchElevated = async () => {
@@ -164,6 +188,8 @@ interface ActionItem {
   label: string
   icon: Component
   running: boolean
+  disabled?: boolean
+  title?: string
   run: () => Promise<void>
 }
 
@@ -189,7 +215,10 @@ const coreActions = computed<ActionItem[]>(() => {
       label: 'reloadConfigs',
       icon: CpuChipIcon,
       running: !!runningMap[k.reloadConfigs],
-      run: wrapAction(k.reloadConfigs, 'reloadConfigs', reloadConfigs),
+      run: wrapAction(k.reloadConfigs, 'reloadConfigs', async () => {
+        await reloadConfigs()
+        await fetchConfigs()
+      }),
     })
   }
   if (can('updateGeoDatabase')) {
@@ -217,6 +246,26 @@ const coreActions = computed<ActionItem[]>(() => {
       icon: CircleStackIcon,
       running: !!runningMap[k.flushFakeIP],
       run: wrapAction(k.flushFakeIP, 'flushFakeIP', flushFakeIP),
+    })
+  }
+  if (hostBridgeReady.value) {
+    const manual = hostState.coreUpdateMode === 'manual'
+    const canRun = manual
+      ? Boolean(hostState.coreReleaseUrl)
+      : hostState.coreUpdateMode === 'automatic' &&
+        hostState.coreStatus === 'running' &&
+        hostState.apiStatus === 'ready'
+    list.push({
+      key: k.upgradeCore,
+      label: 'upgradeCore',
+      icon: manual ? ArrowTopRightOnSquareIcon : ArrowUpCircleIcon,
+      running: hostState.coreUpgrading,
+      disabled: !canRun,
+      run: async () => {
+        if (!canRun || hostState.coreUpgrading) return
+        const res = manual ? await openCoreRelease() : await upgradeManagedCore()
+        notifyHostResult(res)
+      },
     })
   }
   if (hasSmartGroup.value) {
@@ -251,9 +300,7 @@ const hasVisibleNetworkSettings = computed(
       canShowTunStack.value ||
       isVisibleAllowLan.value),
 )
-const hasVisibleItems = computed(
-  () => hasVisibleActions.value || hasVisibleNetworkSettings.value,
-)
+const hasVisibleItems = computed(() => hasVisibleActions.value || hasVisibleNetworkSettings.value)
 
 const handlerTunModeChange = async () => {
   try {

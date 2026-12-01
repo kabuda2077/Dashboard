@@ -189,4 +189,35 @@ public sealed class ShellSystemTests
             HostStrings.SetLanguage(previous);
         }
     }
+
+    [Fact]
+    public void TrayMenuMetricsComputeCompactFittedSizeAndRenderLightAndDark()
+    {
+        var metrics96 = WindowLayoutHelper.CalculateTrayMenuMetrics(96);
+        Assert.Equal(128, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 48));
+        Assert.InRange(WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 92), 130, 160);
+        Assert.Equal(220, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 400));
+
+        // 4 items (30px each) + 2 inter-item gaps (2px each) + 1 separator (9px) + outer padding (4px * 2) = 141px
+        Assert.Equal(141, WindowLayoutHelper.CalculateTrayMenuHeight(metrics96, [false, false, false, true, false]));
+
+        var items = new TrayMenuItem[]
+        {
+            new("显示窗口", Icon: TrayMenuIcon.ShowWindow),
+            new("重启内核", Icon: TrayMenuIcon.Restart),
+            new("停止内核", Icon: TrayMenuIcon.Stop, IsDanger: true),
+            TrayMenuItem.Separator(),
+            new("退出", Icon: TrayMenuIcon.Exit, IsDanger: true)
+        };
+
+        using var lightMenu = new TrayMenuForm(items, darkTheme: false);
+        using var darkMenu = new TrayMenuForm(items, darkTheme: true);
+        Assert.Equal(lightMenu.Size, darkMenu.Size);
+        Assert.True(lightMenu.Width < 170, $"Expected compact tray menu width, got {lightMenu.Width}");
+
+        using var lightBmp = lightMenu.RenderPreviewBitmap(hoverIndex: 0);
+        using var darkBmp = darkMenu.RenderPreviewBitmap(hoverIndex: 2);
+        Assert.Equal(Color.FromArgb(255, 255, 255), lightBmp.GetPixel(lightBmp.Width / 2, 2));
+        Assert.Equal(Color.FromArgb(35, 35, 39), darkBmp.GetPixel(darkBmp.Width / 2, 2));
+    }
 }

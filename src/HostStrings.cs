@@ -30,11 +30,13 @@ internal static class HostStrings
     private static string Pick(string zh, string en) => IsEnglish ? en : zh;
 
     public static string TrayShowWindow => Pick("显示窗口", "Show Window");
+    public static string TrayStartCore => Pick("启动内核", "Start Core");
     public static string TrayRestartCore => Pick("重启内核", "Restart Core");
     public static string TrayStopCore => Pick("停止内核", "Stop Core");
     public static string TrayExit => Pick("退出", "Exit");
     public static string TrayTooltipRunning => Pick("Dashboard - 运行中", "Dashboard - Running");
     public static string TrayTooltipStopped => Pick("Dashboard - 未运行", "Dashboard - Stopped");
+    public static string TrayCoreStarted => Pick("内核已启动", "Core started");
     public static string TrayCoreRestarted => Pick("内核已重启", "Core restarted");
     public static string TrayCoreStopped => Pick("内核已停止", "Core stopped");
     public static string TrayCoreActionFailed => Pick("内核操作失败，请打开窗口查看详情。", "Core operation failed. Open Dashboard for details.");

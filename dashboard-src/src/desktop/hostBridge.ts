@@ -26,6 +26,14 @@ export interface HostRuntimeState {
   configError: string | null
   runtimeEpoch: number
   processId: number | null
+  coreUpdateMode: 'automatic' | 'manual' | 'unknown'
+  coreReleaseUrl: string
+  coreUpdateAvailable: boolean
+  coreUpdateChecked: boolean
+  coreUpdateChecking: boolean
+  latestCoreVersion: string
+  coreBuildInfo: string
+  coreUpgrading: boolean
   windowMaximized: boolean
   isAdministrator: boolean
   logs?: string | null
@@ -110,6 +118,14 @@ export const hostState = reactive<HostRuntimeState & { logs: string }>({
   configError: null,
   runtimeEpoch: 0,
   processId: null,
+  coreUpdateMode: 'unknown',
+  coreReleaseUrl: '',
+  coreUpdateAvailable: false,
+  coreUpdateChecked: false,
+  coreUpdateChecking: false,
+  latestCoreVersion: '',
+  coreBuildInfo: '',
+  coreUpgrading: false,
   windowMaximized: false,
   isAdministrator: false,
   logs: '',
@@ -120,6 +136,15 @@ export const hostBridgeReady = ref(false)
 const MAX_LOG_CHARS = 120_000
 let requestSeq = 0
 let initialized = false
+let devPreviewActive = false
+let devCommandHandler:
+  | ((
+      id: string,
+      type: string,
+      payload: Record<string, unknown>,
+      state: HostRuntimeState & { logs: string },
+    ) => BridgeResponse)
+  | null = null
 const pending = new Map<
   string,
   { resolve: (res: BridgeResponse) => void; timer?: ReturnType<typeof setTimeout> }
@@ -144,6 +169,14 @@ const applyState = (next: HostRuntimeState) => {
   hostState.configError = next.configError ?? null
   hostState.runtimeEpoch = next.runtimeEpoch
   hostState.processId = next.processId ?? null
+  hostState.coreUpdateMode = next.coreUpdateMode ?? 'unknown'
+  hostState.coreReleaseUrl = next.coreReleaseUrl ?? ''
+  hostState.coreUpdateAvailable = next.coreUpdateAvailable === true
+  hostState.coreUpdateChecked = next.coreUpdateChecked === true
+  hostState.coreUpdateChecking = next.coreUpdateChecking === true
+  hostState.latestCoreVersion = next.latestCoreVersion ?? ''
+  hostState.coreBuildInfo = next.coreBuildInfo ?? ''
+  hostState.coreUpgrading = next.coreUpgrading === true
   hostState.windowMaximized = next.windowMaximized
   hostState.isAdministrator = next.isAdministrator
   if (typeof next.logs === 'string') {
@@ -199,7 +232,17 @@ export const initHostBridge = () => {
   initialized = true
 
   const webview = getWebView()
-  if (!webview) return
+  if (!webview) {
+    if (import.meta.env.DEV) {
+      void import('./devPreviewMock').then((mod) => {
+        if (mod.installDevPreviewMock(hostState, applyState)) {
+          devPreviewActive = true
+          devCommandHandler = mod.handleDevPreviewCommand
+        }
+      })
+    }
+    return
+  }
 
   webview.addEventListener('message', (event) => {
     try {
@@ -221,6 +264,9 @@ export const sendHostCommand = (
   const id = `req-${++requestSeq}`
 
   if (!webview) {
+    if (import.meta.env.DEV && devPreviewActive && devCommandHandler) {
+      return Promise.resolve(devCommandHandler(id, type, payload, hostState))
+    }
     return Promise.resolve({ id, ok: false, errorCode: 'host_unavailable' })
   }
 
@@ -251,12 +297,18 @@ export const setDesktopOption = (
 ) => sendHostCommand('setOption', { option, value }, option === 'autoStart' ? 60_000 : 15_000)
 
 export const syncHostLanguage = (language: string) => sendHostCommand('setLanguage', { language })
+export const syncHostTheme = (dark: boolean) => sendHostCommand('setTheme', { value: dark })
 
 export const startManagedCore = () => sendHostCommand('startCore', {}, 45_000)
 export const stopManagedCore = () => sendHostCommand('stopCore')
 export const restartManagedCore = () => sendHostCommand('restartCore', {}, 45_000)
 export const switchManagedCore = (core: ManagedCoreKind) =>
   sendHostCommand('switchCore', { core }, 45_000)
+export const upgradeManagedCore = () => sendHostCommand('upgradeCore', {}, 660_000)
+export const checkManagedCoreUpdate = (manual: boolean) =>
+  sendHostCommand('checkCoreUpdate', { manual }, 25_000)
+export const openCoreRelease = () => sendHostCommand('openCoreRelease')
+export const openCoreRepository = () => sendHostCommand('openCoreRepository')
 export const relaunchElevated = () => sendHostCommand('relaunchElevated', {}, 45_000)
 export const clearManagedCoreLogs = async () => {
   hostState.logs = ''
