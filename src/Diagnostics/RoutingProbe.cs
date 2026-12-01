@@ -42,9 +42,10 @@ internal sealed class RoutingProbe : IDisposable
     private const int MaxConcurrency = 4;
     private static readonly TimeSpan ApiRequestTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan TargetProbeTimeout = TimeSpan.FromSeconds(8);
-    private static readonly TimeSpan ConnectionPollInterval = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan ConnectionPollInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan ConnectionPollBudget = TimeSpan.FromMilliseconds(1500);
-    private static readonly TimeSpan KeepAliveGraceDelay = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan FallbackHttpTriggerDelay = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan PooledProxyLifetime = TimeSpan.FromSeconds(30);
 
     private static readonly JsonDocumentOptions SingBoxJsonOptions = new()
     {
@@ -275,12 +276,20 @@ internal sealed class RoutingProbe : IDisposable
             }
 
             var root = doc.RootElement;
+            var connectHost = "127.0.0.1";
+            if (root.TryGetProperty("allow-lan", out var allowLan)
+                && allowLan.ValueKind == JsonValueKind.True
+                && TryNormalizeLocalConnectHost(ReadStringProperty(root, "bind-address"), out var normalizedHost))
+            {
+                connectHost = normalizedHost;
+            }
+
             if (TryReadPort(root, "mixed-port", out var mixedPort))
-                return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Http, "127.0.0.1", mixedPort), null);
+                return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Http, connectHost, mixedPort), null);
             if (TryReadPort(root, "port", out var httpPort))
-                return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Http, "127.0.0.1", httpPort), null);
+                return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Http, connectHost, httpPort), null);
             if (TryReadPort(root, "socks-port", out var socksPort))
-                return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Socks5, "127.0.0.1", socksPort), null);
+                return new InboundDiscoveryResult(new ProxyInboundEndpoint(ProxyInboundKind.Socks5, connectHost, socksPort), null);
 
             return new InboundDiscoveryResult(null, StatusNoInbound, "mihomo_no_local_port");
         }
@@ -392,12 +401,26 @@ internal sealed class RoutingProbe : IDisposable
                     continue;
                 }
 
+                var sourceIp = ReadStringProperty(metadata, "sourceIP");
+                if (!string.IsNullOrWhiteSpace(sourceIp)
+                    && IPAddress.TryParse(sourceIp, out var parsedSourceIp)
+                    && !IsLoopbackAddress(parsedSourceIp))
+                {
+                    continue;
+                }
+
                 var chain = ReadChains(conn);
                 if (chain.Length == 0) continue;
 
                 var match = new ClashConnectionMatch(chain[0], chain, FormatRule(conn));
                 var host = ReadStringProperty(metadata, "host");
-                if (string.Equals(host, expectedHost, StringComparison.OrdinalIgnoreCase)) return match;
+                var sniffHost = ReadStringProperty(metadata, "sniffHost");
+                if (string.Equals(host, expectedHost, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(sniffHost, expectedHost, StringComparison.OrdinalIgnoreCase))
+                {
+                    return match;
+                }
+
                 portOnlyFallback ??= match;
             }
 
@@ -407,47 +430,6 @@ internal sealed class RoutingProbe : IDisposable
         {
             return null;
         }
-    }
-
-    private HttpClient CreateProxyHttpClient(ProxyInboundEndpoint inbound, TaskCompletionSource<int> portTcs)
-    {
-        var scheme = inbound.Kind == ProxyInboundKind.Socks5 ? "socks5" : "http";
-        var host = inbound.Host.Contains(':') && !inbound.Host.StartsWith('[') ? $"[{inbound.Host}]" : inbound.Host;
-
-        var handler = new SocketsHttpHandler
-        {
-            UseProxy = true,
-            Proxy = new WebProxy($"{scheme}://{host}:{inbound.Port}"),
-            AllowAutoRedirect = false,
-            AutomaticDecompression = DecompressionMethods.None,
-            PooledConnectionLifetime = TimeSpan.Zero,
-            ConnectCallback = async (context, ct) =>
-            {
-                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-                try
-                {
-                    await socket.ConnectAsync(context.DnsEndPoint, ct).ConfigureAwait(false);
-                    if (socket.LocalEndPoint is IPEndPoint localEndPoint && localEndPoint.Port > 0)
-                    {
-                        portTcs.TrySetResult(localEndPoint.Port);
-                    }
-
-                    return new NetworkStream(socket, ownsSocket: true);
-                }
-                catch
-                {
-                    socket.Dispose();
-                    throw;
-                }
-            },
-            SslOptions = new SslClientAuthenticationOptions
-            {
-                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
-                RemoteCertificateValidationCallback = _tlsCertValidator
-            }
-        };
-
-        return new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     private async Task<RoutingProbeItem> ProbeTargetAsync(
@@ -462,8 +444,82 @@ internal sealed class RoutingProbe : IDisposable
         var token = targetCts.Token;
 
         using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var portTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var proxyClient = CreateProxyHttpClient(inbound, portTcs);
+        var localPort = 0;
+        ClashConnectionMatch? earlyMatch = null;
+        var fallbackReleasedTcs = new TaskCompletionSource<(int Port, long ReleasedAtTick)>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var scheme = inbound.Kind == ProxyInboundKind.Socks5 ? "socks5" : "http";
+        var proxyHost = inbound.Host.Contains(':', StringComparison.Ordinal) && !inbound.Host.StartsWith('[')
+            ? $"[{inbound.Host}]"
+            : inbound.Host;
+
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = true,
+            Proxy = new WebProxy($"{scheme}://{proxyHost}:{inbound.Port}"),
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            PooledConnectionLifetime = PooledProxyLifetime,
+            ConnectCallback = async (context, connectCt) =>
+            {
+                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await socket.ConnectAsync(context.DnsEndPoint, connectCt).ConfigureAwait(false);
+                    if (socket.LocalEndPoint is IPEndPoint localEndPoint && localEndPoint.Port > 0)
+                    {
+                        Volatile.Write(ref localPort, localEndPoint.Port);
+                    }
+
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            },
+            PlaintextStreamFilter = async (context, filterCt) =>
+            {
+                // .NET invokes PlaintextStreamFilter right after HTTP CONNECT / SOCKS5 + TLS handshake,
+                // before writing HTTP bytes. Hold the open tunnel briefly so fast domestic DIRECT
+                // connections are observed in /connections before the origin can close them.
+                var port = Volatile.Read(ref localPort);
+                if (port > 0)
+                {
+                    var establishedAtTick = Environment.TickCount64;
+                    var earlyDeadline = establishedAtTick + (long)FallbackHttpTriggerDelay.TotalMilliseconds;
+
+                    while (!filterCt.IsCancellationRequested)
+                    {
+                        if (!IsEpochCurrent(expectedEpoch))
+                        {
+                            throw new StaleEpochProbeException();
+                        }
+
+                        var match = await connections.MatchOnceAsync(port, target.Host, establishedAtTick, filterCt).ConfigureAwait(false);
+                        if (match is not null)
+                        {
+                            Volatile.Write(ref earlyMatch, match);
+                            throw new EarlyMatchFoundException();
+                        }
+
+                        if (Environment.TickCount64 >= earlyDeadline) break;
+                        await Task.Delay(ConnectionPollInterval, filterCt).ConfigureAwait(false);
+                    }
+                }
+
+                fallbackReleasedTcs.TrySetResult((port, Environment.TickCount64));
+                return context.PlaintextStream;
+            },
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                RemoteCertificateValidationCallback = _tlsCertValidator
+            }
+        };
+
+        using var proxyClient = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
         var requestUri = target.Port == 443
             ? $"https://{target.Host}{target.Path}"
             : $"https://{target.Host}:{target.Port}{target.Path}";
@@ -477,83 +533,74 @@ internal sealed class RoutingProbe : IDisposable
         request.Headers.ConnectionClose = false;
 
         var sendTask = proxyClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, requestCts.Token);
+        var fallbackPollTask = PollAfterFallbackReleaseAsync(
+            fallbackReleasedTcs.Task, connections, target.Host, expectedEpoch, requestCts.Token);
         HttpResponseMessage? response = null;
 
         try
         {
-            var portWait = portTcs.Task.WaitAsync(token);
-            if (await Task.WhenAny(portWait, sendTask).ConfigureAwait(false) == sendTask)
+            var winner = await Task.WhenAny(sendTask, fallbackPollTask).ConfigureAwait(false);
+            ClashConnectionMatch? match;
+
+            if (winner == fallbackPollTask)
+            {
+                match = await fallbackPollTask.ConfigureAwait(false);
+                if (match is not null) return BuildConfirmedOrStale(target.Id, expectedEpoch, match);
+                if (!IsEpochCurrent(expectedEpoch)) return new RoutingProbeItem(target.Id, StatusStaleEpoch);
+                if (Volatile.Read(ref localPort) <= 0)
+                {
+                    return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "local_port_unavailable");
+                }
+
+                return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "connection_not_matched");
+            }
+
+            try
             {
                 response = await sendTask.ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.ProxyAuthenticationRequired)
                 {
                     return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: "http_proxy_407");
                 }
+
+                match = fallbackReleasedTcs.Task.IsCompletedSuccessfully
+                    ? await fallbackPollTask.ConfigureAwait(false)
+                    : null;
+            }
+            catch (Exception ex) when (ContainsException<EarlyMatchFoundException>(ex) && Volatile.Read(ref earlyMatch) is { } found)
+            {
+                return BuildConfirmedOrStale(target.Id, expectedEpoch, found);
+            }
+            catch (Exception ex) when (ContainsException<StaleEpochProbeException>(ex))
+            {
+                return new RoutingProbeItem(target.Id, StatusStaleEpoch);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (IsProxyAuthFailure(ex))
+            {
+                return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: ex.GetType().Name);
+            }
+            catch (Exception ex)
+            {
+                if (fallbackReleasedTcs.Task.IsCompletedSuccessfully)
+                {
+                    match = await fallbackPollTask.ConfigureAwait(false);
+                    if (match is not null) return BuildConfirmedOrStale(target.Id, expectedEpoch, match);
+                }
+
+                HostLogger.Diagnostic("routing", $"Probe '{target.Id}' unconfirmed: {ex.GetType().Name}: {ex.Message}");
+                return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: ex.GetType().Name);
             }
 
-            if (!portTcs.Task.IsCompletedSuccessfully || portTcs.Task.Result <= 0)
+            if (!IsEpochCurrent(expectedEpoch)) return new RoutingProbeItem(target.Id, StatusStaleEpoch);
+            if (Volatile.Read(ref localPort) <= 0)
             {
                 return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "local_port_unavailable");
             }
 
-            var localPort = portTcs.Task.Result;
-            var pollTask = PollForConnectionMatchAsync(connections, localPort, target.Host, expectedEpoch, token);
-            ClashConnectionMatch? match;
-
-            if (response is null)
-            {
-                if (await Task.WhenAny(pollTask, sendTask).ConfigureAwait(false) == pollTask)
-                {
-                    match = await pollTask.ConfigureAwait(false);
-                    if (match is null && sendTask.IsFaulted)
-                    {
-                        await sendTask.ConfigureAwait(false);
-                    }
-                }
-                else
-                {
-                    try
-                    {
-                        response = await sendTask.ConfigureAwait(false);
-                        if (response.StatusCode == HttpStatusCode.ProxyAuthenticationRequired)
-                        {
-                            return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: "http_proxy_407");
-                        }
-                    }
-                    catch (Exception ex) when (IsProxyAuthFailure(ex))
-                    {
-                        return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: ex.GetType().Name);
-                    }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex)
-                    {
-                        match = await connections.MatchOnceAsync(localPort, target.Host, forceRefresh: true, token).ConfigureAwait(false);
-                        if (match is not null) return BuildConfirmedOrStale(target.Id, expectedEpoch, match);
-
-                        HostLogger.Diagnostic("routing", $"Probe '{target.Id}' unconfirmed: {ex.GetType().Name}: {ex.Message}");
-                        return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: ex.GetType().Name);
-                    }
-
-                    match = await pollTask.ConfigureAwait(false);
-                }
-            }
-            else
-            {
-                match = await pollTask.ConfigureAwait(false);
-            }
-
-            if (match is null)
-            {
-                try { await Task.Delay(KeepAliveGraceDelay, token).ConfigureAwait(false); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
-
-                match = await connections.MatchOnceAsync(localPort, target.Host, forceRefresh: true, token).ConfigureAwait(false);
-            }
-
-            if (!IsEpochCurrent(expectedEpoch)) return new RoutingProbeItem(target.Id, StatusStaleEpoch);
             return match is null
                 ? new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "connection_not_matched")
                 : BuildConfirmedOrStale(target.Id, expectedEpoch, match);
@@ -565,10 +612,6 @@ internal sealed class RoutingProbe : IDisposable
         catch (OperationCanceledException)
         {
             return new RoutingProbeItem(target.Id, StatusUnconfirmed, Detail: "probe_timeout");
-        }
-        catch (Exception ex) when (IsProxyAuthFailure(ex))
-        {
-            return new RoutingProbeItem(target.Id, StatusProxyAuthRequired, Detail: ex.GetType().Name);
         }
         catch (Exception ex)
         {
@@ -588,36 +631,39 @@ internal sealed class RoutingProbe : IDisposable
             {
                 sendTask.Result.Dispose();
             }
+
+            if (!fallbackPollTask.IsCompleted)
+            {
+                try { await fallbackPollTask.ConfigureAwait(false); }
+                catch { }
+            }
         }
     }
 
-    private RoutingProbeItem BuildConfirmedOrStale(string targetId, long expectedEpoch, ClashConnectionMatch match) =>
-        !IsEpochCurrent(expectedEpoch)
-            ? new RoutingProbeItem(targetId, StatusStaleEpoch)
-            : new RoutingProbeItem(
-                targetId,
-                StatusConfirmed,
-                Outbound: match.Outbound,
-                Chain: match.Chain,
-                Rule: string.IsNullOrEmpty(match.Rule) ? null : match.Rule);
-
-    private async Task<ClashConnectionMatch?> PollForConnectionMatchAsync(
+    private async Task<ClashConnectionMatch?> PollAfterFallbackReleaseAsync(
+        Task<(int Port, long ReleasedAtTick)> releaseTask,
         SharedConnectionsSnapshot connections,
-        int localPort,
         string host,
         long expectedEpoch,
         CancellationToken ct)
     {
-        var deadline = Environment.TickCount64 + (long)ConnectionPollBudget.TotalMilliseconds;
+        var (port, releasedAtTick) = await releaseTask.WaitAsync(ct).ConfigureAwait(false);
+        if (port <= 0) return null;
+
+        var remainingMs = Math.Max(0L, (long)(ConnectionPollBudget - FallbackHttpTriggerDelay).TotalMilliseconds);
+        var deadline = releasedAtTick + remainingMs;
+        var minFetchedAtTick = releasedAtTick;
+
         while (!ct.IsCancellationRequested)
         {
             if (!IsEpochCurrent(expectedEpoch)) return null;
 
-            var match = await connections.MatchOnceAsync(localPort, host, forceRefresh: false, ct).ConfigureAwait(false);
+            var match = await connections.MatchOnceAsync(port, host, minFetchedAtTick, ct).ConfigureAwait(false);
             if (match is not null) return match;
             if (Environment.TickCount64 >= deadline) break;
 
             await Task.Delay(ConnectionPollInterval, ct).ConfigureAwait(false);
+            minFetchedAtTick = Environment.TickCount64;
         }
 
         return null;
@@ -646,6 +692,33 @@ internal sealed class RoutingProbe : IDisposable
 
         return false;
     }
+
+    private static bool ContainsException<T>(Exception ex) where T : Exception
+    {
+        for (var current = ex; current is not null; current = current.InnerException)
+        {
+            if (current is T) return true;
+        }
+
+        return false;
+    }
+
+    private RoutingProbeItem BuildConfirmedOrStale(string targetId, long expectedEpoch, ClashConnectionMatch match) =>
+        !IsEpochCurrent(expectedEpoch)
+            ? new RoutingProbeItem(targetId, StatusStaleEpoch)
+            : new RoutingProbeItem(
+                targetId,
+                StatusConfirmed,
+                Outbound: match.Outbound,
+                Chain: match.Chain,
+                Rule: string.IsNullOrEmpty(match.Rule) ? null : match.Rule);
+
+    private static bool IsLoopbackAddress(IPAddress ip) =>
+        IPAddress.IsLoopback(ip) || (ip.IsIPv4MappedToIPv6 && IPAddress.IsLoopback(ip.MapToIPv4()));
+
+    private sealed class EarlyMatchFoundException : Exception;
+
+    private sealed class StaleEpochProbeException : Exception;
 
     private static HttpRequestMessage CreateApiRequest(string url, string secret)
     {
@@ -794,30 +867,31 @@ internal sealed class RoutingProbe : IDisposable
 
     private sealed class SharedConnectionsSnapshot(HttpClient apiClient, string apiUrl, string secret) : IDisposable
     {
-        private static readonly long MinRefreshMs = (long)ConnectionPollInterval.TotalMilliseconds - 20;
+        private const long MinRefreshMs = 35;
 
         private readonly SemaphoreSlim _fetchGate = new(1, 1);
         private readonly string _endpoint = $"{apiUrl.TrimEnd('/')}/connections";
         private long _fetchedAtTick;
         private string? _cachedJson;
 
-        public async Task<ClashConnectionMatch?> MatchOnceAsync(int localPort, string host, bool forceRefresh, CancellationToken ct)
+        public async Task<ClashConnectionMatch?> MatchOnceAsync(int localPort, string host, long minFetchedAtTick, CancellationToken ct)
         {
-            var json = await GetJsonAsync(forceRefresh, ct).ConfigureAwait(false);
+            var json = await GetJsonAsync(minFetchedAtTick, ct).ConfigureAwait(false);
             return json is null ? null : MatchConnectionBySourcePort(json, localPort, host);
         }
 
-        private async Task<string?> GetJsonAsync(bool forceRefresh, CancellationToken ct)
+        private async Task<string?> GetJsonAsync(long minFetchedAtTick, CancellationToken ct)
         {
-            if (!forceRefresh && TryReadFresh(out var cached)) return cached;
+            if (TryReadFresh(minFetchedAtTick, out var cached)) return cached;
 
             await _fetchGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                if (!forceRefresh && TryReadFresh(out cached)) return cached;
+                if (TryReadFresh(minFetchedAtTick, out cached)) return cached;
 
                 try
                 {
+                    var requestStartedAt = Environment.TickCount64;
                     using var req = CreateApiRequest(_endpoint, secret);
                     using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                     attemptCts.CancelAfter(ApiRequestTimeout);
@@ -827,7 +901,7 @@ internal sealed class RoutingProbe : IDisposable
 
                     var json = await res.Content.ReadAsStringAsync(attemptCts.Token).ConfigureAwait(false);
                     Volatile.Write(ref _cachedJson, json);
-                    Volatile.Write(ref _fetchedAtTick, Environment.TickCount64);
+                    Volatile.Write(ref _fetchedAtTick, requestStartedAt);
                     return json;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -845,10 +919,13 @@ internal sealed class RoutingProbe : IDisposable
             }
         }
 
-        private bool TryReadFresh(out string? json)
+        private bool TryReadFresh(long minFetchedAtTick, out string? json)
         {
             var snapshot = Volatile.Read(ref _cachedJson);
-            if (snapshot is not null && Environment.TickCount64 - Volatile.Read(ref _fetchedAtTick) < MinRefreshMs)
+            var fetchedAt = Volatile.Read(ref _fetchedAtTick);
+            if (snapshot is not null
+                && fetchedAt >= minFetchedAtTick
+                && Environment.TickCount64 - fetchedAt < MinRefreshMs)
             {
                 json = snapshot;
                 return true;

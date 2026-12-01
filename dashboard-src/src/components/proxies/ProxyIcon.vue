@@ -6,10 +6,16 @@
     v-html="pureDom"
   />
   <img
+    v-else-if="resolvedSrc"
+    class="inline-block"
+    :style="style"
+    :src="resolvedSrc"
+  />
+  <span
     v-else
     class="inline-block"
     :style="style"
-    :src="icon"
+    aria-hidden="true"
   />
 </template>
 
@@ -35,7 +41,8 @@ const sanitizeIcon = (icon: string) => {
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ensureProxyIconCached, resolveProxyIconSrc } from '@/desktop/proxyIconCache'
+import { computed, watch } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -64,5 +71,19 @@ const isDom = computed(() => {
 const pureDom = computed(() => {
   if (!isDom.value) return
   return sanitizeIcon(props.icon)
+})
+
+watch(
+  () => props.icon,
+  (icon) => {
+    if (!icon || icon.startsWith(DOM_STARTS_WITH)) return
+    ensureProxyIconCached(icon)
+  },
+  { immediate: true },
+)
+
+const resolvedSrc = computed(() => {
+  if (isDom.value) return ''
+  return resolveProxyIconSrc(props.icon)
 })
 </script>

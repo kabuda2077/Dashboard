@@ -1,6 +1,6 @@
 {
   "name": "dashboard-ui",
-  "version": "3.0.1",
+  "version": "3.0.7",
   "description": "Desktop Dashboard UI based on zashboard v3.30.0",
   "license": "MIT",
   "type": "module",

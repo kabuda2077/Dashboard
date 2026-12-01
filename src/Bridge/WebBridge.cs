@@ -15,6 +15,7 @@ internal sealed record BridgeRequest
     public string? ConfigPath { get; init; }
     public string? Option { get; init; }
     public bool? Value { get; init; }
+    public bool? Manual { get; init; }
     public string? Language { get; init; }
     public string? Target { get; init; }
     public string? Edge { get; init; }
@@ -43,6 +44,14 @@ internal sealed record HostStatePayload(
     string? ConfigError,
     long RuntimeEpoch,
     int? ProcessId,
+    string CoreUpdateMode,
+    string CoreReleaseUrl,
+    bool CoreUpdateAvailable,
+    bool CoreUpdateChecked,
+    bool CoreUpdateChecking,
+    string LatestCoreVersion,
+    string CoreBuildInfo,
+    bool CoreUpgrading,
     bool WindowMaximized,
     bool IsAdministrator,
     string? Logs);
@@ -80,8 +89,10 @@ internal sealed class WebBridge
     private readonly Action<string> _postJson;
     private readonly Func<CoreKind, bool, string?> _chooseFile;
     private readonly Action<CoreKind, bool> _openLocation;
+    private readonly Action<string> _openExternalUrl;
     private readonly Action<string, string?> _windowCommand;
     private readonly Action<string> _languageChanged;
+    private readonly Action<bool> _themeChanged;
     private readonly Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> _setAutoStart;
     private readonly Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> _relaunchElevated;
 
@@ -97,7 +108,9 @@ internal sealed class WebBridge
         Action<string, string?> windowCommand,
         Action<string> languageChanged,
         Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> setAutoStart,
-        Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> relaunchElevated)
+        Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> relaunchElevated,
+        Action<string>? openExternalUrl = null,
+        Action<bool>? themeChanged = null)
     {
         _settings = settings;
         _core = core;
@@ -107,8 +120,10 @@ internal sealed class WebBridge
         _postJson = postJson;
         _chooseFile = chooseFile;
         _openLocation = openLocation;
+        _openExternalUrl = openExternalUrl ?? (_ => { });
         _windowCommand = windowCommand;
         _languageChanged = languageChanged;
+        _themeChanged = themeChanged ?? (_ => { });
         _setAutoStart = setAutoStart;
         _relaunchElevated = relaunchElevated;
     }
@@ -143,6 +158,14 @@ internal sealed class WebBridge
             ConfigError: runtime.ConfigError,
             RuntimeEpoch: runtime.RuntimeEpoch,
             ProcessId: runtime.ProcessId,
+            CoreUpdateMode: runtime.CoreUpdateMode,
+            CoreReleaseUrl: runtime.CoreReleaseUrl,
+            CoreUpdateAvailable: runtime.CoreUpdateAvailable,
+            CoreUpdateChecked: runtime.CoreUpdateChecked,
+            CoreUpdateChecking: runtime.CoreUpdateChecking,
+            LatestCoreVersion: runtime.LatestCoreVersion,
+            CoreBuildInfo: runtime.CoreBuildInfo,
+            CoreUpgrading: runtime.CoreUpgrading,
             WindowMaximized: _isWindowMaximized(),
             IsAdministrator: ElevationHandoff.IsRunningAsAdministrator(),
             Logs: includeLogs ? _core.GetLogTail() : null);
@@ -192,6 +215,11 @@ internal sealed class WebBridge
                     HandleSetLanguage(request);
                     break;
 
+                case "setTheme":
+                    _themeChanged(request.Value == true);
+                    Reply(request.Id, true);
+                    break;
+
                 case "startCore":
                     await HandleCoreStartActionAsync(request.Id, () => _core.StartAsync());
                     break;
@@ -211,6 +239,52 @@ internal sealed class WebBridge
                     {
                         var target = AppSettings.ParseCoreKind(request.Core);
                         await HandleCoreStartActionAsync(request.Id, () => _core.SwitchCoreAsync(target));
+                        break;
+                    }
+
+                case "upgradeCore":
+                    {
+                        var (ok, code, detail) = await _core.UpgradeCoreAsync();
+                        Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
+                        break;
+                    }
+
+                case "checkCoreUpdate":
+                    {
+                        var (ok, code, detail) = await _core.CheckCoreUpdateAsync(request.Manual == true);
+                        Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
+                        break;
+                    }
+
+                case "openCoreRelease":
+                    {
+                        var releaseUrl = _core.GetSnapshot().CoreReleaseUrl;
+                        if (!string.IsNullOrWhiteSpace(releaseUrl)
+                            && releaseUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _openExternalUrl(releaseUrl);
+                            Reply(request.Id, true);
+                        }
+                        else
+                        {
+                            Reply(request.Id, false, "upgrade_unknown_source");
+                        }
+                        break;
+                    }
+
+                case "openCoreRepository":
+                    {
+                        var repoUrl = CoreUpdateSource.RepositoryUrlFor(_core.GetSnapshot().CoreReleaseUrl);
+                        if (!string.IsNullOrWhiteSpace(repoUrl)
+                            && repoUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            _openExternalUrl(repoUrl);
+                            Reply(request.Id, true);
+                        }
+                        else
+                        {
+                            Reply(request.Id, false, "upgrade_unknown_source");
+                        }
                         break;
                     }
 

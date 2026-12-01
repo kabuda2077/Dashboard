@@ -129,11 +129,17 @@
     </main>
 
     <div
+      v-if="showSideNavigation"
+      class="sticky top-0 z-20 h-12 w-full shrink-0"
+      data-window-drag
+    />
+
+    <div
       v-show="!showMobileIndex"
       class="mx-auto w-full"
       :class="[
         showSideNavigation
-          ? 'grid max-w-5xl grid-cols-[14rem_minmax(0,48rem)] gap-8 p-6'
+          ? 'grid max-w-5xl grid-cols-[14rem_minmax(0,48rem)] gap-8 px-6 pt-2 pb-6'
           : 'max-w-3xl p-3 md:p-6',
         settingsPaneTransition === 'push' && 'settings-pane-push',
       ]"
@@ -141,7 +147,7 @@
     >
       <aside
         v-if="showSideNavigation"
-        class="bg-base-200 sticky top-6 flex h-[calc(100dvh-3rem)] min-h-0 flex-col rounded-xl p-2"
+        class="bg-base-200 sticky top-14 flex h-[calc(100dvh-5rem)] min-h-0 flex-col rounded-xl p-2"
       >
         <div class="mb-4 px-2">
           <h1 class="text-xl font-semibold tracking-tight">{{ $t('settings') }}</h1>

@@ -162,7 +162,7 @@ export const disablePullToRefresh = useStorage('config/disable-pull-to-refresh',
 export const blurIntensity = useStorage('config/blur-intensity', 10)
 export const scrollAnimationEffect = useStorage('config/scroll-animation-effect', true)
 export const IPInfoAPI = useStorage<IP_INFO_API>('config/geoip-info-api', IP_INFO_API.IPSB)
-if (IPInfoAPI.value === IP_INFO_API.IPIP) {
+if (IPInfoAPI.value !== IP_INFO_API.IPSB && IPInfoAPI.value !== IP_INFO_API.IPWHOIS) {
   IPInfoAPI.value = IP_INFO_API.IPSB
 }
 export const geoipCountryDatabaseURL = useStorage(

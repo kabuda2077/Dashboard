@@ -42,6 +42,25 @@ function Read-ForkPolicy {
         Assert-UpstreamPattern $pattern
         if (-not $patterns.Add($pattern)) { throw "Duplicate excludedPaths pattern: $pattern" }
     }
+    Assert-UpstreamArray $policy.adaptedPaths 'adaptedPaths'
+    $adaptedSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($entry in $policy.adaptedPaths) {
+        Assert-UpstreamText $entry.path 'adaptedPaths.path'
+        Assert-UpstreamText $entry.reason "adaptedPaths($($entry.path)).reason"
+        Assert-UpstreamPattern $entry.path
+        if ($entry.path -match '[*?]') {
+            throw "adaptedPaths.path must be an exact path without wildcards: $($entry.path)"
+        }
+        if ($entry.path.StartsWith('src/desktop/', [StringComparison]::OrdinalIgnoreCase)) {
+            throw "adaptedPaths.path must not target desktop-owned directory src/desktop/: $($entry.path)"
+        }
+        if (Test-UpstreamExcludedPath -Path $entry.path -Patterns @($policy.excludedPaths)) {
+            throw "adaptedPaths.path must not match excludedPaths: $($entry.path)"
+        }
+        if (-not $adaptedSet.Add($entry.path)) {
+            throw "Duplicate adaptedPaths entry: $($entry.path)"
+        }
+    }
     Assert-UpstreamArray $policy.skippedCommits 'skippedCommits'
     $seenShas = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($entry in $policy.skippedCommits) {

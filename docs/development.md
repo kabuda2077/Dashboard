@@ -42,6 +42,13 @@
 - **上游共享层**：保留 `Overview`、`Proxies`、`Connections`、`Rules`、`Logs`、独立 `SettingsPage.vue`（含设置搜索与本地 JSON 导入/导出）以及扁平 `src/assembly/` 数据层，尽量维持上游默认结构与视觉。
 - **构建输出**：`vite build` 直接输出到 `resources/dashboard/`（不进 Git），并在检查/发布时由 [assert-dashboard-assets.ps1](../tools/internal/assert-dashboard-assets.ps1) 校验入口与静态引用。
 
+### 定制与借鉴护栏
+
+- **自有收口与语义样式**：桌面自有逻辑放 `dashboard-src/src/desktop/`，对上游布局/控件的集中样式覆写放 [desktop.css](../dashboard-src/src/assets/styles/desktop.css)，样式复用 DaisyUI / Tailwind 语义 Token，不零散改动上游样式表。
+- **上游一入口原则**：上游适配文件仅做极薄接线（挂载点、路由或 CSS 变量安全区），业务逻辑封装在 `src/desktop/`；所有引入 `src/desktop/` 的上游文件须登记在 [ownership.json](upstream/ownership.json) 的 `adaptedPaths`（由 [DesktopSources.Tests.ps1](../tests/scripts/DesktopSources.Tests.ps1) 自动门禁校验）。
+- **深度改造二选一**：若某上游页面决定彻底自研，直接整文件迁入 `src/desktop/` 并将原路径加入 `excludedPaths`，不保留深度魔改的中间态。
+- **借鉴 `archive/v2` 纪律（重构阶段）**：先基于 V3 架构做最简设计，再对照 `archive/v2` 核查视觉规格与真实边界坑，不整文件搬回旧模块与旧兼容补丁。
+
 <a id="runtime-boundaries"></a>
 ## 运行边界
 

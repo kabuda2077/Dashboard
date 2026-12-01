@@ -1,4 +1,4 @@
-#requires -Version 7.0
+﻿#requires -Version 7.0
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 . (Join-Path $PSScriptRoot 'TestPaths.ps1')
@@ -27,6 +27,7 @@ function Write-FixtureFile {
 # Validate the real repository's upstream register.
 $realPolicy = Read-ForkPolicy -Root $repository
 Assert-True ($realPolicy.upstream.revision -cmatch '^[0-9a-f]{40}$') 'Real ownership.json baseline revision must be a 40-char SHA.'
+Assert-True (@($realPolicy.adaptedPaths).Count -gt 0) 'Real ownership.json must define adaptedPaths.'
 Assert-True (@($realPolicy.excludedPaths).Count -gt 0) 'Real ownership.json must define excludedPaths.'
 
 $entry = Join-Path $repository 'tools/review-upstream.ps1'
@@ -64,13 +65,19 @@ try {
     Invoke-FixtureGit $upstream @('commit', '-m', 'feat: update icon and shared helper') | Out-Null
     $mixedSha = [string](Invoke-FixtureGit $upstream @('rev-parse', 'HEAD'))
 
-    # Commit 4: recorded in skippedCommits -> skipped
+    # Commit 4: touches an adapted path -> adapted
+    Write-FixtureFile $upstream 'src/App.vue' "<template><div/></template>`n"
+    Invoke-FixtureGit $upstream @('add', '.') | Out-Null
+    Invoke-FixtureGit $upstream @('commit', '-m', 'feat: update app shell') | Out-Null
+    $adaptedSha = [string](Invoke-FixtureGit $upstream @('rev-parse', 'HEAD'))
+
+    # Commit 5: recorded in skippedCommits -> skipped
     Write-FixtureFile $upstream 'src/ios.ts' "export const ios = true`n"
     Invoke-FixtureGit $upstream @('add', '.') | Out-Null
     Invoke-FixtureGit $upstream @('commit', '-m', 'fix: sync iOS bar') | Out-Null
     $skippedSha = [string](Invoke-FixtureGit $upstream @('rev-parse', 'HEAD'))
 
-    # Commit 5: release commit -> hidden by default, shown with -IncludeReleaseCommits
+    # Commit 6: release commit -> hidden by default, shown with -IncludeReleaseCommits
     Write-FixtureFile $upstream 'package.json' "{`"version`":`"3.31.0`"}`n"
     Invoke-FixtureGit $upstream @('add', '.') | Out-Null
     Invoke-FixtureGit $upstream @('commit', '-m', 'chore(main): release 3.31.0') | Out-Null
@@ -84,6 +91,12 @@ try {
             revision    = $baseSha
             localPrefix = 'dashboard-src/'
         }
+        adaptedPaths   = @(
+            [ordered]@{
+                path   = 'src/App.vue'
+                reason = '挂载桌面壳'
+            }
+        )
         excludedPaths  = @('public/*', '*dae*')
         skippedCommits = @(
             [ordered]@{
@@ -100,24 +113,25 @@ try {
     $report = $jsonText | ConvertFrom-Json
     Assert-True ($report.baseline.revision -ceq $baseSha) 'Baseline revision mismatch.'
     Assert-True ($report.target.revision -ceq $releaseSha) 'Target revision mismatch.'
-    Assert-True ($report.totalCommits -eq 4) "Expected 4 commits without release commits, got $($report.totalCommits)."
-    Assert-True ($report.reviewCount -eq 1 -and $report.excludedCount -eq 1 -and $report.mixedCount -eq 1 -and $report.skippedCount -eq 1) 'Unexpected commit status counts.'
+    Assert-True ($report.totalCommits -eq 5) "Expected 5 commits without release commits, got $($report.totalCommits)."
+    Assert-True ($report.reviewCount -eq 1 -and $report.adaptedCount -eq 1 -and $report.excludedCount -eq 1 -and $report.mixedCount -eq 1 -and $report.skippedCount -eq 1) 'Unexpected commit status counts.'
 
     $bySha = @{}
     foreach ($c in $report.commits) { $bySha[$c.sha] = $c }
     Assert-True ($bySha[$reviewSha].status -ceq 'review') 'Expected review status.'
+    Assert-True ($bySha[$adaptedSha].status -ceq 'adapted' -and $bySha[$adaptedSha].adaptedFiles -eq 1) 'Expected adapted status.'
     Assert-True ($bySha[$excludedSha].status -ceq 'excluded' -and $bySha[$excludedSha].excludedFiles -eq 1) 'Expected excluded status.'
     Assert-True ($bySha[$mixedSha].status -ceq 'mixed' -and $bySha[$mixedSha].excludedFiles -eq 1 -and $bySha[$mixedSha].totalFiles -eq 2) 'Expected mixed status.'
     Assert-True ($bySha[$skippedSha].status -ceq 'skipped' -and $bySha[$skippedSha].skipReason -ceq 'iOS 专属逻辑') 'Expected skipped status with reason.'
 
     # IncludeReleaseCommits switch includes the release commit
     $withRelease = ((& $entry -UpstreamRoot $upstream -TargetRef $releaseSha -RepositoryRoot $local -AsJson -IncludeReleaseCommits) -join "`n") | ConvertFrom-Json
-    Assert-True ($withRelease.totalCommits -eq 5) 'Expected release commit to be included when switch is set.'
+    Assert-True ($withRelease.totalCommits -eq 6) 'Expected release commit to be included when switch is set.'
 
-    # Text output renders labels and file exclusion markers
+    # Text output renders labels and file exclusion/adapted markers
     $textOutput = (& $entry -UpstreamRoot $upstream -TargetRef $releaseSha -RepositoryRoot $local) -join "`n"
-    Assert-True ($textOutput.Contains('[REVIEW]') -and $textOutput.Contains('[EXCLUDED]') -and $textOutput.Contains('[MIXED]') -and $textOutput.Contains('[SKIPPED]')) 'Text output missing status tags.'
-    Assert-True ($textOutput.Contains('[x] src/api/dae.ts') -and $textOutput.Contains('[ ] src/shared.ts')) 'Text output missing file exclusion markers.'
+    Assert-True ($textOutput.Contains('[REVIEW]') -and $textOutput.Contains('[ADAPTED]') -and $textOutput.Contains('[EXCLUDED]') -and $textOutput.Contains('[MIXED]') -and $textOutput.Contains('[SKIPPED]')) 'Text output missing status tags.'
+    Assert-True ($textOutput.Contains('[x] src/api/dae.ts') -and $textOutput.Contains('[A] src/App.vue') -and $textOutput.Contains('[ ] src/shared.ts')) 'Text output missing file status markers.'
 
     # Zero new commits when target equals baseline
     $emptyReport = ((& $entry -UpstreamRoot $upstream -TargetRef $baseSha -RepositoryRoot $local -AsJson) -join "`n") | ConvertFrom-Json
@@ -140,10 +154,11 @@ try {
     }
     Assert-True $failed 'Non-ancestor target must be rejected.'
 
-    # Reject invalid policy schema (duplicate skippedCommits sha)
+    # Reject invalid policy schema (duplicate skippedCommits sha and duplicate adaptedPaths)
     $badPolicy = [ordered]@{
         schemaVersion  = 3
         upstream       = $policyObj.upstream
+        adaptedPaths   = @([ordered]@{ path = 'src/App.vue'; reason = 'r1' })
         excludedPaths  = @('public/*')
         skippedCommits = @(
             [ordered]@{ sha = $skippedSha; subject = 'a'; reason = 'r1' },
@@ -159,6 +174,26 @@ try {
         $dupFailed = $_.Exception.Message -like '*Duplicate skippedCommits*'
     }
     Assert-True $dupFailed 'Duplicate skippedCommits SHA must be rejected.'
+
+    $badAdaptedPolicy = [ordered]@{
+        schemaVersion  = 3
+        upstream       = $policyObj.upstream
+        adaptedPaths   = @(
+            [ordered]@{ path = 'src/App.vue'; reason = 'r1' },
+            [ordered]@{ path = 'src/App.vue'; reason = 'r2' }
+        )
+        excludedPaths  = @('public/*')
+        skippedCommits = @()
+    }
+    Write-FixtureFile $local 'docs/upstream/ownership.json' (ConvertTo-Json -InputObject $badAdaptedPolicy -Depth 10)
+    $dupAdaptedFailed = $false
+    try {
+        Read-ForkPolicy -Root $local | Out-Null
+    }
+    catch {
+        $dupAdaptedFailed = $_.Exception.Message -like '*Duplicate adaptedPaths*'
+    }
+    Assert-True $dupAdaptedFailed 'Duplicate adaptedPaths entry must be rejected.'
 }
 finally {
     Get-ChildItem -LiteralPath $fixture -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object {

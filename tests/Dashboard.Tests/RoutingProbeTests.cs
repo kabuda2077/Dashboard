@@ -102,6 +102,18 @@ public sealed class RoutingProbeTests
                   "chains": ["DIRECT"],
                   "rule": "GEOSITE",
                   "rulePayload": "cn"
+                },
+                {
+                  "metadata": { "host": "", "sniffHost": "www.aliyun.com", "sourceIP": "127.0.0.1", "sourcePort": "51236" },
+                  "chains": ["DIRECT"],
+                  "rule": "GEOSITE",
+                  "rulePayload": "cn"
+                },
+                {
+                  "metadata": { "host": "github.com", "sourceIP": "192.168.1.50", "sourcePort": "51237" },
+                  "chains": ["LAN-Bypass"],
+                  "rule": "MATCH",
+                  "rulePayload": ""
                 }
               ]
             }
@@ -117,6 +129,13 @@ public sealed class RoutingProbeTests
         Assert.NotNull(direct);
         Assert.Equal("DIRECT", direct.Outbound);
         Assert.Equal("GEOSITE (cn)", direct.Rule);
+
+        var sniffMatched = RoutingProbe.MatchConnectionBySourcePort(json, 51236, "www.aliyun.com");
+        Assert.NotNull(sniffMatched);
+        Assert.Equal("DIRECT", sniffMatched.Outbound);
+
+        var remoteSourceSkipped = RoutingProbe.MatchConnectionBySourcePort(json, 51237, "github.com");
+        Assert.Null(remoteSourceSkipped);
 
         var missing = RoutingProbe.MatchConnectionBySourcePort(json, 59999, "github.com");
         Assert.Null(missing);
@@ -224,6 +243,157 @@ public sealed class RoutingProbeTests
         {
             await serverCts.CancelAsync();
             try { await proxyTask; }
+            catch { }
+        }
+    }
+
+    [Fact]
+    public async Task ProbeTargetConfirmsFastClosingDomesticDirectAndSocks5TunnelWithFreshSnapshot()
+    {
+        using var temp = new TempTestDirectory("routing-domestic-socks5");
+        using var domesticCert = CreateSelfSignedCert("www.bilibili.com");
+        using var socksCert = CreateSelfSignedCert("www.aliyun.com");
+        using var httpProxyListener = new TcpListener(IPAddress.Loopback, 0);
+        using var socksListener = new TcpListener(IPAddress.Loopback, 0);
+        httpProxyListener.Start();
+        socksListener.Start();
+
+        var httpClientPort = 0;
+        var httpTunnelEstablished = 0;
+        var socksClientPort = 0;
+        var socksTunnelEstablished = 0;
+        using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        // Fast-closing domestic origin: keeps connection registered only while the probe holds TLS open,
+        // and drops immediately if any HTTP request is written.
+        var httpProxyTask = Task.Run(async () =>
+        {
+            using var client = await httpProxyListener.AcceptTcpClientAsync(serverCts.Token);
+            Volatile.Write(ref httpClientPort, ((IPEndPoint)client.Client.RemoteEndPoint!).Port);
+            var stream = client.GetStream();
+
+            var buf = new byte[1024];
+            var received = new StringBuilder();
+            while (!received.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+            {
+                var read = await stream.ReadAsync(buf, serverCts.Token);
+                if (read == 0) return;
+                received.Append(Encoding.ASCII.GetString(buf, 0, read));
+            }
+
+            await stream.WriteAsync("HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray(), serverCts.Token);
+            await stream.FlushAsync(serverCts.Token);
+
+            await using var ssl = new SslStream(stream, leaveInnerStreamOpen: true);
+            await ssl.AuthenticateAsServerAsync(domesticCert, clientCertificateRequired: false, checkCertificateRevocation: false);
+            Volatile.Write(ref httpTunnelEstablished, 1);
+
+            var reqBuf = new byte[512];
+            var n = await ssl.ReadAsync(reqBuf, serverCts.Token);
+            if (n > 0)
+            {
+                await ssl.WriteAsync("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), serverCts.Token);
+                Volatile.Write(ref httpTunnelEstablished, 0);
+            }
+        }, serverCts.Token);
+
+        // SOCKS5 tunnel server where /connections remains empty until the fallback HTTP HEAD arrives,
+        // exercising both the 250ms fallback trigger and SharedConnectionsSnapshot cache invalidation.
+        var socksTask = Task.Run(async () =>
+        {
+            using var client = await socksListener.AcceptTcpClientAsync(serverCts.Token);
+            Volatile.Write(ref socksClientPort, ((IPEndPoint)client.Client.RemoteEndPoint!).Port);
+            var stream = client.GetStream();
+
+            var greeting = new byte[3];
+            await stream.ReadExactlyAsync(greeting, serverCts.Token);
+            await stream.WriteAsync(new byte[] { 0x05, 0x00 }, serverCts.Token);
+
+            var head = new byte[5];
+            await stream.ReadExactlyAsync(head, serverCts.Token);
+            var rest = new byte[head[4] + 2];
+            await stream.ReadExactlyAsync(rest, serverCts.Token);
+
+            await stream.WriteAsync(new byte[] { 0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 80 }, serverCts.Token);
+            await stream.FlushAsync(serverCts.Token);
+
+            await using var ssl = new SslStream(stream, leaveInnerStreamOpen: true);
+            await ssl.AuthenticateAsServerAsync(socksCert, clientCertificateRequired: false, checkCertificateRevocation: false);
+
+            var reqBuf = new byte[512];
+            var n = await ssl.ReadAsync(reqBuf, serverCts.Token);
+            if (n > 0)
+            {
+                Volatile.Write(ref socksTunnelEstablished, 1);
+                await Task.Delay(TimeSpan.FromSeconds(2), serverCts.Token);
+            }
+        }, serverCts.Token);
+
+        try
+        {
+            var settings = new SettingsStore(temp.Path);
+            using var core = new CoreManager(settings, () => true);
+            var domesticThumbprint = domesticCert.Thumbprint;
+            var socksThumbprint = socksCert.Thumbprint;
+
+            using var mockApi = new HttpClient(new StubMessageHandler(_ =>
+            {
+                var items = new List<string>();
+                if (Volatile.Read(ref httpTunnelEstablished) == 1)
+                {
+                    var p = Volatile.Read(ref httpClientPort);
+                    items.Add($$"""{"metadata":{"host":"www.bilibili.com","sourceIP":"127.0.0.1","sourcePort":"{{p}}"},"chains":["DIRECT"],"rule":"GEOSITE","rulePayload":"cn"}""");
+                }
+
+                if (Volatile.Read(ref socksTunnelEstablished) == 1)
+                {
+                    var p = Volatile.Read(ref socksClientPort);
+                    items.Add($$"""{"metadata":{"host":"www.aliyun.com","sourceIP":"127.0.0.1","sourcePort":"{{p}}"},"chains":["DIRECT"],"rule":"GEOIP","rulePayload":"CN"}""");
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($$"""{"connections":[{{string.Join(',', items)}}]}""", Encoding.UTF8, "application/json")
+                };
+            }));
+
+            using var probe = new RoutingProbe(
+                settings,
+                core,
+                mockApi,
+                tlsCertValidator: (_, presented, _, _) =>
+                    presented is not null
+                    && (string.Equals(presented.GetCertHashString(), domesticThumbprint, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(presented.GetCertHashString(), socksThumbprint, StringComparison.OrdinalIgnoreCase)));
+
+            // Pre-populate SharedConnectionsSnapshot with an empty snapshot right before probing,
+            // verifying minFetchedAtTick rejects the stale empty snapshot.
+            var domesticResult = await probe.ProbeTargetDirectForTestAsync(
+                new ProxyInboundEndpoint(ProxyInboundKind.Http, "127.0.0.1", ((IPEndPoint)httpProxyListener.LocalEndpoint).Port),
+                "http://127.0.0.1:9090",
+                "",
+                new RoutingTargetSpec("bilibili", "www.bilibili.com", 443, "/robots.txt"),
+                CancellationToken.None);
+
+            Assert.Equal(RoutingProbe.StatusConfirmed, domesticResult.Status);
+            Assert.Equal("DIRECT", domesticResult.Outbound);
+            Assert.Equal("GEOSITE (cn)", domesticResult.Rule);
+
+            var socksResult = await probe.ProbeTargetDirectForTestAsync(
+                new ProxyInboundEndpoint(ProxyInboundKind.Socks5, "127.0.0.1", ((IPEndPoint)socksListener.LocalEndpoint).Port),
+                "http://127.0.0.1:9090",
+                "",
+                new RoutingTargetSpec("alibaba", "www.aliyun.com", 443, "/robots.txt"),
+                CancellationToken.None);
+
+            Assert.Equal(RoutingProbe.StatusConfirmed, socksResult.Status);
+            Assert.Equal("DIRECT", socksResult.Outbound);
+            Assert.Equal("GEOIP (CN)", socksResult.Rule);
+        }
+        finally
+        {
+            await serverCts.CancelAsync();
+            try { await Task.WhenAll(httpProxyTask, socksTask); }
             catch { }
         }
     }

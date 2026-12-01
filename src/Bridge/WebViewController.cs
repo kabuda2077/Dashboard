@@ -147,16 +147,26 @@ internal sealed class WebViewController : IDisposable
 
     public async Task SuspendAsync()
     {
-        var core = _webView?.CoreWebView2;
-        if (_suspended || core is null) return;
+        var webView = _webView;
+        var core = webView?.CoreWebView2;
+        if (_suspended || webView is null || webView.IsDisposed || core is null) return;
 
         var version = ++_suspendVersion;
+        if (webView.Visible)
+        {
+            webView.Visible = false;
+        }
+
         try
         {
             var suspended = await core.TrySuspendAsync();
             if (version != _suspendVersion || _disposed)
             {
                 if (suspended) core.Resume();
+                if (!_disposed && !webView.IsDisposed && !webView.Visible)
+                {
+                    webView.Visible = true;
+                }
                 return;
             }
 
@@ -173,7 +183,13 @@ internal sealed class WebViewController : IDisposable
     public void Resume()
     {
         _suspendVersion++;
-        var core = _webView?.CoreWebView2;
+        var webView = _webView;
+        if (webView is not null && !webView.IsDisposed && !webView.Visible)
+        {
+            webView.Visible = true;
+        }
+
+        var core = webView?.CoreWebView2;
         if (core is null || !_suspended) return;
 
         try
@@ -224,7 +240,7 @@ internal sealed class WebViewController : IDisposable
         }
     }
 
-    private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         var core = _webView?.CoreWebView2;
         if (core is null || !ReferenceEquals(sender, core)
@@ -234,7 +250,30 @@ internal sealed class WebViewController : IDisposable
             return;
         }
 
-        await _onWebMessage(e.WebMessageAsJson);
+        var rawJson = e.WebMessageAsJson;
+        if (_disposed || _hostContainer.IsDisposed || !_hostContainer.IsHandleCreated) return;
+
+        try
+        {
+            // Exit the COM WebMessageReceived callback before executing host UI/window actions.
+            _hostContainer.BeginInvoke(() => _ = DispatchWebMessageAsync(rawJson));
+        }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task DispatchWebMessageAsync(string rawJson)
+    {
+        if (_disposed) return;
+
+        try
+        {
+            await _onWebMessage(rawJson);
+        }
+        catch (Exception ex)
+        {
+            HostLogger.Error("webview", "Unhandled error while handling web message.", ex);
+        }
     }
 
     private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)

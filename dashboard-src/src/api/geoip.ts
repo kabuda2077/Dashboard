@@ -81,27 +81,6 @@ const getIPFromIPWhoisAPI = async (ip = '') => {
       }
 }
 
-const getIPFromIPapiisAPI = async (ip = '') => {
-  const response = await fetch('https://api.ipapi.is' + (ip ? `/?q=${ip}` : ''), {
-    cache: 'no-store',
-  })
-  ensureResponseOK(response, IP_INFO_API.IPAPI)
-
-  return (await response.json()) as
-    | {
-        ip: string
-        company_name: string | null
-        asn_num: number | null
-        asn_org: string | null
-        cc: string | null
-        lat: number | null
-        lon: number | null
-      }
-    | {
-        error: string
-      }
-}
-
 export const getIPInfo = async (ip = '', api: IP_INFO_API = IPInfoAPI.value): Promise<IPInfo> => {
   switch (api) {
     case IP_INFO_API.IPIP:
@@ -126,23 +105,6 @@ export const getIPInfo = async (ip = '', api: IP_INFO_API = IPInfoAPI.value): Pr
         organization: organizationParts.filter(Boolean).join(' '),
         latitude: null,
         longitude: null,
-      }
-    case IP_INFO_API.IPAPI:
-      const ipapi = await getIPFromIPapiisAPI(ip)
-
-      if ('error' in ipapi) {
-        throw new Error(`ipapi.is lookup failed: ${ipapi.error}`)
-      }
-
-      return {
-        ip: ipapi.ip,
-        country: ipapi.cc ?? '',
-        region: '',
-        city: '',
-        asn: ipapi.asn_num?.toString() ?? '',
-        organization: ipapi.asn_org ?? ipapi.company_name ?? '',
-        latitude: coordinate(ipapi.lat),
-        longitude: coordinate(ipapi.lon),
       }
     case IP_INFO_API.IPWHOIS:
       const ipwhois = await getIPFromIPWhoisAPI(ip)

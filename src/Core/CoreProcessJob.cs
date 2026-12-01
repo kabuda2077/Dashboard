@@ -8,7 +8,9 @@ namespace Dashboard.Core;
 internal sealed partial class CoreProcessJob : IDisposable
 {
     private const uint JobObjectLimitKillOnJobClose = 0x2000;
+    private const int JobObjectBasicProcessIdList = 3;
     private const int JobObjectExtendedLimitInformation = 9;
+    private const int ErrorMoreData = 234;
 
     private readonly SafeFileHandle _handle;
     private bool _disposed;
@@ -44,6 +46,76 @@ internal sealed partial class CoreProcessJob : IDisposable
         if (!AssignProcessToJobObject(_handle, process.SafeHandle))
         {
             throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+    }
+
+    public Process? FindRestartedCore(string executablePath, int previousPid)
+    {
+        if (_disposed || string.IsNullOrWhiteSpace(executablePath)) return null;
+
+        var fullTarget = Path.GetFullPath(executablePath);
+        foreach (var id in QueryProcessIds())
+        {
+            if (id == previousPid) continue;
+
+            Process process;
+            try { process = Process.GetProcessById(id); }
+            catch (ArgumentException) { continue; }
+
+            var retained = false;
+            try
+            {
+                if (!process.HasExited
+                    && string.Equals(process.MainModule?.FileName, fullTarget, StringComparison.OrdinalIgnoreCase))
+                {
+                    retained = true;
+                    return process;
+                }
+            }
+            catch (Win32Exception) { }
+            catch (InvalidOperationException) { }
+            finally
+            {
+                if (!retained) process.Dispose();
+            }
+        }
+
+        return null;
+    }
+
+    internal int[] QueryProcessIds()
+    {
+        if (_disposed) return [];
+
+        var capacity = 16;
+        while (true)
+        {
+            var size = 8 + capacity * IntPtr.Size;
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (!QueryInformationJobObject(_handle, JobObjectBasicProcessIdList, buffer, size, IntPtr.Zero))
+                {
+                    var error = Marshal.GetLastPInvokeError();
+                    if (error != ErrorMoreData) throw new Win32Exception(error);
+                    capacity = Math.Max(capacity * 2, Marshal.ReadInt32(buffer));
+                    continue;
+                }
+
+                var count = Marshal.ReadInt32(buffer, 4);
+                if (count <= 0) return [];
+                var ids = new int[count];
+                for (var i = 0; i < count; i++)
+                {
+                    ids[i] = checked((int)Marshal.ReadIntPtr(buffer, 8 + i * IntPtr.Size));
+                }
+
+                return ids;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
         }
     }
 
@@ -104,4 +176,13 @@ internal sealed partial class CoreProcessJob : IDisposable
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool AssignProcessToJobObject(SafeFileHandle hJob, SafeProcessHandle hProcess);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool QueryInformationJobObject(
+        SafeFileHandle hJob,
+        int jobObjectInformationClass,
+        IntPtr lpJobObjectInformation,
+        int cbJobObjectInformationLength,
+        IntPtr lpReturnLength);
 }

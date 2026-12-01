@@ -1,5 +1,7 @@
 import { getPublicIPInfo, type IPInfo } from '@/api/geoip'
-import { IP_INFO_API } from '@/constant'
+import { configs } from '@/assembly/config'
+import { proxyGroupList, proxyMap } from '@/assembly/proxies/state'
+import { GLOBAL, IP_INFO_API } from '@/constant'
 import {
   hostState,
   testManagedRouting,
@@ -121,6 +123,9 @@ export const exitIpState = reactive<{
   privacyMasked: false,
 })
 
+const EXIT_IP_AUTO_RETRY_DELAY_MS = 3_000
+const PATH_CHANGE_DEBOUNCE_MS = 300
+
 let lastLatencyBatchAt = 0
 let lastRoutingBatchAt = 0
 let lastExitIpBatchAt = 0
@@ -130,7 +135,15 @@ let routingBatchSeq = 0
 let domesticIpSeq = 0
 let internationalIpSeq = 0
 let corePageVisible = false
+let activeDiagnosticsTab: 'latency' | 'routing' = 'latency'
 let lastObservedEpoch = hostState.runtimeEpoch
+let lastObservedPathSignature = ''
+let internationalApiChanged = false
+let domesticAutoRetried = false
+let internationalAutoRetried = false
+let domesticRetryTimer: ReturnType<typeof setTimeout> | undefined
+let internationalRetryTimer: ReturnType<typeof setTimeout> | undefined
+let pathRefreshTimer: ReturnType<typeof setTimeout> | undefined
 
 export const isCoreApiReady = computed(
   () => hostState.coreStatus === 'running' && hostState.apiStatus === 'ready',
@@ -359,10 +372,65 @@ export const runRoutingTest = async (targetIds?: string[], manual = true) => {
   }
 }
 
+const clearChannelRetryTimer = (kind: 'domestic' | 'international', resetBudget: boolean) => {
+  if (kind === 'domestic') {
+    if (domesticRetryTimer !== undefined) {
+      clearTimeout(domesticRetryTimer)
+      domesticRetryTimer = undefined
+    }
+    if (resetBudget) domesticAutoRetried = false
+  } else {
+    if (internationalRetryTimer !== undefined) {
+      clearTimeout(internationalRetryTimer)
+      internationalRetryTimer = undefined
+    }
+    if (resetBudget) internationalAutoRetried = false
+  }
+}
+
+const clearAllExitIpRetryTimers = (resetBudget: boolean) => {
+  clearChannelRetryTimer('domestic', resetBudget)
+  clearChannelRetryTimer('international', resetBudget)
+}
+
+const getEffectiveInternationalApi = () =>
+  IPInfoAPI.value === IP_INFO_API.IPWHOIS ? IP_INFO_API.IPWHOIS : IP_INFO_API.IPSB
+
+const scheduleExitIpAutoRetry = (kind: 'domestic' | 'international', epochAtStart: number) => {
+  const alreadyRetried = kind === 'domestic' ? domesticAutoRetried : internationalAutoRetried
+  if (alreadyRetried) return
+
+  clearChannelRetryTimer(kind, false)
+  if (kind === 'domestic') domesticAutoRetried = true
+  else internationalAutoRetried = true
+
+  const timer = setTimeout(() => {
+    if (kind === 'domestic') domesticRetryTimer = undefined
+    else internationalRetryTimer = undefined
+
+    if (
+      hostState.runtimeEpoch !== epochAtStart ||
+      !corePageVisible ||
+      !isCoreApiReady.value ||
+      !autoIPCheck.value
+    ) {
+      return
+    }
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+
+    const api = kind === 'domestic' ? IP_INFO_API.IPIP : getEffectiveInternationalApi()
+    void fetchExitIpChannel(kind, api, epochAtStart, false)
+  }, EXIT_IP_AUTO_RETRY_DELAY_MS)
+
+  if (kind === 'domestic') domesticRetryTimer = timer
+  else internationalRetryTimer = timer
+}
+
 const fetchExitIpChannel = async (
   kind: 'domestic' | 'international',
   api: IP_INFO_API,
   epochAtStart: number,
+  allowAutoRetry = false,
 ) => {
   const channel = exitIpState[kind]
   const seq = kind === 'domestic' ? ++domesticIpSeq : ++internationalIpSeq
@@ -370,6 +438,7 @@ const fetchExitIpChannel = async (
     (kind === 'domestic' ? domesticIpSeq : internationalIpSeq) === seq &&
     hostState.runtimeEpoch === epochAtStart
 
+  clearChannelRetryTimer(kind, false)
   channel.loading = true
   channel.service = api
 
@@ -382,12 +451,17 @@ const fetchExitIpChannel = async (
     channel.status = 'ok'
     channel.error = ''
     channel.updatedAt = Date.now()
+    if (kind === 'domestic') domesticAutoRetried = false
+    else internationalAutoRetried = false
   } catch (err) {
     if (!isCurrent()) {
       return
     }
     channel.status = 'error'
     channel.error = err instanceof Error ? err.message : String(err)
+    if (allowAutoRetry) {
+      scheduleExitIpAutoRetry(kind, epochAtStart)
+    }
   } finally {
     if (isCurrent()) {
       channel.loading = false
@@ -400,16 +474,29 @@ export const runExitIpCheck = async (manual = true) => {
 
   const now = Date.now()
   if (!manual && now - lastExitIpBatchAt < EXIT_IP_AUTO_COOLDOWN_MS) {
+    if (internationalApiChanged) {
+      internationalApiChanged = false
+      clearChannelRetryTimer('international', true)
+      await fetchExitIpChannel(
+        'international',
+        getEffectiveInternationalApi(),
+        hostState.runtimeEpoch,
+        true,
+      )
+    }
     return
   }
 
   lastExitIpBatchAt = now
+  internationalApiChanged = false
+  clearAllExitIpRetryTimers(true)
+
   const epochAtStart = hostState.runtimeEpoch
-  const intlService = IPInfoAPI.value === IP_INFO_API.IPIP ? IP_INFO_API.IPSB : IPInfoAPI.value
+  const intlService = getEffectiveInternationalApi()
 
   await Promise.all([
-    fetchExitIpChannel('domestic', IP_INFO_API.IPIP, epochAtStart),
-    fetchExitIpChannel('international', intlService, epochAtStart),
+    fetchExitIpChannel('domestic', IP_INFO_API.IPIP, epochAtStart, !manual),
+    fetchExitIpChannel('international', intlService, epochAtStart, !manual),
   ])
 }
 
@@ -418,6 +505,12 @@ export const toggleExitIpPrivacy = () => {
 }
 
 export const resetDiagnosticsForEpochChange = () => {
+  if (pathRefreshTimer !== undefined) {
+    clearTimeout(pathRefreshTimer)
+    pathRefreshTimer = undefined
+  }
+  clearAllExitIpRetryTimers(true)
+
   for (const controller of latencyRunControllers.values()) {
     controller.abort()
   }
@@ -429,6 +522,8 @@ export const resetDiagnosticsForEpochChange = () => {
   lastLatencyBatchAt = 0
   lastRoutingBatchAt = 0
   lastExitIpBatchAt = 0
+  lastObservedPathSignature = ''
+  internationalApiChanged = false
   routingOverallStatus.value = null
 
   for (const target of LATENCY_TARGETS) {
@@ -467,7 +562,7 @@ export const resetDiagnosticsForEpochChange = () => {
   Object.assign(exitIpState.international, {
     status: 'idle',
     loading: false,
-    service: IPInfoAPI.value === IP_INFO_API.IPIP ? IP_INFO_API.IPSB : IPInfoAPI.value,
+    service: getEffectiveInternationalApi(),
     info: null,
     error: '',
     updatedAt: null,
@@ -479,13 +574,24 @@ export const triggerAutoDiagnosticsIfEligible = () => {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
 
   if (autoConnectionCheck.value) {
-    void runLatencyTest(undefined, false)
+    if (activeDiagnosticsTab === 'latency') {
+      void runLatencyTest(undefined, false)
+    } else {
+      void runRoutingTest(undefined, false)
+    }
   }
-
-  void runRoutingTest(undefined, false)
 
   if (autoIPCheck.value) {
     void runExitIpCheck(false)
+  } else if (internationalApiChanged && exitIpState.international.status !== 'idle') {
+    internationalApiChanged = false
+    clearChannelRetryTimer('international', true)
+    void fetchExitIpChannel(
+      'international',
+      getEffectiveInternationalApi(),
+      hostState.runtimeEpoch,
+      false,
+    )
   }
 }
 
@@ -494,6 +600,71 @@ export const setCoreDiagnosticsVisible = (visible: boolean) => {
   if (visible) {
     triggerAutoDiagnosticsIfEligible()
   }
+}
+
+export const setCoreDiagnosticsTab = (tab: 'latency' | 'routing') => {
+  activeDiagnosticsTab = tab
+  if (corePageVisible) {
+    triggerAutoDiagnosticsIfEligible()
+  }
+}
+
+const invalidateRoutingAndExitIp = () => {
+  clearAllExitIpRetryTimers(true)
+  lastRoutingBatchAt = 0
+  lastExitIpBatchAt = 0
+
+  if (pathRefreshTimer !== undefined) {
+    clearTimeout(pathRefreshTimer)
+    pathRefreshTimer = undefined
+  }
+
+  if (!corePageVisible || !isCoreApiReady.value) return
+  pathRefreshTimer = setTimeout(() => {
+    pathRefreshTimer = undefined
+    triggerAutoDiagnosticsIfEligible()
+  }, PATH_CHANGE_DEBOUNCE_MS)
+}
+
+const networkPathSignature = computed(() => {
+  if (!isCoreApiReady.value) return ''
+  const mode = configs.value?.mode ?? ''
+  const proxies = proxyMap.value
+  const proxyKeys = Object.keys(proxies)
+  if (!mode || proxyKeys.length === 0) return ''
+
+  const groupNames = new Set(proxyGroupList.value)
+  if (proxies[GLOBAL]) groupNames.add(GLOBAL)
+
+  const selections = [...groupNames]
+    .sort()
+    .map((name) => `${name}=${proxies[name]?.now ?? ''}`)
+    .join(',')
+  const tun = configs.value?.tun?.enable ? '1' : '0'
+  return `mode=${mode}|tun=${tun}|${selections}`
+})
+
+watch(networkPathSignature, (next) => {
+  if (!next) {
+    lastObservedPathSignature = ''
+    return
+  }
+  if (!lastObservedPathSignature) {
+    lastObservedPathSignature = next
+    return
+  }
+  if (next !== lastObservedPathSignature) {
+    lastObservedPathSignature = next
+    invalidateRoutingAndExitIp()
+  }
+})
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    if (isCoreApiReady.value) {
+      invalidateRoutingAndExitIp()
+    }
+  })
 }
 
 watch(
@@ -512,10 +683,18 @@ watch(isCoreApiReady, (ready) => {
   }
 })
 
-watch(IPInfoAPI, (nextApi) => {
-  const effective = nextApi === IP_INFO_API.IPIP ? IP_INFO_API.IPSB : nextApi
+watch(IPInfoAPI, () => {
+  const effective = getEffectiveInternationalApi()
   exitIpState.international.service = effective
-  if (corePageVisible && isCoreApiReady.value && exitIpState.international.status !== 'idle') {
-    void fetchExitIpChannel('international', effective, hostState.runtimeEpoch)
+  clearChannelRetryTimer('international', true)
+  internationalApiChanged = true
+
+  if (
+    corePageVisible &&
+    isCoreApiReady.value &&
+    (autoIPCheck.value || exitIpState.international.status !== 'idle')
+  ) {
+    internationalApiChanged = false
+    void fetchExitIpChannel('international', effective, hostState.runtimeEpoch, autoIPCheck.value)
   }
 })

@@ -62,6 +62,11 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         section: 'settingsSectionCoreOperations',
       },
       {
+        key: `${SETTINGS_MENU_KEY.backend}.upgradeCore`,
+        label: 'upgradeCore',
+        section: 'settingsSectionCoreOperations',
+      },
+      {
         key: `${SETTINGS_MENU_KEY.backend}.flushSmartWeights`,
         label: 'flushSmartWeights',
         section: 'settingsSectionCoreOperations',

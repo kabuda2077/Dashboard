@@ -1,311 +1,439 @@
 <template>
-  <div class="desktop-core-page mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 pb-8">
-    <section class="card bg-base-100 border-base-300/60 border shadow-xs">
-      <div class="card-body gap-4 p-5">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 class="text-lg font-semibold">{{ $t('desktop.coreTitle') }}</h1>
-            <p class="text-base-content/60 text-xs">{{ $t('desktop.coreSubtitle') }}</p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
+  <div class="desktop-core-page h-full overflow-y-auto">
+    <!-- Differentiated Sticky Core Topbar -->
+    <div
+      class="sticky top-0 z-30 grid grid-cols-1 items-center gap-3 px-3 py-3 lg:grid-cols-2"
+      data-window-drag
+    >
+      <div class="flex min-w-0 items-center gap-2 pr-[9.25rem] lg:pr-0">
+        <!-- External Status Dot (outside status box) -->
+        <span
+          class="mr-0.5 ml-1 h-2.5 w-2.5 shrink-0 rounded-full transition-all"
+          :class="externalDotClass"
+          :title="`${hostState.activeCore} · ${statusLabel}`"
+        />
+
+        <!-- Widened Read-Only Status Box -->
+        <div class="desktop-core-status-box text-sm">
+          <div class="flex min-w-0 items-center gap-1.5 overflow-hidden">
+            <span class="shrink-0 font-medium">{{ hostState.activeCore }}</span>
             <span
-              class="badge gap-1.5"
-              :class="statusBadgeClass"
+              v-if="hostState.coreStatus !== 'running'"
+              class="text-base-content/60 shrink-0 text-xs"
             >
-              <span class="h-2 w-2 rounded-full bg-current" />
               {{ statusLabel }}
             </span>
             <span
-              class="badge badge-outline text-xs"
-              :class="apiBadgeClass"
+              v-if="effectiveTunEnabled !== null"
+              class="text-base-content/55 hidden truncate text-xs sm:inline"
+              :title="
+                hostState.activeCore === 'sing-box'
+                  ? `${$t('desktop.tunStatus')} · ${$t('desktop.readOnly')}`
+                  : $t('desktop.tunStatus')
+              "
             >
-              {{ apiStatusLabel }}
+              · TUN {{ tunStatusLabel }}
             </span>
             <span
-              v-if="hostState.coreVersion"
-              class="badge badge-ghost font-mono text-xs"
+              v-if="apiWarningLabel"
+              class="text-warning hidden truncate text-xs sm:inline"
+              :title="apiWarningLabel"
             >
-              {{ hostState.coreVersion }}
+              · {{ apiWarningLabel }}
             </span>
+          </div>
+          <div
+            v-if="hostState.coreVersion || hostState.processId"
+            class="text-base-content/55 flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums"
+            :title="hostState.processId ? `PID ${hostState.processId}` : undefined"
+          >
+            <span v-if="hostState.coreVersion">{{ hostState.coreVersion }}</span>
             <span
               v-if="hostState.processId"
-              class="badge badge-ghost font-mono text-xs"
+              class="hidden 2xl:inline"
             >
               PID {{ hostState.processId }}
             </span>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="join">
-            <button
-              type="button"
-              class="btn btn-sm join-item"
-              :class="hostState.activeCore === 'mihomo' ? 'btn-primary' : 'btn-ghost'"
-              :disabled="busy"
-              @click="onSwitchCore('mihomo')"
-            >
-              mihomo
-            </button>
-            <button
-              type="button"
-              class="btn btn-sm join-item"
-              :class="hostState.activeCore === 'sing-box' ? 'btn-primary' : 'btn-ghost'"
-              :disabled="busy"
-              @click="onSwitchCore('sing-box')"
-            >
-              sing-box
-            </button>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2">
-            <button
-              v-if="!isRunning"
-              type="button"
-              class="btn btn-primary btn-sm"
-              :disabled="busy"
-              @click="onStart"
-            >
-              <PlayIcon class="h-4 w-4" />
-              {{ $t('desktop.startCore') }}
-            </button>
-            <template v-else>
-              <button
-                type="button"
-                class="btn btn-sm"
-                :disabled="busy"
-                @click="onRestart"
-              >
-                <ArrowPathIcon class="h-4 w-4" />
-                {{ $t('desktop.restartCore') }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-error btn-soft btn-sm"
-                :disabled="busy"
-                @click="onStop"
-              >
-                <StopIcon class="h-4 w-4" />
-                {{ $t('desktop.stopCore') }}
-              </button>
-            </template>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <NetworkDiagnostics />
-
-    <section class="card bg-base-100 border-base-300/60 border shadow-xs">
-      <div class="card-body gap-4 p-5">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold">
-            {{ $t('desktop.pathsTitle') }} ({{ hostState.activeCore }})
-          </h2>
+        <!-- Side-by-Side Borderless Core Actions -->
+        <div class="flex shrink-0 items-center gap-1.5">
           <button
+            v-if="isRunning && hostState.activeCore === 'mihomo'"
             type="button"
-            class="btn btn-sm btn-primary btn-soft"
-            :disabled="busy || !pathsDirty"
-            @click="onSavePaths"
+            class="desktop-core-action-btn"
+            :disabled="!canReloadConfig"
+            :title="reloadConfigTooltip"
+            @click="onReloadConfig"
           >
-            {{ $t('desktop.savePaths') }}
-          </button>
-        </div>
-
-        <div class="grid gap-3">
-          <label class="flex flex-col gap-1.5">
-            <span class="text-base-content/70 text-xs font-medium">
-              {{ $t('desktop.exePath') }}
-            </span>
-            <div class="flex gap-2">
-              <input
-                v-model="exePathInput"
-                type="text"
-                class="input input-sm input-bordered flex-1 font-mono text-xs"
-                placeholder="C:\path\to\mihomo.exe"
-              />
-              <button
-                type="button"
-                class="btn btn-sm"
-                :disabled="busy"
-                @click="onBrowse('exe')"
-              >
-                {{ $t('desktop.browse') }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                :disabled="!exePathInput"
-                @click="onOpenLocation('exe')"
-              >
-                <FolderOpenIcon class="h-4 w-4" />
-                {{ $t('desktop.openLocation') }}
-              </button>
-            </div>
-          </label>
-
-          <label class="flex flex-col gap-1.5">
-            <span class="text-base-content/70 text-xs font-medium">
-              {{ $t('desktop.configPath') }}
-            </span>
-            <div class="flex gap-2">
-              <input
-                v-model="configPathInput"
-                type="text"
-                class="input input-sm input-bordered flex-1 font-mono text-xs"
-                :placeholder="
-                  hostState.activeCore === 'sing-box'
-                    ? 'C:\\path\\to\\config.json'
-                    : 'C:\\path\\to\\config.yaml'
-                "
-              />
-              <button
-                type="button"
-                class="btn btn-sm"
-                :disabled="busy"
-                @click="onBrowse('config')"
-              >
-                {{ $t('desktop.browse') }}
-              </button>
-              <button
-                type="button"
-                class="btn btn-sm btn-ghost"
-                :disabled="!configPathInput"
-                @click="onOpenLocation('config')"
-              >
-                <FolderOpenIcon class="h-4 w-4" />
-                {{ $t('desktop.openLocation') }}
-              </button>
-            </div>
-          </label>
-        </div>
-      </div>
-    </section>
-
-    <div class="grid gap-4 md:grid-cols-2">
-      <section class="card bg-base-100 border-base-300/60 border shadow-xs">
-        <div class="card-body gap-3 p-5">
-          <h2 class="text-sm font-semibold">{{ $t('desktop.parsedConfigTitle') }}</h2>
-
-          <div class="flex items-center justify-between gap-2 text-sm">
-            <span class="text-base-content/70">{{ $t('desktop.parsedApiUrl') }}</span>
-            <span class="font-mono text-xs">
-              {{ hostState.apiUrl || $t('desktop.notConfigured') }}
-            </span>
-          </div>
-
-          <div class="flex items-center justify-between gap-2 text-sm">
-            <span class="text-base-content/70">{{ $t('desktop.parsedSecret') }}</span>
-            <span class="badge badge-sm badge-ghost">
-              {{ hostState.secret ? $t('desktop.secretSet') : $t('desktop.secretEmpty') }}
-            </span>
-          </div>
-
-          <div class="flex items-center justify-between gap-2 text-sm">
-            <span class="text-base-content/70">{{ $t('desktop.parsedTun') }}</span>
             <span
-              class="badge badge-sm"
-              :class="hostState.tunEnabled === true ? 'badge-success badge-soft' : 'badge-ghost'"
-            >
-              {{
-                hostState.tunEnabled === true
-                  ? $t('desktop.tunEnabled')
-                  : hostState.tunEnabled === false
-                    ? $t('desktop.tunDisabled')
-                    : $t('desktop.tunUnknown')
-              }}
-            </span>
-          </div>
+              v-if="reloadingConfig"
+              class="loading loading-spinner h-3.5 w-3.5"
+            />
+            <CpuChipIcon
+              v-else
+              class="h-3.5 w-3.5"
+            />
+            <span>{{ $t('desktop.reloadShort') }}</span>
+          </button>
 
           <div
-            v-if="hostState.configError"
-            class="bg-warning/10 text-warning rounded-lg px-3 py-2 text-xs"
+            ref="switcherRef"
+            class="relative shrink-0"
           >
-            {{ $t(configErrorKey) }}
+            <button
+              type="button"
+              class="desktop-core-action-btn"
+              :disabled="busy"
+              :title="$t('desktop.switchCoreTooltip')"
+              @click="toggleSwitchConfirm"
+            >
+              <ArrowsRightLeftIcon class="h-3.5 w-3.5" />
+              <span>{{ $t('desktop.switchCore') }}</span>
+            </button>
+
+            <div
+              v-if="switchConfirmOpen"
+              data-no-drag
+              class="border-base-content/15 bg-base-100 absolute top-full right-0 z-50 mt-1.5 w-60 rounded-xl border p-3 text-xs shadow-lg sm:right-auto sm:left-0"
+            >
+              <div class="text-base-content/85 leading-5">
+                {{
+                  isRunning
+                    ? $t('desktop.switchCoreConfirm', {
+                        current: hostState.activeCore,
+                        target: otherCore,
+                      })
+                    : $t('desktop.switchCoreStoppedConfirm', {
+                        target: otherCore,
+                      })
+                }}
+              </div>
+              <div class="mt-2.5 flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  class="text-base-content/60 hover:bg-base-200/70 hover:text-base-content cursor-pointer rounded-md px-2.5 py-1 text-xs transition-colors"
+                  @click="closeSwitchConfirm"
+                >
+                  {{ $t('desktop.cancelAction') }}
+                </button>
+                <button
+                  type="button"
+                  class="bg-primary text-primary-content cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium"
+                  :disabled="busy"
+                  @click="confirmCoreSwitch"
+                >
+                  {{ $t('desktop.confirmSwitch') }}
+                </button>
+              </div>
+            </div>
           </div>
+
+          <button
+            v-if="!isRunning"
+            type="button"
+            class="desktop-core-action-btn desktop-core-action-start"
+            :disabled="busy"
+            @click="onStart"
+          >
+            <PlayIcon class="h-3.5 w-3.5" />
+            <span>{{ $t('desktop.startShort') }}</span>
+          </button>
+          <template v-else>
+            <button
+              type="button"
+              class="desktop-core-action-btn"
+              :disabled="busy"
+              @click="onRestart"
+            >
+              <ArrowPathIcon class="h-3.5 w-3.5" />
+              <span>{{ $t('desktop.restartShort') }}</span>
+            </button>
+            <button
+              type="button"
+              class="desktop-core-action-btn desktop-core-action-stop"
+              :disabled="busy"
+              @click="onStop"
+            >
+              <StopIcon class="h-3.5 w-3.5" />
+              <span>{{ $t('desktop.stopShort') }}</span>
+            </button>
+          </template>
         </div>
-      </section>
+      </div>
 
-      <section class="card bg-base-100 border-base-300/60 border shadow-xs">
-        <div class="card-body gap-3 p-5">
-          <h2 class="text-sm font-semibold">{{ $t('desktop.desktopOptionsTitle') }}</h2>
-
-          <label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
-            <span class="flex items-center gap-2">
-              <span>{{ $t('desktop.autoStart') }}</span>
-              <span
-                v-if="hostState.autoStartUpdating || autoStartPending"
-                class="text-base-content/60 text-xs"
-              >
-                {{ $t('desktop.autoStartUpdating') }}
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              class="toggle toggle-sm"
-              :checked="hostState.autoStart"
-              :disabled="hostState.autoStartUpdating || autoStartPending"
-              @change="onToggleAutoStart($event)"
-            />
-          </label>
-
-          <label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
-            <span>{{ $t('desktop.startCoreOnLaunch') }}</span>
-            <input
-              type="checkbox"
-              class="toggle toggle-sm"
-              :checked="hostState.startCoreOnLaunch"
-              @change="
-                onToggleOption('startCoreOnLaunch', ($event.target as HTMLInputElement).checked)
-              "
-            />
-          </label>
-
-          <label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
-            <span>{{ $t('desktop.closeToTray') }}</span>
-            <input
-              type="checkbox"
-              class="toggle toggle-sm"
-              :checked="hostState.closeToTray"
-              @change="onToggleOption('closeToTray', ($event.target as HTMLInputElement).checked)"
-            />
-          </label>
-        </div>
-      </section>
+      <div class="hidden h-9 items-center pr-[9.25rem] lg:flex" />
     </div>
 
-    <section class="card bg-base-100 border-base-300/60 border shadow-xs">
-      <div class="card-body gap-3 p-5">
-        <div class="flex items-center justify-between">
-          <h2 class="text-sm font-semibold">{{ $t('desktop.coreLogsTitle') }}</h2>
-          <button
-            type="button"
-            class="btn btn-xs btn-ghost"
-            :disabled="!hostState.logs"
-            @click="clearManagedCoreLogs"
-          >
-            {{ $t('desktop.clearLogs') }}
-          </button>
-        </div>
-        <pre
-          ref="logsEl"
-          class="bg-base-200/80 text-base-content/85 h-64 overflow-auto rounded-lg p-3 font-mono text-xs leading-5 whitespace-pre-wrap"
-          >{{ hostState.logs || $t('desktop.noLogsYet') }}</pre>
+    <!-- 3-Row Full-Width Content -->
+    <div class="flex flex-col gap-4 px-3 pt-1 pb-6 text-sm">
+      <!-- Row 1: Core Config + Desktop Behavior -->
+      <div class="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
+        <!-- Left Section: Core Config -->
+        <section class="flex min-w-0 flex-col">
+          <div class="desktop-section-header">
+            <span class="desktop-section-title">
+              {{ $t('desktop.coreConfigTitle') }}
+            </span>
+            <button
+              v-if="pathsDirty"
+              type="button"
+              class="btn btn-primary btn-xs font-normal"
+              :disabled="busy"
+              @click="onSavePaths"
+            >
+              {{ $t('desktop.saveChanges') }}
+            </button>
+          </div>
+
+          <div class="bg-base-100 flex flex-1 flex-col overflow-hidden rounded-xl">
+            <div class="setting-item flex-col items-stretch! sm:flex-row sm:items-center!">
+              <span class="w-20 shrink-0 text-sm">
+                {{ $t('desktop.coreProgram') }}
+              </span>
+              <div class="flex min-w-0 flex-1 items-center gap-2">
+                <input
+                  v-model="exePathInput"
+                  type="text"
+                  class="input input-sm min-w-0 flex-1 font-mono text-sm"
+                  :placeholder="
+                    hostState.activeCore === 'sing-box'
+                      ? 'C:\\path\\to\\sing-box.exe'
+                      : 'C:\\path\\to\\mihomo.exe'
+                  "
+                />
+                <button
+                  type="button"
+                  class="btn btn-sm shrink-0 font-normal"
+                  :disabled="busy"
+                  @click="onBrowse('exe')"
+                >
+                  {{ $t('desktop.choose') }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm shrink-0 font-normal"
+                  :disabled="!exePathInput"
+                  @click="onOpenLocation('exe')"
+                >
+                  {{ $t('desktop.location') }}
+                </button>
+              </div>
+            </div>
+
+            <div class="setting-item flex-col items-stretch! sm:flex-row sm:items-center!">
+              <span class="w-20 shrink-0 text-sm">
+                {{ $t('desktop.coreConfigFile') }}
+              </span>
+              <div class="flex min-w-0 flex-1 items-center gap-2">
+                <input
+                  v-model="configPathInput"
+                  type="text"
+                  class="input input-sm min-w-0 flex-1 font-mono text-sm"
+                  :placeholder="
+                    hostState.activeCore === 'sing-box'
+                      ? 'C:\\path\\to\\config.json'
+                      : 'C:\\path\\to\\config.yaml'
+                  "
+                />
+                <button
+                  type="button"
+                  class="btn btn-sm shrink-0 font-normal"
+                  :disabled="busy"
+                  @click="onBrowse('config')"
+                >
+                  {{ $t('desktop.choose') }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm shrink-0 font-normal"
+                  :disabled="!configPathInput"
+                  @click="onOpenLocation('config')"
+                >
+                  {{ $t('desktop.location') }}
+                </button>
+              </div>
+            </div>
+
+            <div
+              v-if="hostState.configError"
+              class="setting-item bg-warning/10 text-warning min-h-0 py-2 text-xs"
+            >
+              {{ $t(configErrorKey) }}
+            </div>
+
+            <div class="setting-item flex-col items-stretch! sm:flex-row sm:items-center!">
+              <span class="w-20 shrink-0 text-sm">
+                {{ $t('desktop.apiController') }}
+              </span>
+              <button
+                type="button"
+                class="input input-sm flex min-w-0 flex-1 items-center gap-2 bg-[var(--desktop-inner-surface)] text-left transition-colors"
+                :class="
+                  hostState.apiUrl
+                    ? 'cursor-pointer hover:bg-[var(--desktop-inner-surface-hover)]'
+                    : 'cursor-default'
+                "
+                :disabled="!hostState.apiUrl"
+                :title="hostState.apiUrl ? $t('desktop.apiCopyTip') : undefined"
+                @click="copyApiUrl"
+              >
+                <span
+                  class="min-w-0 flex-1 truncate font-mono text-sm tabular-nums"
+                  :class="hostState.apiUrl ? '' : 'text-base-content/45'"
+                >
+                  {{ formattedApiHost || $t('desktop.notConfigured') }}
+                </span>
+                <span
+                  class="shrink-0 text-xs select-none"
+                  :class="
+                    hostState.apiStatus === 'unauthorized' ? 'text-warning' : 'text-base-content/45'
+                  "
+                >
+                  {{ apiSecretInlineLabel }}
+                </span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right Section: Desktop Behavior -->
+        <section class="flex min-w-0 flex-col">
+          <div class="desktop-section-header">
+            <span class="desktop-section-title">
+              {{ $t('desktop.desktopBehaviorTitle') }}
+            </span>
+          </div>
+
+          <div class="bg-base-100 flex flex-1 flex-col overflow-hidden rounded-xl">
+            <label class="setting-item cursor-pointer">
+              <div class="setting-item-label flex items-center gap-2">
+                <span>{{ $t('desktop.autoStartTitle') }}</span>
+                <span
+                  v-if="hostState.autoStartUpdating || autoStartPending"
+                  class="text-base-content/45 text-xs"
+                >
+                  {{ $t('desktop.autoStartUpdating') }}
+                </span>
+              </div>
+              <input
+                type="checkbox"
+                class="toggle shrink-0"
+                :checked="hostState.autoStart"
+                :disabled="hostState.autoStartUpdating || autoStartPending"
+                @change="onToggleAutoStart($event)"
+              />
+            </label>
+
+            <label class="setting-item cursor-pointer">
+              <div class="setting-item-label">
+                {{ $t('desktop.startCoreOnLaunchTitle') }}
+              </div>
+              <input
+                type="checkbox"
+                class="toggle shrink-0"
+                :checked="hostState.startCoreOnLaunch"
+                @change="
+                  onToggleOption('startCoreOnLaunch', ($event.target as HTMLInputElement).checked)
+                "
+              />
+            </label>
+
+            <label class="setting-item cursor-pointer">
+              <div class="setting-item-label">
+                {{ $t('desktop.closeToTrayTitle') }}
+              </div>
+              <input
+                type="checkbox"
+                class="toggle shrink-0"
+                :checked="hostState.closeToTray"
+                @change="onToggleOption('closeToTray', ($event.target as HTMLInputElement).checked)"
+              />
+            </label>
+          </div>
+        </section>
       </div>
-    </section>
+
+      <!-- Row 2: Left (Core Upgrade + Current Downloads) + Right (Core Output aligned to left height) -->
+      <div class="grid grid-cols-1 items-stretch gap-3 lg:grid-cols-2">
+        <div class="flex min-w-0 flex-col gap-4">
+          <CoreUpgradeCard
+            :busy="busy"
+            :paths-dirty="pathsDirty"
+            @upgrade="onUpgradeCore"
+            @check="onCheckCoreUpdate"
+          />
+          <TopDownloadConnections class="flex-1" />
+        </div>
+
+        <section class="flex min-w-0 flex-col">
+          <div class="desktop-section-header">
+            <span class="desktop-section-title">
+              {{ $t('desktop.coreOutputTitle') }}
+            </span>
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="desktop-icon-mini"
+                :disabled="!hostState.logs"
+                :title="$t('desktop.copyLogs')"
+                :aria-label="$t('desktop.copyLogs')"
+                @click="copyLogs"
+              >
+                <ClipboardDocumentIcon class="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                class="desktop-icon-mini"
+                :disabled="!hostState.logs"
+                :title="$t('desktop.clearLogs')"
+                :aria-label="$t('desktop.clearLogs')"
+                @click="clearManagedCoreLogs"
+              >
+                <TrashIcon class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-base-100 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl p-2">
+            <pre
+              ref="logsEl"
+              class="desktop-bento-tile text-base-content/85 h-[240px] flex-1 overflow-auto p-3 font-mono text-xs leading-5 whitespace-pre-wrap lg:h-0 lg:min-h-[300px]"
+              >{{ hostState.logs || $t('desktop.noLogsYet') }}</pre>
+          </div>
+        </section>
+      </div>
+
+      <!-- Row 3: Network Diagnostics -->
+      <NetworkDiagnostics />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { configs, fetchConfigs, reloadConfigs } from '@/assembly/config'
 import { showNotification } from '@/helper/notification'
-import { ArrowPathIcon, FolderOpenIcon, PlayIcon, StopIcon } from '@heroicons/vue/24/outline'
-import { computed, nextTick, ref, watch } from 'vue'
+import { notifyRequestError } from '@/helper/request-error'
+import {
+  ArrowPathIcon,
+  ArrowsRightLeftIcon,
+  ClipboardDocumentIcon,
+  CpuChipIcon,
+  PlayIcon,
+  StopIcon,
+  TrashIcon,
+} from '@heroicons/vue/24/outline'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import CoreUpgradeCard from './CoreUpgradeCard.vue'
 import NetworkDiagnostics from './diagnostics/NetworkDiagnostics.vue'
 import {
+  checkManagedCoreUpdate,
   chooseManagedFile,
   clearManagedCoreLogs,
   hostState,
+  openCoreRelease,
   openManagedLocation,
   restartManagedCore,
   saveCoreProfile,
@@ -313,16 +441,27 @@ import {
   startManagedCore,
   stopManagedCore,
   switchManagedCore,
+  upgradeManagedCore,
   type ManagedCoreKind,
 } from './hostBridge'
 import { notifyHostError } from './hostNotice'
+import TopDownloadConnections from './TopDownloadConnections.vue'
 
 const { t } = useI18n()
-const busy = ref(false)
+
+const localBusy = ref(false)
+const busy = computed(() => localBusy.value || hostState.coreUpgrading)
+const reloadingConfig = ref(false)
 const autoStartPending = ref(false)
 const exePathInput = ref('')
 const configPathInput = ref('')
 const logsEl = ref<HTMLPreElement>()
+const switcherRef = ref<HTMLElement>()
+const switchConfirmOpen = ref(false)
+
+const otherCore = computed<ManagedCoreKind>(() =>
+  hostState.activeCore === 'sing-box' ? 'mihomo' : 'sing-box',
+)
 
 const activeProfile = computed(() =>
   hostState.activeCore === 'sing-box' ? hostState.singBox : hostState.mihomo,
@@ -349,6 +488,39 @@ watch(
   },
 )
 
+const closeSwitchConfirm = () => {
+  switchConfirmOpen.value = false
+}
+
+watch([() => hostState.runtimeEpoch, () => hostState.activeCore], () => {
+  closeSwitchConfirm()
+})
+
+const onWindowMouseDown = (event: MouseEvent) => {
+  if (!switchConfirmOpen.value) return
+  if (switcherRef.value && switcherRef.value.contains(event.target as Node)) return
+  closeSwitchConfirm()
+}
+
+const onWindowKeydown = (event: KeyboardEvent) => {
+  if (event.key === 'Escape' && switchConfirmOpen.value) {
+    closeSwitchConfirm()
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('mousedown', onWindowMouseDown, true)
+  window.addEventListener('keydown', onWindowKeydown)
+  if (hostState.coreStatus === 'running' && hostState.apiStatus === 'ready') {
+    void checkManagedCoreUpdate(false)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('mousedown', onWindowMouseDown, true)
+  window.removeEventListener('keydown', onWindowKeydown)
+})
+
 const pathsDirty = computed(
   () =>
     exePathInput.value !== activeProfile.value.exePath ||
@@ -372,45 +544,52 @@ const statusLabel = computed(() => {
   }
 })
 
-const statusBadgeClass = computed(() => {
-  switch (hostState.coreStatus) {
-    case 'running':
-      return 'badge-success badge-soft'
-    case 'starting':
-    case 'stopping':
-      return 'badge-warning badge-soft'
-    default:
-      return 'badge-ghost'
-  }
+const apiWarningLabel = computed(() => {
+  if (!isRunning.value) return ''
+  if (hostState.apiStatus === 'unauthorized') return t('desktop.apiUnauthorized')
+  if (hostState.apiStatus === 'unreachable') return t('desktop.apiUnreachable')
+  return ''
 })
 
-const apiStatusLabel = computed(() => {
-  switch (hostState.apiStatus) {
-    case 'ready':
-      return t('desktop.apiReady')
-    case 'probing':
-      return t('desktop.apiProbing')
-    case 'unauthorized':
-      return t('desktop.apiUnauthorized')
-    case 'unreachable':
-      return t('desktop.apiUnreachable')
-    default:
-      return t('desktop.apiStopped')
+const externalDotClass = computed(() => {
+  if (hostState.coreStatus === 'starting' || hostState.coreStatus === 'stopping') {
+    return 'bg-warning desktop-status-dot-warning'
   }
+  if (hostState.coreStatus === 'running') {
+    if (hostState.apiStatus === 'unauthorized' || hostState.apiStatus === 'unreachable') {
+      return 'bg-warning desktop-status-dot-warning'
+    }
+    return 'bg-success desktop-status-dot-running'
+  }
+  return 'bg-base-content/30'
 })
 
-const apiBadgeClass = computed(() => {
-  switch (hostState.apiStatus) {
-    case 'ready':
-      return 'badge-success'
-    case 'probing':
-      return 'badge-warning'
-    case 'unauthorized':
-    case 'unreachable':
-      return 'badge-error'
-    default:
-      return 'badge-ghost'
+const apiSecretInlineLabel = computed(() => {
+  if (hostState.apiStatus === 'unauthorized') return t('desktop.apiUnauthorized')
+  return hostState.secret ? t('desktop.secretInlineSet') : t('desktop.secretInlineEmpty')
+})
+
+const formattedApiHost = computed(() => {
+  if (!hostState.apiUrl) return ''
+  return hostState.apiUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+})
+
+const effectiveTunEnabled = computed<boolean | null>(() => {
+  if (
+    hostState.activeCore === 'mihomo' &&
+    hostState.coreStatus === 'running' &&
+    hostState.apiStatus === 'ready' &&
+    typeof configs.value?.tun?.enable === 'boolean'
+  ) {
+    return configs.value.tun.enable
   }
+  return hostState.tunEnabled
+})
+
+const tunStatusLabel = computed(() => {
+  if (effectiveTunEnabled.value === true) return t('desktop.tunEnabled')
+  if (effectiveTunEnabled.value === false) return t('desktop.tunDisabled')
+  return t('desktop.tunUnknown')
 })
 
 const configErrorKey = computed(() => {
@@ -434,23 +613,88 @@ const configErrorKey = computed(() => {
 
 const runBusy = async (fn: () => Promise<void>) => {
   if (busy.value) return
-  busy.value = true
+  localBusy.value = true
   try {
     await fn()
   } finally {
-    busy.value = false
+    localBusy.value = false
   }
 }
 
-const onSwitchCore = (core: ManagedCoreKind) => {
-  if (core === hostState.activeCore) return
+const canReloadConfig = computed(
+  () =>
+    hostState.activeCore === 'mihomo' &&
+    hostState.coreStatus === 'running' &&
+    hostState.apiStatus === 'ready' &&
+    !busy.value &&
+    !reloadingConfig.value,
+)
+
+const reloadConfigTooltip = computed(() => {
+  if (hostState.activeCore === 'sing-box') return t('desktop.reloadConfigSingBoxUnsupported')
+  if (hostState.coreStatus !== 'running' || hostState.apiStatus !== 'ready') {
+    return t('desktop.reloadConfigNeedRunning')
+  }
+  return t('desktop.reloadConfig')
+})
+
+const onReloadConfig = async () => {
+  if (!canReloadConfig.value) return
+  reloadingConfig.value = true
+  try {
+    await reloadConfigs()
+    await fetchConfigs()
+    showNotification({ content: 'reloadConfigsSuccess', type: 'alert-success' })
+  } catch (error) {
+    notifyRequestError(error)
+  } finally {
+    reloadingConfig.value = false
+  }
+}
+
+const onUpgradeCore = () => {
+  if (busy.value) return
+  closeSwitchConfirm()
+  if (hostState.coreUpdateMode === 'manual') {
+    if (!hostState.coreReleaseUrl) return
+    void openCoreRelease().then(notifyHostError)
+    return
+  }
+  if (
+    hostState.coreUpdateMode !== 'automatic' ||
+    pathsDirty.value ||
+    hostState.coreStatus !== 'running' ||
+    hostState.apiStatus !== 'ready'
+  ) {
+    return
+  }
   void runBusy(async () => {
-    const res = await switchManagedCore(core)
+    const res = await upgradeManagedCore()
     notifyHostError(res)
   })
 }
 
-const onStart = () =>
+const onCheckCoreUpdate = () => {
+  if (busy.value || hostState.coreUpdateChecking || pathsDirty.value) return
+  closeSwitchConfirm()
+  void checkManagedCoreUpdate(true).then(notifyHostError)
+}
+
+const toggleSwitchConfirm = () => {
+  switchConfirmOpen.value = !switchConfirmOpen.value
+}
+
+const confirmCoreSwitch = () => {
+  const target = otherCore.value
+  closeSwitchConfirm()
+  void runBusy(async () => {
+    const res = await switchManagedCore(target)
+    notifyHostError(res)
+  })
+}
+
+const onStart = () => {
+  closeSwitchConfirm()
   void runBusy(async () => {
     if (pathsDirty.value) {
       await saveCoreProfile(hostState.activeCore, exePathInput.value, configPathInput.value)
@@ -458,21 +702,30 @@ const onStart = () =>
     const res = await startManagedCore()
     notifyHostError(res)
   })
+}
 
-const onStop = () =>
+const onStop = () => {
+  closeSwitchConfirm()
   void runBusy(async () => {
     const res = await stopManagedCore()
     notifyHostError(res)
   })
+}
 
-const onRestart = () =>
+const onRestart = () => {
+  closeSwitchConfirm()
   void runBusy(async () => {
     if (pathsDirty.value) {
       await saveCoreProfile(hostState.activeCore, exePathInput.value, configPathInput.value)
     }
     const res = await restartManagedCore()
-    notifyHostError(res)
+    if (res.ok && !res.errorCode) {
+      showNotification({ content: 'desktop.coreRestarted', type: 'alert-success' })
+    } else {
+      notifyHostError(res)
+    }
   })
+}
 
 const onSavePaths = () =>
   void runBusy(async () => {
@@ -496,6 +749,46 @@ const onBrowse = (target: 'exe' | 'config') =>
 
 const onOpenLocation = (target: 'exe' | 'config') => {
   void openManagedLocation(hostState.activeCore, target)
+}
+
+const copyText = async (text: string): Promise<boolean> => {
+  if (!text) return false
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Fallback below.
+  }
+  try {
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.setAttribute('readonly', '')
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    const copied = document.execCommand('copy')
+    document.body.removeChild(textarea)
+    return copied
+  } catch {
+    return false
+  }
+}
+
+const copyApiUrl = async () => {
+  if (!hostState.apiUrl) return
+  if (await copyText(hostState.apiUrl)) {
+    showNotification({ content: 'desktop.apiCopied', type: 'alert-success' })
+  }
+}
+
+const copyLogs = async () => {
+  if (!hostState.logs) return
+  if (await copyText(hostState.logs)) {
+    showNotification({ content: 'desktop.logsCopied', type: 'alert-success' })
+  }
 }
 
 const onToggleOption = async (option: 'startCoreOnLaunch' | 'closeToTray', value: boolean) => {

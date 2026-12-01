@@ -43,6 +43,10 @@ $skippedBySha = @{}
 foreach ($item in $policy.skippedCommits) {
     $skippedBySha[$item.sha] = $item
 }
+$adaptedByPath = @{}
+foreach ($item in $policy.adaptedPaths) {
+    $adaptedByPath[$item.path] = $item
+}
 
 $logLines = @(Invoke-UpstreamGit @('log', '--reverse', '--format=%H%x1f%ad%x1f%s', '--date=short', "$resolvedBase..$targetSha"))
 $commits = [Collections.Generic.List[object]]::new()
@@ -61,12 +65,16 @@ foreach ($line in $logLines) {
     $rawFiles = @(Invoke-UpstreamGit @('diff-tree', '--no-commit-id', '--name-only', '-r', '-m', '--root', $sha))
     $files = [Collections.Generic.List[object]]::new()
     $excludedCount = 0
+    $adaptedCount = 0
     foreach ($file in ($rawFiles | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Sort-Object -Unique)) {
         $isExcluded = Test-UpstreamExcludedPath -Path $file -Patterns @($policy.excludedPaths)
+        $isAdapted = (-not $isExcluded) -and $adaptedByPath.ContainsKey($file)
         if ($isExcluded) { $excludedCount++ }
+        elseif ($isAdapted) { $adaptedCount++ }
         $files.Add([ordered]@{
             path     = $file
             excluded = $isExcluded
+            adapted  = $isAdapted
         })
     }
 
@@ -81,6 +89,9 @@ foreach ($line in $logLines) {
     elseif ($excludedCount -gt 0) {
         'mixed'
     }
+    elseif ($adaptedCount -gt 0) {
+        'adapted'
+    }
     else {
         'review'
     }
@@ -93,6 +104,7 @@ foreach ($line in $logLines) {
         status        = $status
         skipReason    = if ($null -ne $skippedEntry) { $skippedEntry.reason } else { $null }
         excludedFiles = $excludedCount
+        adaptedFiles  = $adaptedCount
         totalFiles    = $files.Count
         files         = @($files)
     })
@@ -111,6 +123,7 @@ $report = [ordered]@{
     skippedCount   = @($commits | Where-Object { $_.status -eq 'skipped' }).Count
     excludedCount  = @($commits | Where-Object { $_.status -eq 'excluded' }).Count
     mixedCount     = @($commits | Where-Object { $_.status -eq 'mixed' }).Count
+    adaptedCount   = @($commits | Where-Object { $_.status -eq 'adapted' }).Count
     reviewCount    = @($commits | Where-Object { $_.status -eq 'review' }).Count
     commits        = @($commits)
 }
@@ -121,7 +134,7 @@ if ($AsJson) {
 }
 
 Write-Output "Upstream review: $($report.baseline.tag) ($($resolvedBase.Substring(0, 7))) -> $TargetRef ($($targetSha.Substring(0, 7)))"
-Write-Output "Commits: $($report.totalCommits) total (review=$($report.reviewCount), mixed=$($report.mixedCount), excluded=$($report.excludedCount), skipped=$($report.skippedCount))"
+Write-Output "Commits: $($report.totalCommits) total (review=$($report.reviewCount), adapted=$($report.adaptedCount), mixed=$($report.mixedCount), excluded=$($report.excludedCount), skipped=$($report.skippedCount))"
 if ($commits.Count -eq 0) {
     Write-Output 'No new upstream commits after baseline.'
     return
@@ -132,6 +145,7 @@ foreach ($commit in $commits) {
         'skipped'  { '[SKIPPED]' }
         'excluded' { '[EXCLUDED]' }
         'mixed'    { '[MIXED]' }
+        'adapted'  { '[ADAPTED]' }
         default    { '[REVIEW]' }
     }
     Write-Output ''
@@ -140,7 +154,7 @@ foreach ($commit in $commits) {
         Write-Output "  reason: $($commit.skipReason)"
     }
     foreach ($file in $commit.files) {
-        $mark = if ($file.excluded) { 'x' } else { ' ' }
+        $mark = if ($file.excluded) { 'x' } elseif ($file.adapted) { 'A' } else { ' ' }
         Write-Output "  [$mark] $($file.path)"
     }
 }
