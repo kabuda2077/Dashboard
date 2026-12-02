@@ -15,28 +15,6 @@
       </div>
     </template>
 
-    <template v-if="hasVisibleStartupChecks">
-      <div class="settings-section-label">{{ $t('settingsSectionStartupChecks') }}</div>
-      <div class="settings-grid">
-        <SettingItem :setting-key="k.autoIPCheckWhenStart">
-          <div class="setting-item-label">{{ $t('autoIPCheckWhenStart') }}</div>
-          <input
-            v-model="autoIPCheck"
-            class="toggle"
-            type="checkbox"
-          />
-        </SettingItem>
-        <SettingItem :setting-key="k.autoConnectionCheckWhenStart">
-          <div class="setting-item-label">{{ $t('autoConnectionCheckWhenStart') }}</div>
-          <input
-            v-model="autoConnectionCheck"
-            class="toggle"
-            type="checkbox"
-          />
-        </SettingItem>
-      </div>
-    </template>
-
     <template v-if="hasVisibleDesktopSidebar">
       <div class="settings-section-label">{{ $t('settingsSectionDesktopSidebar') }}</div>
       <div class="settings-grid">
@@ -74,8 +52,6 @@ import { useIsSettingVisible } from '@/composables/use-setting-visibility'
 import { OVERVIEW_ITEM_KEYS } from '@/config/settings-items'
 import { isMiddleScreen } from '@/helper/utils'
 import {
-  autoConnectionCheck,
-  autoIPCheck,
   numberOfChartsInSidebar,
   showStatisticsWhenSidebarCollapsed,
   splitOverviewPage,
@@ -85,16 +61,11 @@ import OverviewCard from './OverviewCard.vue'
 
 const k = OVERVIEW_ITEM_KEYS
 const isVisibleSplitOverview = useIsSettingVisible(k.splitOverviewPage)
-const isVisibleIPCheck = useIsSettingVisible(k.autoIPCheckWhenStart)
-const isVisibleConnectionCheck = useIsSettingVisible(k.autoConnectionCheckWhenStart)
 const isVisibleSidebarStatistics = useIsSettingVisible(k.showStatisticsWhenSidebarCollapsed)
 const isVisibleSidebarCharts = useIsSettingVisible(k.numberOfChartsInSidebar)
 
 const hasVisibleCardsLayout = computed(
   () => isVisibleSplitOverview.value || !splitOverviewPage.value,
-)
-const hasVisibleStartupChecks = computed(
-  () => isVisibleIPCheck.value || isVisibleConnectionCheck.value,
 )
 const hasVisibleDesktopSidebar = computed(
   () => !isMiddleScreen.value && (isVisibleSidebarStatistics.value || isVisibleSidebarCharts.value),

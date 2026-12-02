@@ -154,18 +154,16 @@ public sealed class HostBoundaryTests
                 settings,
                 core,
                 routingProbe,
-                isWindowMaximized: () => false,
-                isAutoStartUpdating: () => false,
-                postJson: posted.Add,
-                chooseFile: (_, _) => null,
-                openLocation: (_, _) => { },
-                windowCommand: (cmd, edge) => windowCommands.Add((cmd, edge)),
-                languageChanged: languageSyncs.Add,
-                setAutoStart: _ => Task.FromResult<(bool, string?, string?)>((true, null, null)),
-                relaunchElevated: startCore =>
+                new WebBridgeHostCallbacks
                 {
-                    relaunchCalls.Add(startCore);
-                    return Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null));
+                    PostJson = posted.Add,
+                    WindowCommand = (cmd, edge) => windowCommands.Add((cmd, edge)),
+                    LanguageChanged = languageSyncs.Add,
+                    RelaunchElevated = startCore =>
+                    {
+                        relaunchCalls.Add(startCore);
+                        return Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null));
+                    }
                 });
 
             await bridge.HandleMessageAsync("""{"id":"1","type":"getState"}""");
@@ -543,17 +541,13 @@ public sealed class HostBoundaryTests
             settings,
             core,
             routingProbe,
-            isWindowMaximized: () => false,
-            isAutoStartUpdating: () => false,
-            postJson: posted.Add,
-            chooseFile: (_, _) => null,
-            openLocation: (_, _) => { },
-            windowCommand: (_, _) => { },
-            languageChanged: _ => { },
-            setAutoStart: _ => Task.FromResult<(bool, string?, string?)>((true, null, null)),
-            relaunchElevated: _ => Task.FromResult<(bool, string?, string?)>((true, null, null)),
-            openExternalUrl: openedUrls.Add,
-            themeChanged: themeUpdates.Add);
+            new WebBridgeHostCallbacks
+            {
+                PostJson = posted.Add,
+                OpenExternalUrl = openedUrls.Add,
+                ThemeChanged = themeUpdates.Add,
+                RelaunchElevated = _ => Task.FromResult<(bool, string?, string?)>((true, null, null))
+            });
 
         // Wait briefly for background metadata refresh to populate sing-box release URL.
         for (var i = 0; i < 40 && string.IsNullOrEmpty(core.GetSnapshot().CoreReleaseUrl); i++)
@@ -598,6 +592,548 @@ public sealed class HostBoundaryTests
         await bridge.HandleMessageAsync("""{"id":"u4","type":"setTheme","value":false}""");
         await bridge.HandleMessageAsync("""{"id":"u5","type":"setTheme","value":true}""");
         Assert.Equal([false, true], themeUpdates);
+    }
+
+    [Fact]
+    public async Task WebBridgeOnboardingPreviewCompleteAndElevationRollbackPreserveInvariants()
+    {
+        using var temp = new TempTestDirectory("web-bridge-onboarding");
+        var settings = new SettingsStore(temp.Path);
+        Assert.True(settings.Current.NeedsOnboarding);
+
+        var fakeExe = Path.Combine(temp.Path, "mihomo.exe");
+        var tunConfig = Path.Combine(temp.Path, "config.yaml");
+        File.WriteAllText(fakeExe, "");
+        File.WriteAllText(tunConfig, "external-controller: 127.0.0.1:9090\nsecret: top-secret\ntun:\n  enable: true\n");
+
+        var relaunchResult = (Ok: false, ErrorCode: (string?)"elevation_cancelled", Detail: (string?)null);
+        using var core = new CoreManager(settings, isAdministrator: () => false);
+        using var routingProbe = new RoutingProbe(settings, core);
+        var posted = new List<string>();
+        var bridge = new WebBridge(
+            settings,
+            core,
+            routingProbe,
+            new WebBridgeHostCallbacks
+            {
+                PostJson = posted.Add,
+                ChooseFile = (_, isConfig) => isConfig ? tunConfig : fakeExe,
+                RelaunchElevated = _ => Task.FromResult(relaunchResult)
+            });
+
+        // Non-persisting chooseFile returns path without mutating settings.
+        await bridge.HandleMessageAsync("""{"id":"o1","type":"chooseFile","core":"mihomo","target":"config","persist":false}""");
+        using (var doc = JsonDocument.Parse(posted[^1]))
+        {
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal(tunConfig, doc.RootElement.GetProperty("path").GetString());
+        }
+        Assert.Equal("", settings.Current.Mihomo.ConfigPath);
+
+        // previewConfig parses API/secret/TUN without revealing raw secret or mutating settings.
+        await bridge.HandleMessageAsync(JsonSerializer.Serialize(new
+        {
+            id = "o2",
+            type = "previewConfig",
+            core = "mihomo",
+            configPath = tunConfig
+        }));
+        using (var doc = JsonDocument.Parse(posted[^1]))
+        {
+            var preview = doc.RootElement.GetProperty("configPreview");
+            Assert.Equal("http://127.0.0.1:9090", preview.GetProperty("apiUrl").GetString());
+            Assert.True(preview.GetProperty("hasSecret").GetBoolean());
+            Assert.True(preview.GetProperty("tunEnabled").GetBoolean());
+        }
+
+        // Missing executable fails cleanly and keeps onboarding open.
+        await bridge.HandleMessageAsync(JsonSerializer.Serialize(new
+        {
+            id = "o3",
+            type = "completeOnboarding",
+            core = "mihomo",
+            exePath = Path.Combine(temp.Path, "missing.exe"),
+            configPath = tunConfig,
+            startCoreOnLaunch = true
+        }));
+        using (var doc = JsonDocument.Parse(posted[^1]))
+        {
+            Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("core_exe_missing", doc.RootElement.GetProperty("errorCode").GetString());
+        }
+        Assert.True(settings.Current.NeedsOnboarding);
+
+        // Cancelled elevation rolls back onboardingCompleted so wizard remains open.
+        await bridge.HandleMessageAsync(JsonSerializer.Serialize(new
+        {
+            id = "o4",
+            type = "completeOnboarding",
+            core = "mihomo",
+            exePath = fakeExe,
+            configPath = tunConfig,
+            startCoreOnLaunch = true
+        }));
+        using (var doc = JsonDocument.Parse(posted[^1]))
+        {
+            Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("elevation_cancelled", doc.RootElement.GetProperty("errorCode").GetString());
+        }
+        Assert.True(settings.Current.NeedsOnboarding);
+        Assert.True(settings.Current.StartCoreOnLaunch);
+
+        // Successful elevation handoff marks onboarding completed so the elevated instance skips wizard.
+        relaunchResult = (true, null, null);
+        await bridge.HandleMessageAsync(JsonSerializer.Serialize(new
+        {
+            id = "o5",
+            type = "completeOnboarding",
+            core = "mihomo",
+            exePath = fakeExe,
+            configPath = tunConfig,
+            startCoreOnLaunch = true
+        }));
+        using (var doc = JsonDocument.Parse(posted[^1]))
+        {
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("elevation_relaunching", doc.RootElement.GetProperty("errorCode").GetString());
+        }
+        Assert.False(settings.Current.NeedsOnboarding);
+
+        // Explicit dismiss marks onboarding completed.
+        settings.Update(s => s with { OnboardingCompleted = false });
+        await bridge.HandleMessageAsync("""{"id":"o6","type":"dismissOnboarding"}""");
+        Assert.False(settings.Current.NeedsOnboarding);
+    }
+
+    [Fact]
+    public async Task IconCachePersistsValidIconsAcrossRestartRejectsNonImagesAndRefreshesStaleEntries()
+    {
+        using var temp = new TempTestDirectory("icon-cache");
+        var iconDir = Path.Combine(temp.Path, "icons");
+
+        byte[] pngV1 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03];
+        byte[] pngV2 = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x09, 0x08, 0x07];
+        var svgBytes = System.Text.Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"></svg>");
+        var htmlBytes = System.Text.Encoding.UTF8.GetBytes("<!doctype html><html><body>blocked</body></html>");
+
+        const string pngUrl = "https://icons.example.com/group.png";
+        const string svgUrl = "https://icons.example.com/vector";
+        const string htmlUrl = "https://icons.example.com/not-image";
+        const string oversizedUrl = "https://icons.example.com/huge.png";
+
+        var currentPng = pngV1;
+        var pngHits = 0;
+        var svgHits = 0;
+        var clock = new MutableTimeProvider(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
+
+        using var http = new HttpClient(new StubHttpHandler(req =>
+        {
+            var url = req.RequestUri!.AbsoluteUri;
+            if (url == pngUrl)
+            {
+                Interlocked.Increment(ref pngHits);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(currentPng)
+                    {
+                        Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png") }
+                    }
+                };
+            }
+
+            if (url == svgUrl)
+            {
+                Interlocked.Increment(ref svgHits);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(svgBytes)
+                    {
+                        Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream") }
+                    }
+                };
+            }
+
+            if (url == htmlUrl)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(htmlBytes)
+                    {
+                        Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/html") }
+                    }
+                };
+            }
+
+            if (url == oversizedUrl)
+            {
+                var huge = new byte[(2 * 1024 * 1024) + 16];
+                Array.Copy(pngV1, huge, pngV1.Length);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(huge)
+                    {
+                        Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png") }
+                    }
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+
+        var updatedEvents = new List<(Dictionary<string, string>? Icons, string[]? Failed)>();
+        using (var service = new IconCacheService(
+            iconDir,
+            WebViewController.IconBaseUrl,
+            (icons, failed) => updatedEvents.Add((icons, failed)),
+            http,
+            clock))
+        {
+            Assert.False(IconCacheService.TryParseCacheableUrl("http://icons.dashboard.app.invalid/x.png", out _, out _));
+            Assert.False(IconCacheService.TryParseCacheableUrl("https://user:pass@example.com/x.png", out _, out _));
+            Assert.False(WebViewController.TryGetExternalHttpUri("http://icons.dashboard.app.invalid/x.png", out _));
+
+            var initial = service.QueueEnsureCached([pngUrl, svgUrl, htmlUrl, oversizedUrl, "data:image/svg+xml,<svg/>"]);
+            Assert.Empty(initial.Icons);
+            await service.WaitForIdleForTestAsync();
+
+            var snapshot = service.GetCachedSnapshot();
+            Assert.Equal(2, snapshot.Count);
+            Assert.StartsWith(WebViewController.IconBaseUrl, snapshot[pngUrl], StringComparison.Ordinal);
+            Assert.Contains(".png?v=", snapshot[pngUrl], StringComparison.Ordinal);
+            Assert.Contains(".svg?v=", snapshot[svgUrl], StringComparison.Ordinal);
+            Assert.DoesNotContain(htmlUrl, snapshot.Keys);
+            Assert.DoesNotContain(oversizedUrl, snapshot.Keys);
+            Assert.Contains(updatedEvents, e => e.Failed?.Contains(htmlUrl) == true);
+            Assert.Contains(updatedEvents, e => e.Failed?.Contains(oversizedUrl) == true);
+        }
+
+        // Restarting loads disk manifest synchronously and serves cached icons without re-downloading.
+        var pngHitsAfterFirstRun = pngHits;
+        using (var restarted = new IconCacheService(
+            iconDir,
+            WebViewController.IconBaseUrl,
+            (icons, failed) => updatedEvents.Add((icons, failed)),
+            http,
+            clock))
+        {
+            var settings = new SettingsStore(temp.Path);
+            using var core = new CoreManager(settings);
+            using var routingProbe = new RoutingProbe(settings, core);
+            var posted = new List<string>();
+            var bridge = new WebBridge(
+                settings,
+                core,
+                routingProbe,
+                new WebBridgeHostCallbacks { PostJson = posted.Add },
+                iconCache: restarted);
+
+            await bridge.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                id = "ic1",
+                type = "cacheIcons",
+                urls = new[] { pngUrl, svgUrl }
+            }));
+
+            string pngLocalBeforeRefresh;
+            using (var doc = JsonDocument.Parse(posted[^1]))
+            {
+                Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+                var iconsProp = doc.RootElement.GetProperty("icons");
+                pngLocalBeforeRefresh = iconsProp.GetProperty(pngUrl).GetString()!;
+                Assert.StartsWith(WebViewController.IconBaseUrl, pngLocalBeforeRefresh, StringComparison.Ordinal);
+                Assert.Contains(".svg?v=", iconsProp.GetProperty(svgUrl).GetString(), StringComparison.Ordinal);
+            }
+
+            await restarted.WaitForIdleForTestAsync();
+            Assert.Equal(pngHitsAfterFirstRun, pngHits);
+
+            // Advancing past 7 days serves cached URL immediately and silently refreshes bytes in background.
+            clock.Advance(TimeSpan.FromDays(8));
+            currentPng = pngV2;
+            var staleResult = restarted.QueueEnsureCached([pngUrl]);
+            Assert.Equal(pngLocalBeforeRefresh, staleResult.Icons[pngUrl]);
+            await restarted.WaitForIdleForTestAsync();
+
+            Assert.Equal(pngHitsAfterFirstRun + 1, pngHits);
+            var refreshedUrl = restarted.GetCachedSnapshot()[pngUrl];
+            Assert.NotEqual(pngLocalBeforeRefresh, refreshedUrl);
+        }
+    }
+
+    [Fact]
+    public async Task CoreManagerSelfUpgradeAdoptsRestartedProcessPreservesJobAndAdvancesEpoch()
+    {
+        using var temp = new TempTestDirectory("core-self-upgrade-ok");
+        var fakeExe = Path.Combine(temp.Path, "mihomo.exe");
+        var configPath = Path.Combine(temp.Path, "config.yaml");
+        File.WriteAllText(fakeExe, "v1");
+        File.WriteAllText(configPath, "external-controller: 127.0.0.1:9090\n");
+
+        var settings = new SettingsStore(temp.Path);
+        settings.Update(s => s with
+        {
+            ActiveCore = "mihomo",
+            Mihomo = new CoreProfile(fakeExe, configPath)
+        });
+
+        var oldProcess = StartSleepProcessForTest();
+        var oldPid = oldProcess.Id;
+        Process? restartedProcess = null;
+        int? restartedPid = null;
+        var job = new CoreProcessJob();
+        var versionCalls = 0;
+        var jobStillHeldRestarted = false;
+
+        try
+        {
+            job.Add(oldProcess);
+            using var apiHandler = new StubHttpHandler(req =>
+            {
+                Assert.Equal("/version", req.RequestUri?.AbsolutePath);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"version":"v1.19.0"}""")
+                };
+            });
+
+            using (var core = new CoreManager(
+                settings,
+                isAdministrator: () => true,
+                readCoreVersion: (_, _, _) => Task.FromResult(++versionCalls == 1 ? "Mihomo Meta v1.18.0 windows amd64" : "Mihomo Meta v1.19.0 windows amd64"),
+                apiHttpHandler: apiHandler,
+                invokeMihomoUpgrade: async (_, _, _, ct) =>
+                {
+                    restartedProcess = StartSleepProcessForTest();
+                    restartedPid = restartedProcess.Id;
+                    job.Add(restartedProcess);
+                    oldProcess.Kill(entireProcessTree: true);
+                    Assert.True(WaitForProcessExitById(oldPid, 3000));
+                    // Allow Exited event handler (OnProcessExited) to run while _expectSelfRestart is active.
+                    await Task.Delay(50, ct);
+                    return new MihomoUpgradeResult(true, false, null, null);
+                },
+                waitForRestartedCore: (activeJob, _, previousPid, _) =>
+                {
+                    Assert.Equal(oldPid, previousPid);
+                    Assert.NotNull(activeJob);
+                    Assert.NotNull(restartedProcess);
+                    jobStillHeldRestarted = activeJob!.QueryProcessIds().Contains(restartedProcess!.Id);
+                    return Task.FromResult<Process?>(restartedProcess);
+                }))
+            {
+                core.AttachRunningProcessForTest(oldProcess, job, "v1.18.0", markUpdateAvailable: true);
+                var initialEpoch = core.RuntimeEpoch;
+
+                var (ok, code, detail) = await core.UpgradeCoreAsync();
+
+                Assert.True(ok);
+                Assert.Equal("upgraded", code);
+                Assert.Equal("v1.19.0", detail);
+                Assert.True(jobStillHeldRestarted, "OnProcessExited must keep Job Object alive during expected self-restart.");
+
+                var snapshot = core.GetSnapshot();
+                Assert.Equal(CoreRuntimeStatus.Running, snapshot.Status);
+                Assert.Equal("ready", snapshot.ApiStatus);
+                Assert.Equal("v1.19.0", snapshot.CoreVersion);
+                Assert.Equal(restartedPid, snapshot.ProcessId);
+                Assert.True(snapshot.RuntimeEpoch > initialEpoch);
+                Assert.False(snapshot.CoreUpgrading);
+                Assert.False(snapshot.CoreUpdateAvailable);
+            }
+
+            Assert.NotNull(restartedPid);
+            Assert.True(WaitForProcessExitById(restartedPid!.Value, 5000), "Adopted core process should terminate when CoreManager disposes.");
+        }
+        finally
+        {
+            TryCleanupProcess(oldProcess);
+            TryCleanupProcess(restartedProcess);
+        }
+    }
+
+    [Fact]
+    public async Task CoreManagerSelfUpgradeRollbackCleansJobAndAdvancesEpochWhenUnconfirmed()
+    {
+        using var temp = new TempTestDirectory("core-self-upgrade-rollback");
+        var fakeExe = Path.Combine(temp.Path, "mihomo.exe");
+        var configPath = Path.Combine(temp.Path, "config.yaml");
+        File.WriteAllText(fakeExe, "v1");
+        File.WriteAllText(configPath, "external-controller: 127.0.0.1:9090\n");
+
+        var settings = new SettingsStore(temp.Path);
+        settings.Update(s => s with
+        {
+            ActiveCore = "mihomo",
+            Mihomo = new CoreProfile(fakeExe, configPath)
+        });
+
+        var oldProcess = StartSleepProcessForTest();
+        var oldPid = oldProcess.Id;
+        var job = new CoreProcessJob();
+
+        try
+        {
+            job.Add(oldProcess);
+            using var core = new CoreManager(
+                settings,
+                isAdministrator: () => true,
+                readCoreVersion: (_, _, _) => Task.FromResult("Mihomo Meta v1.18.0 windows amd64"),
+                invokeMihomoUpgrade: async (_, _, _, ct) =>
+                {
+                    oldProcess.Kill(entireProcessTree: true);
+                    Assert.True(WaitForProcessExitById(oldPid, 3000));
+                    await Task.Delay(50, ct);
+                    return new MihomoUpgradeResult(true, false, null, null);
+                },
+                waitForRestartedCore: (_, _, _, _) => Task.FromResult<Process?>(null));
+
+            core.AttachRunningProcessForTest(oldProcess, job, "v1.18.0");
+            var initialEpoch = core.RuntimeEpoch;
+
+            var (ok, code, detail) = await core.UpgradeCoreAsync();
+
+            Assert.False(ok);
+            Assert.Equal("upgrade_unconfirmed", code);
+            Assert.Null(detail);
+
+            var snapshot = core.GetSnapshot();
+            Assert.Equal(CoreRuntimeStatus.Stopped, snapshot.Status);
+            Assert.Equal("stopped", snapshot.ApiStatus);
+            Assert.Null(snapshot.ProcessId);
+            Assert.True(snapshot.RuntimeEpoch > initialEpoch);
+            Assert.False(snapshot.CoreUpgrading);
+            Assert.Empty(job.QueryProcessIds());
+        }
+        finally
+        {
+            TryCleanupProcess(oldProcess);
+            job.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task CoreManagerSwitchWhileRunningValidatesTargetBeforeStoppingAndAllowsSwitchWhenStopped()
+    {
+        using var temp = new TempTestDirectory("core-switch-prevalidate");
+        var mihomoExe = Path.Combine(temp.Path, "mihomo.exe");
+        var mihomoConfig = Path.Combine(temp.Path, "config.yaml");
+        var badSingBoxConfig = Path.Combine(temp.Path, "config.json");
+        var singBoxExe = Path.Combine(temp.Path, "sing-box.exe");
+        File.WriteAllText(mihomoExe, "mihomo");
+        File.WriteAllText(mihomoConfig, "external-controller: 127.0.0.1:9090\n");
+        File.WriteAllText(singBoxExe, "sing-box");
+        File.WriteAllText(badSingBoxConfig, "{ not valid json");
+
+        var settings = new SettingsStore(temp.Path);
+        settings.Update(s => s with
+        {
+            ActiveCore = "mihomo",
+            Mihomo = new CoreProfile(mihomoExe, mihomoConfig),
+            SingBox = new CoreProfile(singBoxExe, "")
+        });
+
+        var runningProcess = StartSleepProcessForTest();
+        var job = new CoreProcessJob();
+
+        try
+        {
+            job.Add(runningProcess);
+            using var core = new CoreManager(settings, isAdministrator: () => true);
+            core.AttachRunningProcessForTest(runningProcess, job, "v1.18.0");
+            var epochBefore = core.RuntimeEpoch;
+
+            // Missing target config rejects cleanly without stopping the running core.
+            var missingConfig = await core.SwitchCoreAsync(CoreKind.SingBox);
+            Assert.False(missingConfig.Ok);
+            Assert.Equal("core_config_missing", missingConfig.ErrorCode);
+            Assert.True(core.IsRunning);
+            Assert.Equal("mihomo", settings.Current.ActiveCore);
+            Assert.Equal(epochBefore, core.RuntimeEpoch);
+
+            // Invalid target config also rejects cleanly without stopping the running core.
+            settings.Update(s => s with { SingBox = new CoreProfile(singBoxExe, badSingBoxConfig) });
+            var invalidConfig = await core.SwitchCoreAsync(CoreKind.SingBox);
+            Assert.False(invalidConfig.Ok);
+            Assert.Equal("config_invalid", invalidConfig.ErrorCode);
+            Assert.True(core.IsRunning);
+            Assert.Equal("mihomo", settings.Current.ActiveCore);
+            Assert.Equal(epochBefore, core.RuntimeEpoch);
+
+            // Once stopped, switching to an unconfigured/invalid core is still allowed so user can edit it.
+            var stopResult = await core.StopAsync();
+            Assert.True(stopResult.Ok);
+            var switchStopped = await core.SwitchCoreAsync(CoreKind.SingBox);
+            Assert.True(switchStopped.Ok);
+            Assert.Equal("sing-box", settings.Current.ActiveCore);
+            Assert.False(core.IsRunning);
+        }
+        finally
+        {
+            TryCleanupProcess(runningProcess);
+            job.Dispose();
+        }
+    }
+
+    private static Process StartSleepProcessForTest()
+    {
+        var process = new Process
+        {
+            StartInfo = new ProcessStartInfo("cmd.exe")
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            }
+        };
+        process.StartInfo.ArgumentList.Add("/c");
+        process.StartInfo.ArgumentList.Add("ping -n 30 127.0.0.1 >nul");
+        Assert.True(process.Start());
+        return process;
+    }
+
+    private static bool WaitForProcessExitById(int pid, int timeoutMs)
+    {
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            return proc.WaitForExit(timeoutMs);
+        }
+        catch (ArgumentException)
+        {
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
+
+    private static void TryCleanupProcess(Process? process)
+    {
+        if (process is null) return;
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit(3000);
+            }
+        }
+        catch { }
+        finally
+        {
+            try { process.Dispose(); }
+            catch { }
+        }
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset initial) : TimeProvider
+    {
+        private DateTimeOffset _now = initial;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan delta) => _now = _now.Add(delta);
     }
 
     private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

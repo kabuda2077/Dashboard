@@ -16,6 +16,7 @@ import {
   syncHostTheme,
 } from './desktop/hostBridge'
 import { warmupProxyIconCache } from './desktop/proxyIconCache'
+import OnboardingWizard from './desktop/OnboardingWizard.vue'
 import { attachDesktopWindowChrome } from './desktop/windowDrag'
 import WindowControls from './desktop/WindowControls.vue'
 import { backgroundImage } from './helper/indexeddb'
@@ -115,6 +116,7 @@ useKeyboard()
     <RouterView />
     <WindowControls />
     <ConfirmDialogHost />
+    <OnboardingWizard />
     <div
       ref="toast"
       class="app-toast-region"

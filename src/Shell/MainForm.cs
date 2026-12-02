@@ -38,6 +38,7 @@ internal sealed partial class MainForm : Form
     private readonly SettingsStore _settings;
     private readonly CoreManager _core;
     private readonly RoutingProbe _routingProbe;
+    private readonly IconCacheService _iconCache;
     private readonly LaunchOptions _launchOptions;
     private readonly Panel _contentPanel;
     private readonly WebBridge _bridge;
@@ -68,7 +69,8 @@ internal sealed partial class MainForm : Form
         CoreManager core,
         LaunchOptions launchOptions,
         string? webViewUserDataDirectory = null,
-        string? dashboardDirectory = null)
+        string? dashboardDirectory = null,
+        string? iconCacheDirectory = null)
     {
         _settings = settings;
         _core = core;
@@ -122,21 +124,39 @@ internal sealed partial class MainForm : Form
 
         _routingProbe = new RoutingProbe(_settings, _core);
 
+        var resolvedIconCacheDir = !string.IsNullOrWhiteSpace(iconCacheDirectory)
+            ? Path.GetFullPath(iconCacheDirectory)
+            : (!string.IsNullOrWhiteSpace(webViewUserDataDirectory)
+                ? Path.Combine(
+                    Path.GetDirectoryName(Path.GetFullPath(webViewUserDataDirectory))
+                        ?? Path.GetFullPath(webViewUserDataDirectory),
+                    "icons")
+                : AppSettings.IconCacheDirectory);
+
+        _iconCache = new IconCacheService(
+            resolvedIconCacheDir,
+            WebViewController.IconBaseUrl,
+            (icons, failed) => RunOnUi(() => _bridge?.PushIconCacheUpdate(icons, failed)));
+
         _bridge = new WebBridge(
             _settings,
             _core,
             _routingProbe,
-            () => WindowState == FormWindowState.Maximized,
-            () => Volatile.Read(ref _autostartUpdating),
-            json => RunOnUi(() => _webView?.PostJson(json)),
-            ChooseCoreFile,
-            OpenPathLocation,
-            HandleWindowCommand,
-            _ => RunOnUi(() => _tray?.RefreshText()),
-            SetAutoStartAsync,
-            startCore => RelaunchElevatedAsync(startCore, startMinimized: IsHiddenOrMinimized()),
-            OpenExternalUrl,
-            isDark => RunOnUi(() => _tray?.SetAppTheme(isDark)));
+            new WebBridgeHostCallbacks
+            {
+                IsWindowMaximized = () => WindowState == FormWindowState.Maximized,
+                IsAutoStartUpdating = () => Volatile.Read(ref _autostartUpdating),
+                PostJson = json => RunOnUi(() => _webView?.PostJson(json)),
+                ChooseFile = ChooseCoreFile,
+                OpenLocation = OpenPathLocation,
+                OpenExternalUrl = OpenExternalUrl,
+                WindowCommand = HandleWindowCommand,
+                LanguageChanged = _ => RunOnUi(() => _tray?.RefreshText()),
+                ThemeChanged = isDark => RunOnUi(() => _tray?.SetAppTheme(isDark)),
+                SetAutoStart = SetAutoStartAsync,
+                RelaunchElevated = startCore => RelaunchElevatedAsync(startCore, startMinimized: IsHiddenOrMinimized())
+            },
+            _iconCache);
 
         _webView = new WebViewController(
             _contentPanel,
@@ -145,12 +165,14 @@ internal sealed partial class MainForm : Form
             () => RunOnUi(() =>
             {
                 HideFailurePanel();
+                _bridge.PushIconCacheSnapshot();
                 _bridge.PushState();
                 WebViewReadyForTest?.Invoke(this, EventArgs.Empty);
             }),
             message => RunOnUi(() => ShowFailurePanel(message)),
             webViewUserDataDirectory,
-            dashboardDirectory);
+            dashboardDirectory,
+            resolvedIconCacheDir);
 
         _tray = new TrayController(
             ShowFromTray,
@@ -858,6 +880,7 @@ internal sealed partial class MainForm : Form
         {
             _core.StateChanged -= OnCoreStateChanged;
             _core.LogAppended -= OnCoreLogAppended;
+            _iconCache.Dispose();
             _routingProbe.Dispose();
             _webView.Dispose();
             _tray.Dispose();

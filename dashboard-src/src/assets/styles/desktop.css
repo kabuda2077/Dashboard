@@ -8,6 +8,8 @@
   --desktop-window-controls-inset: 9.25rem;
   --desktop-inner-surface: color-mix(in oklab, var(--color-base-200) 50%, transparent);
   --desktop-inner-surface-hover: color-mix(in oklab, var(--color-base-200) 80%, transparent);
+  --font-MiSans-NotoEmoji: 'MiSans', 'MiSans-VF', 'NotoEmoji', system-ui;
+  --font-MiSans-Twemoji: 'MiSans', 'MiSans-VF', 'Twemoji', system-ui;
 }
 
 #app-content .desktop-window-controls .desktop-window-btn-close:hover {
@@ -236,7 +238,7 @@
 }
 
 .custom-background .desktop-core-status-box,
-.custom-background .desktop-core-action-btn:not(.desktop-core-action-start) {
+.custom-background .desktop-core-action-group {
   background-color: color-mix(
     in oklab,
     var(--color-base-100) var(--app-surface-alpha),
@@ -244,20 +246,30 @@
   );
 }
 
-.desktop-core-action-btn {
+.desktop-core-action-group {
+  display: inline-flex;
+  align-items: center;
+  height: 2.25rem;
+  padding: 3px;
+  gap: 1px;
+  border-radius: 0.5rem;
+  background-color: var(--color-base-100);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.desktop-core-action-item {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.3rem;
-  height: 2.25rem;
-  min-height: 2.25rem;
+  gap: 0.3125rem;
+  height: 1.875rem;
+  min-height: 1.875rem;
   padding: 0 0.625rem;
   border: none;
-  border-radius: 0.5rem;
-  background-color: var(--color-base-100);
-  color: var(--color-base-content);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  font-size: 0.875rem;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: color-mix(in srgb, var(--color-base-content) 88%, transparent);
+  font-size: 0.8125rem;
   font-weight: 400;
   line-height: 1;
   white-space: nowrap;
@@ -265,40 +277,97 @@
   transition:
     background-color 140ms ease,
     color 140ms ease,
-    transform 120ms ease,
+    transform 110ms ease,
     opacity 140ms ease;
 }
 
-.desktop-core-action-btn:hover:not(:disabled) {
-  background-color: var(--color-base-200);
+.desktop-core-action-item > svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: opacity 140ms ease;
 }
 
-.desktop-core-action-btn:active:not(:disabled) {
+.desktop-core-action-item:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--color-base-content) 7%, transparent);
+  color: var(--color-base-content);
+}
+
+.desktop-core-action-item:hover:not(:disabled) > svg {
+  opacity: 1;
+}
+
+.desktop-core-action-item:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-.desktop-core-action-btn:disabled {
-  opacity: 0.5;
+.desktop-core-action-item:disabled {
+  opacity: 0.45;
   cursor: default;
 }
 
+.desktop-core-action-divider {
+  width: 1px;
+  height: 0.875rem;
+  margin: 0 0.1875rem;
+  flex-shrink: 0;
+  background-color: color-mix(in srgb, var(--color-base-content) 11%, transparent);
+}
+
 .desktop-core-action-stop {
-  color: color-mix(in srgb, var(--color-error) 78%, var(--color-base-content));
+  color: color-mix(in srgb, var(--color-error) 80%, var(--color-base-content));
+}
+
+.desktop-core-action-stop > svg {
+  opacity: 0.85;
 }
 
 .desktop-core-action-stop:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--color-error) 14%, var(--color-base-100));
+  background-color: color-mix(in srgb, var(--color-error) 13%, transparent);
   color: var(--color-error);
 }
 
 .desktop-core-action-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3125rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0 0.75rem;
+  border: none;
+  border-radius: 0.5rem;
   background-color: var(--color-primary);
   color: var(--color-primary-content);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    opacity 140ms ease,
+    transform 110ms ease;
+}
+
+.desktop-core-action-start > svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 
 .desktop-core-action-start:hover:not(:disabled) {
-  background-color: var(--color-primary);
   opacity: 0.9;
+}
+
+.desktop-core-action-start:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.desktop-core-action-start:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .desktop-status-dot-running {
@@ -307,4 +376,82 @@
 
 .desktop-status-dot-warning {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-warning) 24%, transparent);
+}
+
+/* Desktop sidebar navigation polish (balanced scale, native 1.5 icon stroke, cleaner MiSans rendering) */
+#app-content .sidebar .nav-item {
+  min-height: 2.375rem;
+  gap: 0.625rem;
+  padding: 0.375rem 0.625rem;
+  font-size: 14px;
+  line-height: 1.25rem;
+  font-synthesis-weight: none;
+}
+
+#app-content .sidebar .nav-menu-collapsed .nav-item {
+  padding: 0;
+}
+
+#app-content .sidebar .nav-item-icon {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.5;
+  opacity: 0.76;
+  transition: opacity 140ms ease;
+}
+
+#app-content .sidebar .nav-item:hover .nav-item-icon,
+#app-content .sidebar .nav-item[aria-current='page'] .nav-item-icon,
+#app-content .sidebar .nav-item[aria-selected='true'] .nav-item-icon {
+  opacity: 1;
+}
+
+/* Desktop modals: transparent backdrop (no full-screen scrim flash), soft elevated card shadow */
+:root:has(.modal.modal-open) {
+  --page-scroll-lock: initial;
+}
+
+#app-content .modal.modal-open {
+  opacity: 1;
+  background-color: transparent;
+  transition: none;
+}
+
+@starting-style {
+  #app-content .modal.modal-open {
+    opacity: 1;
+  }
+}
+
+#app-content .modal > .modal-box {
+  scale: 1;
+  transition: none;
+  box-shadow:
+    0 20px 50px -12px oklch(0% 0 0 / 0.18),
+    0 4px 16px -4px oklch(0% 0 0 / 0.08);
+}
+
+#app-content .modal.modal-enter-active > .modal-box,
+#app-content .modal.modal-leave-active > .modal-box {
+  transition:
+    transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.18s ease-out;
+}
+
+#app-content .modal.modal-enter-from > .modal-box,
+#app-content .modal.modal-leave-to > .modal-box {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #app-content .modal.modal-enter-active > .modal-box,
+  #app-content .modal.modal-leave-active > .modal-box {
+    transition: none;
+  }
+
+  #app-content .modal.modal-enter-from > .modal-box,
+  #app-content .modal.modal-leave-to > .modal-box {
+    transform: none;
+  }
 }

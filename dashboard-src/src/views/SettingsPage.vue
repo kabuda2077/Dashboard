@@ -65,15 +65,6 @@
           <MagnifyingGlassIcon class="h-4 w-4" />
         </button>
         <button
-          v-if="isPWA"
-          type="button"
-          class="btn btn-circle btn-ghost btn-sm shrink-0"
-          :title="$t('refresh')"
-          @click="refreshPages"
-        >
-          <ArrowPathIcon class="h-4 w-4" />
-        </button>
-        <button
           type="button"
           class="btn btn-circle btn-ghost btn-sm shrink-0"
           :title="$t('customizeSettingsPage')"
@@ -186,15 +177,6 @@
             <AdjustmentsHorizontalIcon class="h-4 w-4" />
             {{ $t('customize') }}
           </button>
-          <button
-            v-if="isPWA"
-            type="button"
-            class="btn btn-circle btn-sm"
-            :title="$t('refresh')"
-            @click="refreshPages"
-          >
-            <ArrowPathIcon class="h-4 w-4" />
-          </button>
         </div>
       </aside>
 
@@ -265,11 +247,10 @@ import { useSettingsSection } from '@/composables/use-settings-section'
 import { visibleSectionKeys } from '@/helper/settings-section'
 import { SETTINGS_CATEGORIES, SETTINGS_MENU_LABELS } from '@/config/settings-items'
 import { SETTINGS_MENU_KEY } from '@/constant'
-import { getLabelFromBackend, isMiddleScreen, isPWA } from '@/helper/utils'
+import { getLabelFromBackend, isMiddleScreen } from '@/helper/utils'
 import { activeBackend, activeUuid } from '@/store/setup'
 import {
   AdjustmentsHorizontalIcon,
-  ArrowPathIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   MagnifyingGlassIcon,
@@ -411,12 +392,6 @@ const revealSetting = async (settingKey: string) => {
 const openSetting = async (category: SETTINGS_MENU_KEY, settingKey: string) => {
   await selectSection(category, settingKey)
   await revealSetting(settingKey)
-}
-
-const refreshPages = async () => {
-  const registrations = await navigator.serviceWorker.getRegistrations()
-  for (const registration of registrations) registration.unregister()
-  window.location.reload()
 }
 
 watch(

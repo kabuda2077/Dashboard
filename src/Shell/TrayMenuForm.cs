@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Runtime.InteropServices;
 
@@ -27,21 +28,18 @@ internal sealed record TrayMenuItem(
 
 internal sealed partial class TrayMenuForm : Form
 {
-    private const int CsDropShadow = 0x00020000;
-    private const int DwmwaUseImmersiveDarkMode = 20;
-    private const int DwmwaWindowCornerPreference = 33;
-    private const int DwmwaBorderColor = 34;
-    private const int DwmwcpRound = 2;
-
-    private static readonly bool IsWindows11OrGreater = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
+    private const int WsExLayered = 0x00080000;
+    private const int WsExToolWindow = 0x00000080;
+    private const byte AcSrcOver = 0x00;
+    private const byte AcSrcAlpha = 0x01;
+    private const uint UlwAlpha = 0x00000002;
 
     private readonly IReadOnlyList<TrayMenuItem> _items;
     private readonly TrayMenuMetrics _metrics;
     private readonly bool _darkTheme;
     private readonly Font _menuFont;
+    private readonly float[] _shadowMask;
     private int _hoverIndex = -1;
-    private Bitmap? _menuBuffer;
-    private bool _bufferDirty = true;
 
     public TrayMenuForm(IReadOnlyList<TrayMenuItem> items, bool darkTheme)
     {
@@ -52,7 +50,6 @@ internal sealed partial class TrayMenuForm : Form
 
         AutoScaleMode = AutoScaleMode.None;
         BackColor = GetPalette(darkTheme).Background;
-        DoubleBuffered = true;
         Font = _menuFont;
         FormBorderStyle = FormBorderStyle.None;
         KeyPreview = true;
@@ -60,46 +57,40 @@ internal sealed partial class TrayMenuForm : Form
         StartPosition = FormStartPosition.Manual;
         TopMost = true;
 
-        var width = CalculateMenuWidth();
-        var height = WindowLayoutHelper.CalculateTrayMenuHeight(_metrics, _items.Select(i => i.IsSeparator));
-        Size = new Size(width, height);
+        var cardWidth = CalculateMenuWidth();
+        var cardHeight = WindowLayoutHelper.CalculateTrayMenuHeight(_metrics, _items.Select(i => i.IsSeparator));
+        CardSize = new Size(cardWidth, cardHeight);
+        Size = new Size(cardWidth + _metrics.ShadowMargin * 2, cardHeight + _metrics.ShadowMargin * 2);
+        _shadowMask = BuildShadowMask(Width, Height, CardSize, _metrics, _darkTheme, DeviceDpi);
     }
+
+    internal Size CardSize { get; }
+
+    internal Rectangle CardBounds => new(_metrics.ShadowMargin, _metrics.ShadowMargin, CardSize.Width, CardSize.Height);
 
     protected override CreateParams CreateParams
     {
         get
         {
             var cp = base.CreateParams;
-            if (!IsWindows11OrGreater)
-            {
-                cp.ClassStyle |= CsDropShadow;
-            }
-
+            cp.ExStyle |= WsExLayered | WsExToolWindow;
             return cp;
         }
     }
 
-    protected override unsafe void OnHandleCreated(EventArgs e)
+    protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (IsWindows11OrGreater)
-        {
-            var darkMode = _darkTheme ? 1 : 0;
-            _ = DwmSetWindowAttribute(Handle, DwmwaUseImmersiveDarkMode, &darkMode, sizeof(int));
-
-            var preference = DwmwcpRound;
-            _ = DwmSetWindowAttribute(Handle, DwmwaWindowCornerPreference, &preference, sizeof(int));
-
-            var borderColor = ToColorRef(GetPalette(_darkTheme).Border);
-            _ = DwmSetWindowAttribute(Handle, DwmwaBorderColor, &borderColor, sizeof(int));
-        }
+        UpdateLayeredSurface();
     }
 
     public void ShowNear(Point point)
     {
         var workArea = Screen.FromPoint(point).WorkingArea;
-        Location = WindowLayoutHelper.CalculateTrayMenuLocation(point, Size, workArea, _metrics.ScreenEdgeMargin);
+        var cardLocation = WindowLayoutHelper.CalculateTrayMenuLocation(point, CardSize, workArea, _metrics.ScreenEdgeMargin);
+        Location = new Point(cardLocation.X - _metrics.ShadowMargin, cardLocation.Y - _metrics.ShadowMargin);
         Show();
+        UpdateLayeredSurface();
         Activate();
     }
 
@@ -107,30 +98,6 @@ internal sealed partial class TrayMenuForm : Form
     {
         base.OnDeactivate(e);
         Close();
-    }
-
-    protected override void OnSizeChanged(EventArgs e)
-    {
-        base.OnSizeChanged(e);
-        if (!IsWindows11OrGreater)
-        {
-            var diameter = _metrics.CornerRadius * 2;
-            var hrgn = CreateRoundRectRgn(0, 0, Width + 1, Height + 1, diameter, diameter);
-            if (hrgn != IntPtr.Zero)
-            {
-                try
-                {
-                    Region?.Dispose();
-                    Region = Region.FromHrgn(hrgn);
-                }
-                finally
-                {
-                    _ = DeleteObject(hrgn);
-                }
-            }
-        }
-
-        _bufferDirty = true;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -163,8 +130,7 @@ internal sealed partial class TrayMenuForm : Form
         var next = HitTest(e.Location);
         if (next == _hoverIndex) return;
         _hoverIndex = next;
-        _bufferDirty = true;
-        Invalidate();
+        UpdateLayeredSurface();
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -172,33 +138,22 @@ internal sealed partial class TrayMenuForm : Form
         base.OnMouseLeave(e);
         if (_hoverIndex == -1) return;
         _hoverIndex = -1;
-        _bufferDirty = true;
-        Invalidate();
+        UpdateLayeredSurface();
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        if (!CardBounds.Contains(e.Location))
+        {
+            Close();
+            return;
+        }
+
         if (e.Button != MouseButtons.Left) return;
 
         var index = HitTest(e.Location);
         if (index >= 0) InvokeItem(index);
-    }
-
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        base.OnPaint(e);
-        if (_menuBuffer is null || _bufferDirty)
-        {
-            _menuBuffer?.Dispose();
-            _menuBuffer = new Bitmap(Width, Height);
-            using var g = Graphics.FromImage(_menuBuffer);
-            ConfigureGraphics(g);
-            RenderMenu(g, drawOuterBorder: !IsWindows11OrGreater);
-            _bufferDirty = false;
-        }
-
-        e.Graphics.DrawImageUnscaled(_menuBuffer, 0, 0);
     }
 
     internal Bitmap RenderPreviewBitmap(int hoverIndex = -1)
@@ -207,17 +162,227 @@ internal sealed partial class TrayMenuForm : Form
         _hoverIndex = hoverIndex;
         try
         {
-            var bmp = new Bitmap(Width, Height);
-            using var g = Graphics.FromImage(bmp);
-            ConfigureGraphics(g);
-            RenderMenu(g, drawOuterBorder: true);
-            return bmp;
+            return RenderLayeredSurface();
         }
         finally
         {
             _hoverIndex = previousHover;
         }
     }
+
+    private unsafe void UpdateLayeredSurface()
+    {
+        if (!IsHandleCreated || IsDisposed || Width <= 0 || Height <= 0) return;
+
+        using var surface = RenderLayeredSurface();
+        var screenDc = GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero) return;
+
+        var memDc = IntPtr.Zero;
+        var hBitmap = IntPtr.Zero;
+        var oldBitmap = IntPtr.Zero;
+        try
+        {
+            memDc = CreateCompatibleDC(screenDc);
+            if (memDc == IntPtr.Zero) return;
+
+            hBitmap = surface.GetHbitmap(Color.FromArgb(0));
+            oldBitmap = SelectObject(memDc, hBitmap);
+
+            var dstPoint = Location;
+            var size = Size;
+            var srcPoint = Point.Empty;
+            var blend = new BlendFunction
+            {
+                BlendOp = AcSrcOver,
+                BlendFlags = 0,
+                SourceConstantAlpha = 255,
+                AlphaFormat = AcSrcAlpha
+            };
+
+            _ = UpdateLayeredWindow(Handle, screenDc, &dstPoint, &size, memDc, &srcPoint, 0, &blend, UlwAlpha);
+        }
+        finally
+        {
+            if (oldBitmap != IntPtr.Zero && memDc != IntPtr.Zero) _ = SelectObject(memDc, oldBitmap);
+            if (hBitmap != IntPtr.Zero) _ = DeleteObject(hBitmap);
+            if (memDc != IntPtr.Zero) _ = DeleteDC(memDc);
+            _ = ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
+    private unsafe Bitmap RenderLayeredSurface()
+    {
+        using var cardBmp = new Bitmap(CardSize.Width, CardSize.Height, PixelFormat.Format32bppRgb);
+        using (var g = Graphics.FromImage(cardBmp))
+        {
+            ConfigureGraphics(g);
+            RenderCard(g);
+        }
+
+        var surface = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+        var palette = GetPalette(_darkTheme);
+        var hairlineR = (float)palette.Hairline.R;
+        var hairlineG = (float)palette.Hairline.G;
+        var hairlineB = (float)palette.Hairline.B;
+        var hairlineAlpha = palette.Hairline.A / 255f;
+
+        var margin = _metrics.ShadowMargin;
+        var cardW = CardSize.Width;
+        var cardH = CardSize.Height;
+        var cx = margin + cardW * 0.5f;
+        var cy = margin + cardH * 0.5f;
+        var hx = cardW * 0.5f;
+        var hy = cardH * 0.5f;
+        var radius = (float)_metrics.CornerRadius;
+
+        var cardRect = new Rectangle(0, 0, cardW, cardH);
+        var surfaceRect = new Rectangle(0, 0, Width, Height);
+        var cardData = cardBmp.LockBits(cardRect, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+        var surfaceData = surface.LockBits(surfaceRect, ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+
+        try
+        {
+            var cardPtr = (byte*)cardData.Scan0;
+            var surfacePtr = (byte*)surfaceData.Scan0;
+            var cardStride = cardData.Stride;
+            var surfaceStride = surfaceData.Stride;
+
+            for (var y = 0; y < Height; y++)
+            {
+                var py = y + 0.5f;
+                var rowOffset = y * Width;
+                var dstRow = surfacePtr + y * surfaceStride;
+                var cardY = Math.Clamp(y - margin, 0, cardH - 1);
+                var srcRow = cardPtr + cardY * cardStride;
+
+                for (var x = 0; x < Width; x++)
+                {
+                    var dst = dstRow + x * 4;
+                    var d = RoundedRectSdf(x + 0.5f - cx, py - cy, hx, hy, radius);
+                    var shadow = _shadowMask[rowOffset + x];
+
+                    if (d >= 0.5f)
+                    {
+                        dst[0] = 0;
+                        dst[1] = 0;
+                        dst[2] = 0;
+                        dst[3] = ToByte(shadow * 255f);
+                        continue;
+                    }
+
+                    var cardX = Math.Clamp(x - margin, 0, cardW - 1);
+                    var src = srcRow + cardX * 4;
+                    var cb = src[0];
+                    var cg = src[1];
+                    var cr = src[2];
+
+                    if (d <= -1.5f)
+                    {
+                        dst[0] = cb;
+                        dst[1] = cg;
+                        dst[2] = cr;
+                        dst[3] = 255;
+                        continue;
+                    }
+
+                    var cardCov = Math.Clamp(0.5f - d, 0f, 1f);
+                    var innerCov = Math.Clamp(-0.5f - d, 0f, 1f);
+                    var ringCov = Math.Max(0f, cardCov - innerCov);
+
+                    var outA = cardCov + shadow * (1f - cardCov);
+                    var outR = cr * cardCov;
+                    var outG = cg * cardCov;
+                    var outB = cb * cardCov;
+
+                    var aH = hairlineAlpha * ringCov;
+                    var invH = 1f - aH;
+                    var finalA = aH + outA * invH;
+                    var finalR = hairlineR * aH + outR * invH;
+                    var finalG = hairlineG * aH + outG * invH;
+                    var finalB = hairlineB * aH + outB * invH;
+
+                    dst[0] = ToByte(finalB);
+                    dst[1] = ToByte(finalG);
+                    dst[2] = ToByte(finalR);
+                    dst[3] = ToByte(finalA * 255f);
+                }
+            }
+        }
+        finally
+        {
+            cardBmp.UnlockBits(cardData);
+            surface.UnlockBits(surfaceData);
+        }
+
+        return surface;
+    }
+
+    private static float[] BuildShadowMask(
+        int width,
+        int height,
+        Size cardSize,
+        TrayMenuMetrics metrics,
+        bool darkTheme,
+        int deviceDpi)
+    {
+        var mask = new float[width * height];
+        var scale = (float)WindowLayoutHelper.GetScaleFactor(deviceDpi);
+        var cx = metrics.ShadowMargin + cardSize.Width * 0.5f;
+        var cy = metrics.ShadowMargin + cardSize.Height * 0.5f;
+        var hx = cardSize.Width * 0.5f;
+        var hy = cardSize.Height * 0.5f;
+        var radius = (float)metrics.CornerRadius;
+
+        var ambientOffsetY = (darkTheme ? 4.0f : 3.0f) * scale;
+        var ambientSigma = (darkTheme ? 6.0f : 5.5f) * scale;
+        var ambientOpacity = darkTheme ? 0.34f : 0.085f;
+
+        var contactOffsetY = (darkTheme ? 1.5f : 1.0f) * scale;
+        var contactSigma = (darkTheme ? 2.0f : 1.6f) * scale;
+        var contactOpacity = darkTheme ? 0.22f : 0.05f;
+
+        var edgeTaper = MathF.Max(2f, 3f * scale);
+
+        for (var y = 0; y < height; y++)
+        {
+            var py = y + 0.5f;
+            var rowOffset = y * width;
+            var edgeY = MathF.Min(py, height - py);
+
+            for (var x = 0; x < width; x++)
+            {
+                var px = x + 0.5f;
+                var d1 = RoundedRectSdf(px - cx, py - (cy + ambientOffsetY), hx, hy, radius);
+                var d2 = RoundedRectSdf(px - cx, py - (cy + contactOffsetY), hx, hy, radius);
+
+                var a1 = ambientOpacity / (1f + MathF.Exp(1.702f * d1 / ambientSigma));
+                var a2 = contactOpacity / (1f + MathF.Exp(1.702f * d2 / contactSigma));
+                var combined = 1f - (1f - a1) * (1f - a2);
+
+                var edgeDist = MathF.Min(MathF.Min(px, width - px), edgeY);
+                if (edgeDist < edgeTaper)
+                {
+                    combined *= Math.Clamp(edgeDist / edgeTaper, 0f, 1f);
+                }
+
+                mask[rowOffset + x] = combined;
+            }
+        }
+
+        return mask;
+    }
+
+    private static float RoundedRectSdf(float dx, float dy, float hx, float hy, float radius)
+    {
+        var qx = MathF.Abs(dx) - (hx - radius);
+        var qy = MathF.Abs(dy) - (hy - radius);
+        var outX = MathF.Max(qx, 0f);
+        var outY = MathF.Max(qy, 0f);
+        return MathF.Sqrt(outX * outX + outY * outY) + MathF.Min(MathF.Max(qx, qy), 0f) - radius;
+    }
+
+    private static byte ToByte(float value) => (byte)Math.Clamp((int)MathF.Round(value), 0, 255);
 
     private static void ConfigureGraphics(Graphics g)
     {
@@ -253,8 +418,7 @@ internal sealed partial class TrayMenuForm : Form
             if (!_items[candidate].IsSeparator && _items[candidate].Enabled)
             {
                 _hoverIndex = candidate;
-                _bufferDirty = true;
-                Invalidate();
+                UpdateLayeredSurface();
                 return;
             }
         }
@@ -269,18 +433,20 @@ internal sealed partial class TrayMenuForm : Form
         action?.Invoke();
     }
 
-    private void RenderMenu(Graphics g, bool drawOuterBorder)
+    private void RenderCard(Graphics g)
     {
         var palette = GetPalette(_darkTheme);
+        var scale = WindowLayoutHelper.GetScaleFactor(DeviceDpi);
 
         using (var bgBrush = new SolidBrush(palette.Background))
         {
-            g.FillRectangle(bgBrush, 0, 0, Width, Height);
+            g.FillRectangle(bgBrush, 0, 0, CardSize.Width, CardSize.Height);
         }
 
-        var y = _metrics.OuterPadding;
+        var y = _metrics.OuterPaddingY;
         var previousWasItem = false;
-        var strokeWidth = Math.Max(1.25f, (float)(1.35 * WindowLayoutHelper.GetScaleFactor(DeviceDpi)));
+        var strokeWidth = Math.Max(1.25f, (float)(1.35 * scale));
+        var textOffsetY = Math.Max(0, (int)Math.Round(0.5 * scale, MidpointRounding.AwayFromZero));
 
         for (var i = 0; i < _items.Count; i++)
         {
@@ -289,8 +455,8 @@ internal sealed partial class TrayMenuForm : Form
             {
                 using var pen = new Pen(palette.Separator, 1f);
                 var lineY = y + _metrics.SeparatorHeight / 2;
-                var inset = _metrics.OuterPadding + _metrics.ItemHorizontalPadding / 2;
-                g.DrawLine(pen, inset, lineY, Width - inset, lineY);
+                var inset = _metrics.OuterPaddingX + _metrics.ItemHorizontalPadding;
+                g.DrawLine(pen, inset, lineY, CardSize.Width - inset, lineY);
                 y += _metrics.SeparatorHeight;
                 previousWasItem = false;
                 continue;
@@ -298,7 +464,11 @@ internal sealed partial class TrayMenuForm : Form
 
             if (previousWasItem) y += _metrics.ItemGap;
 
-            var bounds = new Rectangle(_metrics.OuterPadding, y, Width - _metrics.OuterPadding * 2, _metrics.ItemHeight);
+            var bounds = new Rectangle(
+                _metrics.OuterPaddingX,
+                y,
+                CardSize.Width - _metrics.OuterPaddingX * 2,
+                _metrics.ItemHeight);
             var isHovered = i == _hoverIndex && item.Enabled;
             var itemBg = isHovered
                 ? (item.IsDanger ? palette.DangerHoverBackground : palette.HoverBackground)
@@ -329,9 +499,9 @@ internal sealed partial class TrayMenuForm : Form
             var textRight = bounds.Right - _metrics.ItemTrailingPadding;
             var textRect = new Rectangle(
                 textLeft,
-                bounds.Top,
+                bounds.Top + textOffsetY,
                 Math.Max(1, textRight - textLeft),
-                bounds.Height);
+                Math.Max(1, bounds.Height - textOffsetY));
 
             TextRenderer.DrawText(
                 g,
@@ -349,13 +519,6 @@ internal sealed partial class TrayMenuForm : Form
 
             y += _metrics.ItemHeight;
             previousWasItem = true;
-        }
-
-        if (drawOuterBorder)
-        {
-            using var borderPen = new Pen(palette.Border, 1f);
-            using var borderPath = RoundedRect(new Rectangle(0, 0, Width - 1, Height - 1), _metrics.CornerRadius);
-            g.DrawPath(borderPen, borderPath);
         }
     }
 
@@ -445,22 +608,24 @@ internal sealed partial class TrayMenuForm : Form
 
     private int HitTest(Point point)
     {
-        if (point.X < _metrics.OuterPadding || point.X >= Width - _metrics.OuterPadding) return -1;
+        var cardX = point.X - _metrics.ShadowMargin;
+        var cardY = point.Y - _metrics.ShadowMargin;
+        if (cardX < _metrics.OuterPaddingX || cardX >= CardSize.Width - _metrics.OuterPaddingX) return -1;
 
-        var y = _metrics.OuterPadding;
+        var y = _metrics.OuterPaddingY;
         var previousWasItem = false;
         for (var i = 0; i < _items.Count; i++)
         {
             if (_items[i].IsSeparator)
             {
-                if (point.Y >= y && point.Y < y + _metrics.SeparatorHeight) return -1;
+                if (cardY >= y && cardY < y + _metrics.SeparatorHeight) return -1;
                 y += _metrics.SeparatorHeight;
                 previousWasItem = false;
                 continue;
             }
 
             if (previousWasItem) y += _metrics.ItemGap;
-            if (point.Y >= y && point.Y < y + _metrics.ItemHeight)
+            if (cardY >= y && cardY < y + _metrics.ItemHeight)
             {
                 return i;
             }
@@ -475,26 +640,24 @@ internal sealed partial class TrayMenuForm : Form
     private static TrayMenuPalette GetPalette(bool darkTheme) => darkTheme
         ? new TrayMenuPalette(
             Background: Color.FromArgb(35, 35, 39),
-            Border: Color.FromArgb(63, 63, 70),
+            Hairline: Color.FromArgb(22, 255, 255, 255),
             HoverBackground: Color.FromArgb(50, 50, 56),
             DangerHoverBackground: Color.FromArgb(63, 35, 38),
             Text: Color.FromArgb(244, 244, 245),
             Icon: Color.FromArgb(161, 161, 170),
             DangerText: Color.FromArgb(248, 113, 113),
             DisabledText: Color.FromArgb(100, 100, 108),
-            Separator: Color.FromArgb(54, 54, 60))
+            Separator: Color.FromArgb(56, 56, 62))
         : new TrayMenuPalette(
             Background: Color.FromArgb(255, 255, 255),
-            Border: Color.FromArgb(228, 228, 231),
+            Hairline: Color.FromArgb(15, 0, 0, 0),
             HoverBackground: Color.FromArgb(244, 244, 245),
             DangerHoverBackground: Color.FromArgb(254, 242, 242),
             Text: Color.FromArgb(24, 24, 27),
             Icon: Color.FromArgb(82, 82, 91),
             DangerText: Color.FromArgb(220, 38, 38),
             DisabledText: Color.FromArgb(161, 161, 170),
-            Separator: Color.FromArgb(228, 228, 231));
-
-    private static int ToColorRef(Color color) => color.R | (color.G << 8) | (color.B << 16);
+            Separator: Color.FromArgb(236, 236, 239));
 
     private static GraphicsPath RoundedRect(Rectangle bounds, int radius) =>
         RoundedRectF(new RectangleF(bounds.X, bounds.Y, bounds.Width, bounds.Height), radius);
@@ -520,7 +683,6 @@ internal sealed partial class TrayMenuForm : Form
         if (disposing)
         {
             _menuFont.Dispose();
-            _menuBuffer?.Dispose();
         }
 
         base.Dispose(disposing);
@@ -528,7 +690,7 @@ internal sealed partial class TrayMenuForm : Form
 
     private readonly record struct TrayMenuPalette(
         Color Background,
-        Color Border,
+        Color Hairline,
         Color HoverBackground,
         Color DangerHoverBackground,
         Color Text,
@@ -537,13 +699,45 @@ internal sealed partial class TrayMenuForm : Form
         Color DisabledText,
         Color Separator);
 
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct BlendFunction
+    {
+        public byte BlendOp;
+        public byte BlendFlags;
+        public byte SourceConstantAlpha;
+        public byte AlphaFormat;
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetDC(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    private static partial int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool UpdateLayeredWindow(
+        IntPtr hwnd,
+        IntPtr hdcDst,
+        Point* pptDst,
+        Size* psize,
+        IntPtr hdcSrc,
+        Point* pptSrc,
+        uint crKey,
+        BlendFunction* pblend,
+        uint dwFlags);
+
     [LibraryImport("gdi32.dll")]
-    private static partial IntPtr CreateRoundRectRgn(int left, int top, int right, int bottom, int width, int height);
+    private static partial IntPtr CreateCompatibleDC(IntPtr hDC);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DeleteDC(IntPtr hDC);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
 
     [LibraryImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DeleteObject(IntPtr hObject);
-
-    [LibraryImport("dwmapi.dll")]
-    private static unsafe partial int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, int* pvAttribute, int cbAttribute);
 }

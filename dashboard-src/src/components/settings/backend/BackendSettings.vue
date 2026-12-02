@@ -104,6 +104,8 @@
         </SettingItem>
       </div>
     </template>
+
+    <BackendStartupChecks />
   </div>
 </template>
 
@@ -126,26 +128,21 @@ import { useIsSettingVisible } from '@/composables/use-setting-visibility'
 import { BACKEND_ITEM_KEYS } from '@/config/settings-items'
 import { ROUTE_NAME, SETTINGS_MENU_KEY, TUN_STACK } from '@/constant'
 import {
-  hostBridgeReady,
-  hostState,
-  openCoreRelease,
-  relaunchElevated,
-  upgradeManagedCore,
-} from '@/desktop/hostBridge'
-import { notifyHostResult } from '@/desktop/hostNotice'
+  useDesktopBackendSettings,
+  type DesktopCoreActionItem as ActionItem,
+} from '@/desktop/backendSettings'
+import BackendStartupChecks from '@/desktop/BackendStartupChecks.vue'
 import { notifyActionPending, showNotification } from '@/helper/notification'
 import { notifyRequestError } from '@/helper/request-error'
 import { isSettingVisible } from '@/helper/settings'
 import { activeBackend } from '@/store/setup'
 import {
-  ArrowTopRightOnSquareIcon,
-  ArrowUpCircleIcon,
   CircleStackIcon,
   CpuChipIcon,
   GlobeAltIcon,
   TrashIcon,
 } from '@heroicons/vue/24/outline'
-import { computed, reactive, ref, watch, type Component } from 'vue'
+import { computed, reactive, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 const k = BACKEND_ITEM_KEYS
@@ -165,33 +162,15 @@ const isVisiblePorts = useIsSettingVisible(k.ports)
 const isVisibleTunMode = useIsSettingVisible(k.tunMode)
 const isVisibleTunStack = useIsSettingVisible(k.tunStack)
 const isVisibleAllowLan = useIsSettingVisible(k.allowLan)
-
-const tunRequiresAdmin = computed(
-  () => hostBridgeReady.value && hostState.activeCore === 'mihomo' && !hostState.isAdministrator,
-)
-const relaunchingAdmin = ref(false)
-const onRelaunchElevated = async () => {
-  if (relaunchingAdmin.value) return
-  relaunchingAdmin.value = true
-  try {
-    const res = await relaunchElevated()
-    notifyHostResult(res)
-  } finally {
-    relaunchingAdmin.value = false
-  }
-}
+const {
+  tunRequiresAdmin,
+  relaunchingAdmin,
+  onRelaunchElevated,
+  desktopUpgradeAction,
+  hasVisibleStartupChecks,
+} = useDesktopBackendSettings()
 
 const runningMap = reactive<Record<string, boolean>>({})
-
-interface ActionItem {
-  key: string
-  label: string
-  icon: Component
-  running: boolean
-  disabled?: boolean
-  title?: string
-  run: () => Promise<void>
-}
 
 const wrapAction = (key: string, label: string, fn: () => Promise<void>) => async () => {
   if (runningMap[key]) return
@@ -248,25 +227,8 @@ const coreActions = computed<ActionItem[]>(() => {
       run: wrapAction(k.flushFakeIP, 'flushFakeIP', flushFakeIP),
     })
   }
-  if (hostBridgeReady.value) {
-    const manual = hostState.coreUpdateMode === 'manual'
-    const canRun = manual
-      ? Boolean(hostState.coreReleaseUrl)
-      : hostState.coreUpdateMode === 'automatic' &&
-        hostState.coreStatus === 'running' &&
-        hostState.apiStatus === 'ready'
-    list.push({
-      key: k.upgradeCore,
-      label: 'upgradeCore',
-      icon: manual ? ArrowTopRightOnSquareIcon : ArrowUpCircleIcon,
-      running: hostState.coreUpgrading,
-      disabled: !canRun,
-      run: async () => {
-        if (!canRun || hostState.coreUpgrading) return
-        const res = manual ? await openCoreRelease() : await upgradeManagedCore()
-        notifyHostResult(res)
-      },
-    })
+  if (desktopUpgradeAction.value) {
+    list.push(desktopUpgradeAction.value)
   }
   if (hasSmartGroup.value) {
     list.push({
@@ -300,7 +262,10 @@ const hasVisibleNetworkSettings = computed(
       canShowTunStack.value ||
       isVisibleAllowLan.value),
 )
-const hasVisibleItems = computed(() => hasVisibleActions.value || hasVisibleNetworkSettings.value)
+const hasVisibleItems = computed(
+  () =>
+    hasVisibleActions.value || hasVisibleNetworkSettings.value || hasVisibleStartupChecks.value,
+)
 
 const handlerTunModeChange = async () => {
   try {

@@ -91,7 +91,7 @@ try {
     Assert-True $failed 'User settings were allowed into the release.'
     Assert-True ((Get-FileHash $zip).Hash -eq $before) 'A failed candidate overwrote an existing archive.'
     Remove-Item (Join-Path $publish 'settings.json')
-    foreach ($relative in @('profiles\config.yaml', 'profile\nested\user.json', 'cores\renamed.exe', 'config\user.json', 'mihomo.exe', 'sing-box.exe', 'mihomo-windows-amd64.exe', 'config.json', 'config.test.json', 'custom.yml', 'resources\webview\user.db', 'resources\logs\dashboard.log', 'backups\state.json', '.hidden\settings.json')) {
+    foreach ($relative in @('profiles\config.yaml', 'profile\nested\user.json', 'cores\renamed.exe', 'config\user.json', 'mihomo.exe', 'sing-box.exe', 'mihomo-windows-amd64.exe', 'config.json', 'config.test.json', 'custom.yml', 'resources\webview\user.db', 'resources\logs\dashboard.log', 'resources\icons\cached.png', 'backups\state.json', '.hidden\settings.json')) {
         $file = Join-Path $publish $relative
         New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
         [IO.File]::WriteAllText($file, 'must not be packaged')

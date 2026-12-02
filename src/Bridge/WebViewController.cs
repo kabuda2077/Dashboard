@@ -8,7 +8,9 @@ namespace Dashboard.Bridge;
 internal sealed class WebViewController : IDisposable
 {
     internal const string VirtualHostName = "dashboard.app.invalid";
+    internal const string IconVirtualHostName = "icons.dashboard.app.invalid";
     internal static readonly Uri EntryUri = new($"http://{VirtualHostName}/index.html");
+    internal static readonly string IconBaseUrl = $"http://{IconVirtualHostName}/";
 
     private static readonly HashSet<string> AllowedContextMenuItems = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -26,6 +28,7 @@ internal sealed class WebViewController : IDisposable
     private readonly bool _enableDevTools;
     private readonly string _userDataDirectory;
     private readonly string _dashboardDirectory;
+    private readonly string _iconCacheDirectory;
     private readonly Func<string, Task> _onWebMessage;
     private readonly Action _onReady;
     private readonly Action<string> _onFatalFailure;
@@ -42,7 +45,8 @@ internal sealed class WebViewController : IDisposable
         Action onReady,
         Action<string> onFatalFailure,
         string? userDataDirectory = null,
-        string? dashboardDirectory = null)
+        string? dashboardDirectory = null,
+        string? iconCacheDirectory = null)
     {
         _hostContainer = hostContainer;
         _enableDevTools = enableDevTools;
@@ -52,6 +56,9 @@ internal sealed class WebViewController : IDisposable
         _dashboardDirectory = string.IsNullOrWhiteSpace(dashboardDirectory)
             ? AppSettings.DashboardDirectory
             : Path.GetFullPath(dashboardDirectory);
+        _iconCacheDirectory = string.IsNullOrWhiteSpace(iconCacheDirectory)
+            ? AppSettings.IconCacheDirectory
+            : Path.GetFullPath(iconCacheDirectory);
         _onWebMessage = onWebMessage;
         _onReady = onReady;
         _onFatalFailure = onFatalFailure;
@@ -89,9 +96,12 @@ internal sealed class WebViewController : IDisposable
             }
 
             Directory.CreateDirectory(_userDataDirectory);
+            var options = new CoreWebView2EnvironmentOptions(
+                additionalBrowserArguments: "--disable-features=AsyncDns");
             var environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
-                userDataFolder: _userDataDirectory);
+                userDataFolder: _userDataDirectory,
+                options: options);
 
             await _webView.EnsureCoreWebView2Async(environment);
             if (_disposed || _webView?.CoreWebView2 is null) return false;
@@ -101,6 +111,12 @@ internal sealed class WebViewController : IDisposable
                 VirtualHostName,
                 _dashboardDirectory,
                 CoreWebView2HostResourceAccessKind.DenyCors);
+
+            Directory.CreateDirectory(_iconCacheDirectory);
+            core.SetVirtualHostNameToFolderMapping(
+                IconVirtualHostName,
+                _iconCacheDirectory,
+                CoreWebView2HostResourceAccessKind.Allow);
 
             core.Settings.AreDevToolsEnabled = AllowDevTools;
             core.Settings.AreDefaultContextMenusEnabled = true;
@@ -331,7 +347,8 @@ internal sealed class WebViewController : IDisposable
         if (Uri.TryCreate(url, UriKind.Absolute, out uri)
             && uri.Scheme is "http" or "https"
             && string.IsNullOrEmpty(uri.UserInfo)
-            && !string.Equals(uri.IdnHost, VirtualHostName, StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(uri.IdnHost, VirtualHostName, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(uri.IdnHost, IconVirtualHostName, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }

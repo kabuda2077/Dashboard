@@ -13,6 +13,8 @@ internal sealed record BridgeRequest
     public string? Core { get; init; }
     public string? ExePath { get; init; }
     public string? ConfigPath { get; init; }
+    public bool? Persist { get; init; }
+    public bool? StartCoreOnLaunch { get; init; }
     public string? Option { get; init; }
     public bool? Value { get; init; }
     public bool? Manual { get; init; }
@@ -20,10 +22,17 @@ internal sealed record BridgeRequest
     public string? Target { get; init; }
     public string? Edge { get; init; }
     public string[]? TargetIds { get; init; }
+    public string[]? Urls { get; init; }
     public long? ExpectedRuntimeEpoch { get; init; }
 }
 
 internal sealed record CoreProfileDto(string ExePath, string ConfigPath);
+
+internal sealed record ConfigPreviewDto(
+    string ApiUrl,
+    bool HasSecret,
+    bool? TunEnabled,
+    string? ErrorCode);
 
 internal sealed record HostStatePayload(
     string ActiveCore,
@@ -33,6 +42,7 @@ internal sealed record HostStatePayload(
     bool AutoStartUpdating,
     bool StartCoreOnLaunch,
     bool CloseToTray,
+    bool NeedsOnboarding,
     string Language,
     bool LanguageConfigured,
     string CoreStatus,
@@ -64,7 +74,11 @@ internal sealed record BridgeEventMessage(
     string? Detail = null,
     string? Path = null,
     HostStatePayload? State = null,
+    ConfigPreviewDto? ConfigPreview = null,
     RoutingProbeResponse? Routing = null,
+    Dictionary<string, string>? Icons = null,
+    string[]? Failed = null,
+    bool? Replace = null,
     string? Chunk = null,
     bool? Maximized = null);
 
@@ -75,57 +89,49 @@ internal sealed record BridgeEventMessage(
 [JsonSerializable(typeof(BridgeEventMessage))]
 [JsonSerializable(typeof(HostStatePayload))]
 [JsonSerializable(typeof(CoreProfileDto))]
+[JsonSerializable(typeof(ConfigPreviewDto))]
 [JsonSerializable(typeof(RoutingProbeResponse))]
 [JsonSerializable(typeof(RoutingProbeItem))]
+[JsonSerializable(typeof(Dictionary<string, string>))]
 internal sealed partial class BridgeJsonContext : JsonSerializerContext;
+
+internal sealed record WebBridgeHostCallbacks
+{
+    public Func<bool> IsWindowMaximized { get; init; } = static () => false;
+    public Func<bool> IsAutoStartUpdating { get; init; } = static () => false;
+    public required Action<string> PostJson { get; init; }
+    public Func<CoreKind, bool, string?> ChooseFile { get; init; } = static (_, _) => null;
+    public Action<CoreKind, bool> OpenLocation { get; init; } = static (_, _) => { };
+    public Action<string> OpenExternalUrl { get; init; } = static _ => { };
+    public Action<string, string?> WindowCommand { get; init; } = static (_, _) => { };
+    public Action<string> LanguageChanged { get; init; } = static _ => { };
+    public Action<bool> ThemeChanged { get; init; } = static _ => { };
+    public Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> SetAutoStart { get; init; } =
+        static _ => Task.FromResult<(bool, string?, string?)>((true, null, null));
+    public Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> RelaunchElevated { get; init; } =
+        static _ => Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null));
+}
 
 internal sealed class WebBridge
 {
     private readonly SettingsStore _settings;
     private readonly CoreManager _core;
     private readonly RoutingProbe _routingProbe;
-    private readonly Func<bool> _isWindowMaximized;
-    private readonly Func<bool> _isAutoStartUpdating;
-    private readonly Action<string> _postJson;
-    private readonly Func<CoreKind, bool, string?> _chooseFile;
-    private readonly Action<CoreKind, bool> _openLocation;
-    private readonly Action<string> _openExternalUrl;
-    private readonly Action<string, string?> _windowCommand;
-    private readonly Action<string> _languageChanged;
-    private readonly Action<bool> _themeChanged;
-    private readonly Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> _setAutoStart;
-    private readonly Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> _relaunchElevated;
+    private readonly IconCacheService? _iconCache;
+    private readonly WebBridgeHostCallbacks _callbacks;
 
     public WebBridge(
         SettingsStore settings,
         CoreManager core,
         RoutingProbe routingProbe,
-        Func<bool> isWindowMaximized,
-        Func<bool> isAutoStartUpdating,
-        Action<string> postJson,
-        Func<CoreKind, bool, string?> chooseFile,
-        Action<CoreKind, bool> openLocation,
-        Action<string, string?> windowCommand,
-        Action<string> languageChanged,
-        Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> setAutoStart,
-        Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> relaunchElevated,
-        Action<string>? openExternalUrl = null,
-        Action<bool>? themeChanged = null)
+        WebBridgeHostCallbacks callbacks,
+        IconCacheService? iconCache = null)
     {
         _settings = settings;
         _core = core;
         _routingProbe = routingProbe;
-        _isWindowMaximized = isWindowMaximized;
-        _isAutoStartUpdating = isAutoStartUpdating;
-        _postJson = postJson;
-        _chooseFile = chooseFile;
-        _openLocation = openLocation;
-        _openExternalUrl = openExternalUrl ?? (_ => { });
-        _windowCommand = windowCommand;
-        _languageChanged = languageChanged;
-        _themeChanged = themeChanged ?? (_ => { });
-        _setAutoStart = setAutoStart;
-        _relaunchElevated = relaunchElevated;
+        _callbacks = callbacks;
+        _iconCache = iconCache;
     }
 
     public HostStatePayload BuildStatePayload(bool includeLogs = true)
@@ -138,9 +144,10 @@ internal sealed class WebBridge
             Mihomo: new CoreProfileDto(settings.Mihomo.ExePath, settings.Mihomo.ConfigPath),
             SingBox: new CoreProfileDto(settings.SingBox.ExePath, settings.SingBox.ConfigPath),
             AutoStart: settings.AutoStart,
-            AutoStartUpdating: _isAutoStartUpdating(),
+            AutoStartUpdating: _callbacks.IsAutoStartUpdating(),
             StartCoreOnLaunch: settings.StartCoreOnLaunch,
             CloseToTray: settings.CloseToTray,
+            NeedsOnboarding: settings.NeedsOnboarding,
             Language: HostStrings.Language,
             LanguageConfigured: !string.IsNullOrWhiteSpace(settings.Language),
             CoreStatus: runtime.Status switch
@@ -166,7 +173,7 @@ internal sealed class WebBridge
             LatestCoreVersion: runtime.LatestCoreVersion,
             CoreBuildInfo: runtime.CoreBuildInfo,
             CoreUpgrading: runtime.CoreUpgrading,
-            WindowMaximized: _isWindowMaximized(),
+            WindowMaximized: _callbacks.IsWindowMaximized(),
             IsAdministrator: ElevationHandoff.IsRunningAsAdministrator(),
             Logs: includeLogs ? _core.GetLogTail() : null);
     }
@@ -176,6 +183,18 @@ internal sealed class WebBridge
     public void PushLogAppend(string chunk) => Post(new BridgeEventMessage("coreLog", Chunk: chunk));
 
     public void PushWindowState(bool maximized) => Post(new BridgeEventMessage("windowState", Maximized: maximized));
+
+    public void PushIconCacheSnapshot()
+    {
+        if (_iconCache is null) return;
+        Post(new BridgeEventMessage("iconCache", Icons: _iconCache.GetCachedSnapshot(), Replace: true));
+    }
+
+    public void PushIconCacheUpdate(Dictionary<string, string>? icons, string[]? failed)
+    {
+        if ((icons is null || icons.Count == 0) && (failed is null || failed.Length == 0)) return;
+        Post(new BridgeEventMessage("iconCache", Icons: icons, Failed: failed, Replace: false));
+    }
 
     public async Task HandleMessageAsync(string rawJson)
     {
@@ -216,7 +235,7 @@ internal sealed class WebBridge
                     break;
 
                 case "setTheme":
-                    _themeChanged(request.Value == true);
+                    _callbacks.ThemeChanged(request.Value == true);
                     Reply(request.Id, true);
                     break;
 
@@ -262,7 +281,7 @@ internal sealed class WebBridge
                         if (!string.IsNullOrWhiteSpace(releaseUrl)
                             && releaseUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
                         {
-                            _openExternalUrl(releaseUrl);
+                            _callbacks.OpenExternalUrl(releaseUrl);
                             Reply(request.Id, true);
                         }
                         else
@@ -278,7 +297,7 @@ internal sealed class WebBridge
                         if (!string.IsNullOrWhiteSpace(repoUrl)
                             && repoUrl.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
                         {
-                            _openExternalUrl(repoUrl);
+                            _callbacks.OpenExternalUrl(repoUrl);
                             Reply(request.Id, true);
                         }
                         else
@@ -306,12 +325,27 @@ internal sealed class WebBridge
                         break;
                     }
 
+                case "getIconCache":
+                    {
+                        var snapshot = _iconCache?.GetCachedSnapshot() ?? new Dictionary<string, string>(StringComparer.Ordinal);
+                        Reply(request.Id, true, icons: snapshot);
+                        break;
+                    }
+
+                case "cacheIcons":
+                    {
+                        var result = _iconCache?.QueueEnsureCached(request.Urls)
+                            ?? new IconCacheEnsureResult(new Dictionary<string, string>(StringComparer.Ordinal), []);
+                        Reply(request.Id, true, icons: result.Icons, failed: result.FailedUrls.Length > 0 ? result.FailedUrls : null);
+                        break;
+                    }
+
                 case "chooseFile":
                     {
                         var kind = AppSettings.ParseCoreKind(request.Core);
                         var isConfig = string.Equals(request.Target, "config", StringComparison.OrdinalIgnoreCase);
-                        var picked = _chooseFile(kind, isConfig);
-                        if (!string.IsNullOrEmpty(picked))
+                        var picked = _callbacks.ChooseFile(kind, isConfig);
+                        if (!string.IsNullOrEmpty(picked) && request.Persist != false)
                         {
                             _settings.Update(s =>
                             {
@@ -327,11 +361,35 @@ internal sealed class WebBridge
                         break;
                     }
 
+                case "previewConfig":
+                    {
+                        var kind = AppSettings.ParseCoreKind(request.Core);
+                        var parsed = CoreConfigParser.ParseFile(kind, request.ConfigPath);
+                        Reply(
+                            request.Id,
+                            true,
+                            configPreview: new ConfigPreviewDto(
+                                parsed.ApiUrl,
+                                !string.IsNullOrEmpty(parsed.Secret),
+                                parsed.TunEnabled,
+                                parsed.ErrorCode));
+                        break;
+                    }
+
+                case "completeOnboarding":
+                    await HandleCompleteOnboardingAsync(request);
+                    break;
+
+                case "dismissOnboarding":
+                    _settings.Update(s => s with { OnboardingCompleted = true });
+                    Reply(request.Id, true, state: BuildStatePayload(includeLogs: false));
+                    break;
+
                 case "openLocation":
                     {
                         var kind = AppSettings.ParseCoreKind(request.Core);
                         var isConfig = string.Equals(request.Target, "config", StringComparison.OrdinalIgnoreCase);
-                        _openLocation(kind, isConfig);
+                        _callbacks.OpenLocation(kind, isConfig);
                         Reply(request.Id, true);
                         break;
                     }
@@ -341,7 +399,7 @@ internal sealed class WebBridge
                 case "windowMinimize":
                 case "windowToggleMaximize":
                 case "windowClose":
-                    _windowCommand(request.Type, request.Edge);
+                    _callbacks.WindowCommand(request.Type, request.Edge);
                     if (!string.IsNullOrEmpty(request.Id)) Reply(request.Id, true);
                     break;
 
@@ -384,7 +442,7 @@ internal sealed class WebBridge
 
     private async Task ReplyRelaunchElevatedAsync(string? requestId, bool startCore)
     {
-        var elevated = await _relaunchElevated(startCore);
+        var elevated = await _callbacks.RelaunchElevated(startCore);
         if (elevated.Ok)
         {
             Reply(requestId, true, errorCode: "elevation_relaunching", state: BuildStatePayload(includeLogs: false));
@@ -392,6 +450,60 @@ internal sealed class WebBridge
         }
 
         Reply(requestId, false, elevated.ErrorCode, elevated.Detail, state: BuildStatePayload(includeLogs: false));
+    }
+
+    private async Task HandleCompleteOnboardingAsync(BridgeRequest request)
+    {
+        var kind = AppSettings.ParseCoreKind(request.Core);
+        var exePath = (request.ExePath ?? "").Trim();
+        var configPath = (request.ConfigPath ?? "").Trim();
+        if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+        {
+            Reply(request.Id, false, "core_exe_missing", state: BuildStatePayload(includeLogs: false));
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(configPath) || !File.Exists(configPath))
+        {
+            Reply(request.Id, false, "core_config_missing", state: BuildStatePayload(includeLogs: false));
+            return;
+        }
+
+        _settings.Update(s =>
+        {
+            var next = s.WithProfile(kind, new CoreProfile(exePath, configPath)) with
+            {
+                ActiveCore = AppSettings.WireCoreKind(kind),
+                StartCoreOnLaunch = request.StartCoreOnLaunch ?? s.StartCoreOnLaunch
+            };
+            return next;
+        });
+
+        var (ok, code, detail) = await _core.StartAsync();
+        if (ok)
+        {
+            _settings.Update(s => s with { OnboardingCompleted = true });
+            Reply(request.Id, true, state: BuildStatePayload(includeLogs: false));
+            return;
+        }
+
+        if (string.Equals(code, "elevation_required", StringComparison.Ordinal))
+        {
+            var previousOnboarding = _settings.Current.OnboardingCompleted;
+            _settings.Update(s => s with { OnboardingCompleted = true });
+            var elevated = await _callbacks.RelaunchElevated(true);
+            if (elevated.Ok)
+            {
+                Reply(request.Id, true, errorCode: "elevation_relaunching", state: BuildStatePayload(includeLogs: false));
+                return;
+            }
+
+            _settings.Update(s => s with { OnboardingCompleted = previousOnboarding });
+            Reply(request.Id, false, elevated.ErrorCode, elevated.Detail, state: BuildStatePayload(includeLogs: false));
+            return;
+        }
+
+        Reply(request.Id, false, code, detail, state: BuildStatePayload(includeLogs: false));
     }
 
     private void HandleSaveProfile(BridgeRequest request)
@@ -431,7 +543,7 @@ internal sealed class WebBridge
 
             case "autoStart":
                 {
-                    var (ok, code, detail) = await _setAutoStart(value);
+                    var (ok, code, detail) = await _callbacks.SetAutoStart(value);
                     Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
                     break;
                 }
@@ -447,7 +559,7 @@ internal sealed class WebBridge
         var normalized = HostStrings.NormalizeLanguage(request.Language);
         HostStrings.SetLanguage(normalized);
         _settings.Update(s => s with { Language = normalized });
-        _languageChanged(normalized);
+        _callbacks.LanguageChanged(normalized);
         Reply(request.Id, true, state: BuildStatePayload(includeLogs: false));
     }
 
@@ -458,14 +570,28 @@ internal sealed class WebBridge
         string? detail = null,
         string? path = null,
         HostStatePayload? state = null,
-        RoutingProbeResponse? routing = null)
+        ConfigPreviewDto? configPreview = null,
+        RoutingProbeResponse? routing = null,
+        Dictionary<string, string>? icons = null,
+        string[]? failed = null)
     {
         if (string.IsNullOrEmpty(id)) return;
-        Post(new BridgeEventMessage("response", Id: id, Ok: ok, ErrorCode: errorCode, Detail: detail, Path: path, State: state, Routing: routing));
+        Post(new BridgeEventMessage(
+            "response",
+            Id: id,
+            Ok: ok,
+            ErrorCode: errorCode,
+            Detail: detail,
+            Path: path,
+            State: state,
+            ConfigPreview: configPreview,
+            Routing: routing,
+            Icons: icons,
+            Failed: failed));
     }
 
     private void Post(BridgeEventMessage message)
     {
-        _postJson(JsonSerializer.Serialize(message, BridgeJsonContext.Default.BridgeEventMessage));
+        _callbacks.PostJson(JsonSerializer.Serialize(message, BridgeJsonContext.Default.BridgeEventMessage));
     }
 }

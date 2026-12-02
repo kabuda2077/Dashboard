@@ -9,19 +9,43 @@
   "adaptedPaths": [
     {
       "path": "src/App.vue",
-      "reason": "挂载宿主桥接、语言同步与桌面窗口壳"
+      "reason": "挂载宿主桥接、语言与主题同步、图标预热、首次引导与桌面窗口壳"
     },
     {
-      "path": "src/assets/main.css",
-      "reason": "引入集中式桌面样式表 styles/desktop.css"
+      "path": "src/api/clash.ts",
+      "reason": "移除浏览器自升级、云存储与 Honk 统计接口"
+    },
+    {
+      "path": "src/api/geoip.ts",
+      "reason": "裁剪 ipapi.is 数据源以对齐桌面出口 IP 查询"
+    },
+    {
+      "path": "src/assembly/backend.ts",
+      "reason": "以 SingBox 替代 Honk 核心枚举并移除 displayAllFeatures 兼容分支"
+    },
+    {
+      "path": "src/assembly/driver/clash.ts",
+      "reason": "移除上游浏览器核心升级/重启与云存储驱动方法"
+    },
+    {
+      "path": "src/assembly/driver/types.ts",
+      "reason": "裁剪已移除的升级与云存储驱动类型定义"
+    },
+    {
+      "path": "src/assembly/overview.ts",
+      "reason": "裁剪已迁至 Core 页的网络诊断统计入口"
     },
     {
       "path": "src/assembly/session.ts",
-      "reason": "桌面宿主驱动的单后端会话接入"
+      "reason": "桌面宿主驱动的单后端会话接入与 runtimeEpoch 代次联动"
     },
     {
       "path": "src/assembly/version.ts",
       "reason": "桌面版版本展示与禁用浏览器 UI 自更新"
+    },
+    {
+      "path": "src/assets/main.css",
+      "reason": "引入集中式桌面样式表 styles/desktop.css"
     },
     {
       "path": "src/components/common/CtrlsBar.vue",
@@ -33,23 +57,55 @@
     },
     {
       "path": "src/components/settings/backend/BackendSettings.vue",
-      "reason": "非管理员时 TUN 提权引导入口"
+      "reason": "极薄挂载桌面 TUN 提权、核心升级与启动检查组件"
+    },
+    {
+      "path": "src/components/settings/general/GeneralSettings.vue",
+      "reason": "移除非桌面升级、云同步与 URL 导入设置项"
+    },
+    {
+      "path": "src/components/settings/general/ZashboardSettings.vue",
+      "reason": "替换为 Dashboard 桌面品牌与版本号展示"
+    },
+    {
+      "path": "src/components/settings/overview/OverviewSettings.vue",
+      "reason": "移除已迁至后端/核心设置的网络诊断启动检查开关"
     },
     {
       "path": "src/config/settings-items.ts",
-      "reason": "隐藏非桌面与多后端设置项"
+      "reason": "隐藏非桌面与多后端设置项并调整启动检查归属"
     },
     {
       "path": "src/constant/index.ts",
-      "reason": "补充 core 路由常量与双语枚举裁剪"
+      "reason": "补充 core 路由常量、调整导航顺序与双语枚举裁剪"
+    },
+    {
+      "path": "src/helper/settings.ts",
+      "reason": "裁剪已移除的设置可见性辅助逻辑"
+    },
+    {
+      "path": "src/helper/utils.ts",
+      "reason": "移除 PWA 标记并将本地设置导出文件名改为 dashboard-settings"
+    },
+    {
+      "path": "src/i18n/en.ts",
+      "reason": "同步桌面版英文词条裁剪与文案微调"
     },
     {
       "path": "src/i18n/index.ts",
       "reason": "合并桌面中英文词条并收口双语"
     },
     {
+      "path": "src/i18n/zh.ts",
+      "reason": "同步桌面版中文词条裁剪与文案微调"
+    },
+    {
       "path": "src/router/index.ts",
       "reason": "注册桌面 Core 路由与默认入口"
+    },
+    {
+      "path": "src/store/settings.ts",
+      "reason": "移除非桌面及已裁剪概览卡片的设置状态"
     },
     {
       "path": "src/store/setup.ts",
@@ -61,7 +117,7 @@
     },
     {
       "path": "src/views/SettingsPage.vue",
-      "reason": "独立桌面设置页与本地 JSON 导入导出"
+      "reason": "独立桌面设置页、窗口拖拽顶栏与本地 JSON 导入导出（已移除 PWA 逻辑）"
     }
   ],
   "excludedPaths": [
@@ -74,10 +130,15 @@
     "Dockerfile",
     "CHANGELOG.md",
     "README*",
+    "src/api/latency.ts",
+    "src/assembly/capabilities.ts",
     "src/views/SetupPage.vue",
     "src/views/ToolsPage.vue",
     "src/views/TerminalPage.vue",
     "src/views/DnsQueryPage.vue",
+    "src/components/common/DataLine.vue",
+    "src/components/common/ReachabilityIndicator.vue",
+    "src/components/overview/LatencyChart.vue",
     "src/components/overview/NetworkCard.vue",
     "src/components/settings/BackendSwitch.vue",
     "src/components/settings/backend/BackendManager*",
@@ -86,6 +147,8 @@
     "src/components/settings/backend/UpdateConfigModal*",
     "src/composables/use-overscroll-lock.ts",
     "src/composables/use-theme-color.ts",
+    "src/helper/cache.ts",
+    "src/helper/overview.ts",
     "src/assembly/storage.ts",
     "src/assembly/driver/dae*",
     "src/api/dae*",

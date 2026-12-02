@@ -48,6 +48,9 @@ const WARNING_CODES = new Set([
   'upgrade_api_not_ready',
 ])
 
+export const resolveHostErrorKey = (code?: string | null) =>
+  (code && ERROR_KEY_MAP[code]) || 'desktop.errUnknown'
+
 export const notifyHostResult = (response: BridgeResponse) => {
   if (response.ok) {
     if (response.errorCode === 'elevation_relaunching') {
