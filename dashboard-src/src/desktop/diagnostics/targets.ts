@@ -119,7 +119,4 @@ export const ROUTING_TARGETS: readonly RoutingTargetConfig[] = [
 export const LATENCY_SAMPLE_COUNT = 5
 export const LATENCY_CONCURRENCY = 4
 export const LATENCY_SAMPLE_TIMEOUT_MS = 4_000
-
-export const LATENCY_AUTO_COOLDOWN_MS = 5 * 60 * 1000
-export const ROUTING_AUTO_DEBOUNCE_MS = 30 * 1000
-export const EXIT_IP_AUTO_COOLDOWN_MS = 10 * 60 * 1000
+export const LATENCY_SAMPLE_INTERVAL_MS = 150

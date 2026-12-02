@@ -57,109 +57,115 @@
           </div>
         </div>
 
-        <!-- Side-by-Side Borderless Core Actions -->
+        <!-- Segmented Core Actions Pill -->
         <div class="flex shrink-0 items-center gap-1.5">
-          <button
-            v-if="isRunning && hostState.activeCore === 'mihomo'"
-            type="button"
-            class="desktop-core-action-btn"
-            :disabled="!canReloadConfig"
-            :title="reloadConfigTooltip"
-            @click="onReloadConfig"
-          >
-            <span
-              v-if="reloadingConfig"
-              class="loading loading-spinner h-3.5 w-3.5"
-            />
-            <CpuChipIcon
-              v-else
-              class="h-3.5 w-3.5"
-            />
-            <span>{{ $t('desktop.reloadShort') }}</span>
-          </button>
-
-          <div
-            ref="switcherRef"
-            class="relative shrink-0"
-          >
+          <div class="desktop-core-action-group">
             <button
+              v-if="isRunning && hostState.activeCore === 'mihomo'"
               type="button"
-              class="desktop-core-action-btn"
-              :disabled="busy"
-              :title="$t('desktop.switchCoreTooltip')"
-              @click="toggleSwitchConfirm"
+              class="desktop-core-action-item"
+              :disabled="!canReloadConfig"
+              :title="reloadConfigTooltip"
+              @click="onReloadConfig"
             >
-              <ArrowsRightLeftIcon class="h-3.5 w-3.5" />
-              <span>{{ $t('desktop.switchCore') }}</span>
+              <span
+                v-if="reloadingConfig"
+                class="loading loading-spinner h-3.5 w-3.5"
+              />
+              <BoltIcon v-else />
+              <span>{{ $t('desktop.reloadShort') }}</span>
+            </button>
+
+            <button
+              v-if="isRunning"
+              type="button"
+              class="desktop-core-action-item"
+              :disabled="busy"
+              @click="onRestart"
+            >
+              <ArrowPathIcon />
+              <span>{{ $t('desktop.restartShort') }}</span>
             </button>
 
             <div
-              v-if="switchConfirmOpen"
-              data-no-drag
-              class="border-base-content/15 bg-base-100 absolute top-full right-0 z-50 mt-1.5 w-60 rounded-xl border p-3 text-xs shadow-lg sm:right-auto sm:left-0"
+              ref="switcherRef"
+              class="relative shrink-0"
             >
-              <div class="text-base-content/85 leading-5">
-                {{
-                  isRunning
-                    ? $t('desktop.switchCoreConfirm', {
-                        current: hostState.activeCore,
-                        target: otherCore,
-                      })
-                    : $t('desktop.switchCoreStoppedConfirm', {
-                        target: otherCore,
-                      })
-                }}
-              </div>
-              <div class="mt-2.5 flex justify-end gap-1.5">
-                <button
-                  type="button"
-                  class="text-base-content/60 hover:bg-base-200/70 hover:text-base-content cursor-pointer rounded-md px-2.5 py-1 text-xs transition-colors"
-                  @click="closeSwitchConfirm"
-                >
-                  {{ $t('desktop.cancelAction') }}
-                </button>
-                <button
-                  type="button"
-                  class="bg-primary text-primary-content cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium"
-                  :disabled="busy"
-                  @click="confirmCoreSwitch"
-                >
-                  {{ $t('desktop.confirmSwitch') }}
-                </button>
+              <button
+                type="button"
+                class="desktop-core-action-item"
+                :disabled="busy"
+                :title="$t('desktop.switchCoreTooltip')"
+                @click="toggleSwitchConfirm"
+              >
+                <ArrowsRightLeftIcon />
+                <span>{{ $t('desktop.switchCore') }}</span>
+              </button>
+
+              <div
+                v-if="switchConfirmOpen"
+                data-no-drag
+                class="border-base-content/15 bg-base-100 absolute top-full right-0 z-50 mt-2 w-60 rounded-xl border p-3 text-xs shadow-lg sm:right-auto sm:left-0"
+              >
+                <div class="text-base-content/85 leading-5">
+                  {{
+                    isRunning
+                      ? $t('desktop.switchCoreConfirm', {
+                          current: hostState.activeCore,
+                          target: otherCore,
+                        })
+                      : $t('desktop.switchCoreStoppedConfirm', {
+                          target: otherCore,
+                        })
+                  }}
+                </div>
+                <div class="mt-2.5 flex justify-end gap-1.5">
+                  <button
+                    type="button"
+                    class="text-base-content/60 hover:bg-base-200/70 hover:text-base-content cursor-pointer rounded-md px-2.5 py-1 text-xs transition-colors"
+                    @click="closeSwitchConfirm"
+                  >
+                    {{ $t('desktop.cancelAction') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="bg-primary text-primary-content cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium"
+                    :disabled="busy"
+                    @click="confirmCoreSwitch"
+                  >
+                    {{ $t('desktop.confirmSwitch') }}
+                  </button>
+                </div>
               </div>
             </div>
+
+            <template v-if="isRunning">
+              <span
+                class="desktop-core-action-divider"
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                class="desktop-core-action-item desktop-core-action-stop"
+                :disabled="busy"
+                @click="onStop"
+              >
+                <PowerIcon />
+                <span>{{ $t('desktop.stopShort') }}</span>
+              </button>
+            </template>
           </div>
 
           <button
             v-if="!isRunning"
             type="button"
-            class="desktop-core-action-btn desktop-core-action-start"
+            class="desktop-core-action-start"
             :disabled="busy"
             @click="onStart"
           >
-            <PlayIcon class="h-3.5 w-3.5" />
+            <PlayIcon />
             <span>{{ $t('desktop.startShort') }}</span>
           </button>
-          <template v-else>
-            <button
-              type="button"
-              class="desktop-core-action-btn"
-              :disabled="busy"
-              @click="onRestart"
-            >
-              <ArrowPathIcon class="h-3.5 w-3.5" />
-              <span>{{ $t('desktop.restartShort') }}</span>
-            </button>
-            <button
-              type="button"
-              class="desktop-core-action-btn desktop-core-action-stop"
-              :disabled="busy"
-              @click="onStop"
-            >
-              <StopIcon class="h-3.5 w-3.5" />
-              <span>{{ $t('desktop.stopShort') }}</span>
-            </button>
-          </template>
         </div>
       </div>
 
@@ -420,12 +426,12 @@ import { notifyRequestError } from '@/helper/request-error'
 import {
   ArrowPathIcon,
   ArrowsRightLeftIcon,
+  BoltIcon,
   ClipboardDocumentIcon,
-  CpuChipIcon,
-  PlayIcon,
-  StopIcon,
+  PowerIcon,
   TrashIcon,
 } from '@heroicons/vue/24/outline'
+import { PlayIcon } from '@heroicons/vue/24/solid'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import CoreUpgradeCard from './CoreUpgradeCard.vue'
@@ -447,6 +453,7 @@ import {
   type ManagedCoreKind,
 } from './hostBridge'
 import { notifyHostError } from './hostNotice'
+import { openSwitchCoreSetup } from './OnboardingWizard.vue'
 import TopDownloadConnections from './TopDownloadConnections.vue'
 
 const { t } = useI18n()
@@ -682,7 +689,28 @@ const onCheckCoreUpdate = () => {
   void checkManagedCoreUpdate(true).then(notifyHostError)
 }
 
+const SWITCH_CONFIG_ERROR_CODES = new Set([
+  'core_exe_missing',
+  'core_config_missing',
+  'config_path_empty',
+  'config_not_found',
+  'config_read_failed',
+  'config_invalid',
+  'controller_missing',
+  'controller_invalid',
+])
+
+const isOtherCoreConfigured = computed(() => {
+  const profile = otherCore.value === 'sing-box' ? hostState.singBox : hostState.mihomo
+  return profile.exePath.trim().length > 0 && profile.configPath.trim().length > 0
+})
+
 const toggleSwitchConfirm = () => {
+  if (!isOtherCoreConfigured.value) {
+    closeSwitchConfirm()
+    openSwitchCoreSetup(otherCore.value)
+    return
+  }
   switchConfirmOpen.value = !switchConfirmOpen.value
 }
 
@@ -691,6 +719,9 @@ const confirmCoreSwitch = () => {
   closeSwitchConfirm()
   void runBusy(async () => {
     const res = await switchManagedCore(target)
+    if (!res.ok && SWITCH_CONFIG_ERROR_CODES.has(res.errorCode ?? '')) {
+      openSwitchCoreSetup(target)
+    }
     notifyHostError(res)
   })
 }

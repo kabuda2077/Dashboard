@@ -194,12 +194,12 @@ public sealed class ShellSystemTests
     public void TrayMenuMetricsComputeCompactFittedSizeAndRenderLightAndDark()
     {
         var metrics96 = WindowLayoutHelper.CalculateTrayMenuMetrics(96);
-        Assert.Equal(128, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 48));
-        Assert.InRange(WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 92), 130, 160);
+        Assert.Equal(106, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 48));
+        Assert.InRange(WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 92), 140, 160);
         Assert.Equal(220, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 400));
 
-        // 4 items (30px each) + 2 inter-item gaps (2px each) + 1 separator (9px) + outer padding (4px * 2) = 141px
-        Assert.Equal(141, WindowLayoutHelper.CalculateTrayMenuHeight(metrics96, [false, false, false, true, false]));
+        // 4 items (28px each) + 2 inter-item gaps (2px each) + 1 separator (7px) + vertical padding (6px * 2) = 135px
+        Assert.Equal(135, WindowLayoutHelper.CalculateTrayMenuHeight(metrics96, [false, false, false, true, false]));
 
         var items = new TrayMenuItem[]
         {
@@ -212,12 +212,21 @@ public sealed class ShellSystemTests
 
         using var lightMenu = new TrayMenuForm(items, darkTheme: false);
         using var darkMenu = new TrayMenuForm(items, darkTheme: true);
+        Assert.Equal(lightMenu.CardSize, darkMenu.CardSize);
         Assert.Equal(lightMenu.Size, darkMenu.Size);
-        Assert.True(lightMenu.Width < 170, $"Expected compact tray menu width, got {lightMenu.Width}");
+        var expectedMaxCardWidth = WindowLayoutHelper.ScalePixels(125, lightMenu.DeviceDpi);
+        Assert.True(
+            lightMenu.CardSize.Width <= expectedMaxCardWidth,
+            $"Expected compact tray card width <= {expectedMaxCardWidth}, got {lightMenu.CardSize.Width} at {lightMenu.DeviceDpi} DPI");
 
         using var lightBmp = lightMenu.RenderPreviewBitmap(hoverIndex: 0);
         using var darkBmp = darkMenu.RenderPreviewBitmap(hoverIndex: 2);
-        Assert.Equal(Color.FromArgb(255, 255, 255), lightBmp.GetPixel(lightBmp.Width / 2, 2));
-        Assert.Equal(Color.FromArgb(35, 35, 39), darkBmp.GetPixel(darkBmp.Width / 2, 2));
+        var card = lightMenu.CardBounds;
+
+        // Card interior uses the theme background, outer corners stay soft/transparent for layered shadow
+        Assert.Equal(Color.FromArgb(255, 255, 255, 255), lightBmp.GetPixel(card.Left + card.Width / 2, card.Top + 2));
+        Assert.Equal(Color.FromArgb(255, 35, 35, 39), darkBmp.GetPixel(card.Left + card.Width / 2, card.Top + 2));
+        Assert.Equal(0, lightBmp.GetPixel(0, 0).A);
+        Assert.InRange(lightBmp.GetPixel(card.Left + card.Width / 2, card.Bottom + 2).A, 4, 40);
     }
 }

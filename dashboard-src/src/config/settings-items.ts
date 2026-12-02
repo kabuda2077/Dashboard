@@ -92,6 +92,16 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         label: 'allowLan',
         section: 'settingsSectionNetworkListening',
       },
+      {
+        key: `${SETTINGS_MENU_KEY.backend}.autoIPCheckWhenStart`,
+        label: 'autoIPCheckWhenStart',
+        section: 'settingsSectionStartupChecks',
+      },
+      {
+        key: `${SETTINGS_MENU_KEY.backend}.autoConnectionCheckWhenStart`,
+        label: 'autoConnectionCheckWhenStart',
+        section: 'settingsSectionStartupChecks',
+      },
     ],
   },
   {
@@ -224,16 +234,6 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         key: `${SETTINGS_MENU_KEY.overview}.splitOverviewPage`,
         label: 'splitOverviewPage',
         section: 'settingsSectionCardsLayout',
-      },
-      {
-        key: `${SETTINGS_MENU_KEY.overview}.autoIPCheckWhenStart`,
-        label: 'autoIPCheckWhenStart',
-        section: 'settingsSectionStartupChecks',
-      },
-      {
-        key: `${SETTINGS_MENU_KEY.overview}.autoConnectionCheckWhenStart`,
-        label: 'autoConnectionCheckWhenStart',
-        section: 'settingsSectionStartupChecks',
       },
       {
         key: `${SETTINGS_MENU_KEY.overview}.showStatisticsWhenSidebarCollapsed`,

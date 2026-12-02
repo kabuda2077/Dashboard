@@ -126,7 +126,7 @@ function Assert-PublishDirectory {
         $_.Name -match '^(?:mihomo|sing-box)(?:[-.].*)?\.exe$' -or
         $_.Name -match '^config(?:[-.].*)?\.json$' -or
         $_.Extension -in '.log', '.pdb', '.yaml', '.yml' -or
-        $relative -match '(?:^|[\\/])(?:webview|EBWebView|logs|backups|profiles?|cores?|configs?)[\\/]'
+        $relative -match '(?:^|[\\/])(?:webview|EBWebView|logs|icons|backups|profiles?|cores?|configs?)[\\/]'
     }
     if ($forbidden) { throw "Runtime/user data leaked into publish output: $($forbidden[0].Name)" }
 }

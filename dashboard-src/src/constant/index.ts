@@ -240,8 +240,8 @@ export enum TUN_STACK {
 
 export enum ROUTE_NAME {
   core = 'core',
-  overview = 'overview',
   proxies = 'proxies',
+  overview = 'overview',
   connections = 'connections',
   logs = 'logs',
   rules = 'rules',

@@ -7,6 +7,13 @@ export interface ManagedCoreProfile {
   configPath: string
 }
 
+export interface ConfigPreviewResult {
+  apiUrl: string
+  hasSecret: boolean
+  tunEnabled: boolean | null
+  errorCode: string | null
+}
+
 export interface HostRuntimeState {
   activeCore: ManagedCoreKind
   mihomo: ManagedCoreProfile
@@ -15,6 +22,7 @@ export interface HostRuntimeState {
   autoStartUpdating: boolean
   startCoreOnLaunch: boolean
   closeToTray: boolean
+  needsOnboarding: boolean
   language: string
   languageConfigured: boolean
   coreStatus: 'stopped' | 'starting' | 'running' | 'stopping'
@@ -70,18 +78,31 @@ export interface BridgeResponse {
   detail?: string
   path?: string
   state?: HostRuntimeState
+  configPreview?: ConfigPreviewResult
   routing?: RoutingProbeResponse
+  icons?: Record<string, string>
+  failed?: string[]
+}
+
+export interface HostIconCacheEvent {
+  icons?: Record<string, string>
+  failed?: string[]
+  replace: boolean
 }
 
 interface BridgeEnvelope {
-  type: 'hostState' | 'coreLog' | 'windowState' | 'response'
+  type: 'hostState' | 'coreLog' | 'windowState' | 'iconCache' | 'response'
   id?: string
   ok?: boolean
   errorCode?: string
   detail?: string
   path?: string
   state?: HostRuntimeState
+  configPreview?: ConfigPreviewResult
   routing?: RoutingProbeResponse
+  icons?: Record<string, string>
+  failed?: string[]
+  replace?: boolean
   chunk?: string
   maximized?: boolean
 }
@@ -107,6 +128,7 @@ export const hostState = reactive<HostRuntimeState & { logs: string }>({
   autoStartUpdating: false,
   startCoreOnLaunch: false,
   closeToTray: true,
+  needsOnboarding: false,
   language: 'zh-CN',
   languageConfigured: false,
   coreStatus: 'stopped',
@@ -149,6 +171,8 @@ const pending = new Map<
   string,
   { resolve: (res: BridgeResponse) => void; timer?: ReturnType<typeof setTimeout> }
 >()
+const iconCacheListeners = new Set<(event: HostIconCacheEvent) => void>()
+let lastIconCacheSnapshot: HostIconCacheEvent | null = null
 
 const applyState = (next: HostRuntimeState) => {
   hostState.activeCore = next.activeCore
@@ -158,6 +182,7 @@ const applyState = (next: HostRuntimeState) => {
   hostState.autoStartUpdating = next.autoStartUpdating
   hostState.startCoreOnLaunch = next.startCoreOnLaunch
   hostState.closeToTray = next.closeToTray
+  hostState.needsOnboarding = next.needsOnboarding === true
   hostState.language = next.language
   hostState.languageConfigured = next.languageConfigured === true
   hostState.coreStatus = next.coreStatus
@@ -187,6 +212,20 @@ const applyState = (next: HostRuntimeState) => {
 
 const getWebView = (): WebView2Bridge | undefined => window.chrome?.webview
 
+export const isDesktopHostAvailable = (): boolean => Boolean(getWebView())
+
+export const onHostIconCacheEvent = (
+  listener: (event: HostIconCacheEvent) => void,
+): (() => void) => {
+  iconCacheListeners.add(listener)
+  if (lastIconCacheSnapshot) {
+    listener(lastIconCacheSnapshot)
+  }
+  return () => {
+    iconCacheListeners.delete(listener)
+  }
+}
+
 const handleEnvelope = (raw: unknown) => {
   const msg = (typeof raw === 'string' ? JSON.parse(raw) : raw) as BridgeEnvelope | null
   if (!msg || typeof msg !== 'object') return
@@ -208,6 +247,21 @@ const handleEnvelope = (raw: unknown) => {
     return
   }
 
+  if (msg.type === 'iconCache') {
+    const event: HostIconCacheEvent = {
+      icons: msg.icons,
+      failed: msg.failed,
+      replace: msg.replace === true,
+    }
+    if (event.replace) {
+      lastIconCacheSnapshot = event
+    }
+    for (const listener of iconCacheListeners) {
+      listener(event)
+    }
+    return
+  }
+
   if (msg.type === 'response' && msg.id) {
     const waiter = pending.get(msg.id)
     if (msg.state) applyState(msg.state)
@@ -221,7 +275,10 @@ const handleEnvelope = (raw: unknown) => {
         detail: msg.detail,
         path: msg.path,
         state: msg.state,
+        configPreview: msg.configPreview,
         routing: msg.routing,
+        icons: msg.icons,
+        failed: msg.failed,
       })
     }
   }
@@ -314,8 +371,20 @@ export const clearManagedCoreLogs = async () => {
   hostState.logs = ''
   return sendHostCommand('clearCoreLogs')
 }
-export const chooseManagedFile = (core: ManagedCoreKind, target: 'exe' | 'config') =>
-  sendHostCommand('chooseFile', { core, target }, 0)
+export const chooseManagedFile = (
+  core: ManagedCoreKind,
+  target: 'exe' | 'config',
+  persist = true,
+) => sendHostCommand('chooseFile', { core, target, persist }, 0)
+export const previewManagedConfig = (core: ManagedCoreKind, configPath: string) =>
+  sendHostCommand('previewConfig', { core, configPath })
+export const completeOnboarding = (
+  core: ManagedCoreKind,
+  exePath: string,
+  configPath: string,
+  startCoreOnLaunch: boolean,
+) => sendHostCommand('completeOnboarding', { core, exePath, configPath, startCoreOnLaunch }, 45_000)
+export const dismissOnboarding = () => sendHostCommand('dismissOnboarding')
 export const openManagedLocation = (core: ManagedCoreKind, target: 'exe' | 'config') =>
   sendHostCommand('openLocation', { core, target })
 
@@ -329,3 +398,8 @@ export const testManagedRouting = (targetIds?: string[], expectedRuntimeEpoch?: 
   }
   return sendHostCommand('testRouting', payload, 25_000)
 }
+
+export const fetchHostIconCacheSnapshot = () => sendHostCommand('getIconCache', {}, 10_000)
+
+export const requestHostIconCache = (urls: string[]) =>
+  sendHostCommand('cacheIcons', { urls }, 15_000)

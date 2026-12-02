@@ -172,22 +172,21 @@
                   </span>
                 </div>
                 <span
-                  v-if="
-                    routingStates[target.id].testing && routingStates[target.id].status === 'idle'
-                  "
-                  class="text-base-content/45 mt-2 flex h-5 items-center gap-2 text-xs"
+                  v-if="routingStates[target.id].testing"
+                  class="network-tile-route-val network-route-probing text-base-content/40"
                   role="status"
                 >
-                  <span class="loading loading-spinner loading-xs" />{{ $t('desktop.diagProbing') }}
+                  {{ $t('desktop.diagProbing') }}
                 </span>
                 <span
                   v-else
                   class="network-tile-route-val"
-                  :class="
+                  :class="[
                     routingStates[target.id].status === 'confirmed'
                       ? 'text-base-content'
-                      : 'text-base-content/45'
-                  "
+                      : 'text-base-content/45',
+                    routingStates[target.id].status !== 'idle' && 'network-route-reveal',
+                  ]"
                   :title="routingTooltip(routingStates[target.id])"
                   role="status"
                 >
@@ -400,8 +399,10 @@ const latencyDotColor = (state: LatencyTargetState) => {
   return getColorForLatency(state.medianMs).replace('text-', 'bg-')
 }
 
-const routingDotColor = (state: RoutingTargetState) =>
-  state.status === 'confirmed' ? 'bg-low-latency' : 'bg-base-content/20'
+const routingDotColor = (state: RoutingTargetState) => {
+  if (state.testing) return 'bg-base-content/20 animate-pulse'
+  return state.status === 'confirmed' ? 'bg-low-latency' : 'bg-base-content/20'
+}
 
 const routingValueText = (state: RoutingTargetState) => {
   if (state.status === 'confirmed') {
@@ -749,6 +750,25 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 0.25rem;
+}
+.network-tile-route-val.network-route-probing {
+  font-size: 0.75rem;
+}
+.network-route-reveal {
+  animation: network-route-fade-in 180ms ease-out;
+}
+@keyframes network-route-fade-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .network-route-reveal {
+    animation: none;
+  }
 }
 .network-ip-card {
   container-type: inline-size;

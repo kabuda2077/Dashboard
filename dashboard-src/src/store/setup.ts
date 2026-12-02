@@ -23,7 +23,6 @@ const parseManagedBackend = (): Backend | undefined => {
       password: hostState.secret || '',
       uuid: `${MANAGED_BACKEND_UUID}:${hostState.activeCore}`,
       label: `${hostState.activeCore} (${parsed.host})`,
-      disableUpgradeCore: true,
       disableTunMode: hostState.activeCore === 'sing-box',
     }
   } catch {

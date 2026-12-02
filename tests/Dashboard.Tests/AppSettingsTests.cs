@@ -71,6 +71,35 @@ public sealed class AppSettingsTests : IDisposable
     }
 
     [Fact]
+    public void SettingsStoreOnboardingTriggerFollowsFirstLaunchAndLegacyUpgradeRules()
+    {
+        // Fresh empty directory triggers onboarding.
+        var fresh = new SettingsStore(_tempDir);
+        Assert.Equal(false, fresh.Current.OnboardingCompleted);
+        Assert.True(fresh.Current.NeedsOnboarding);
+
+        // Fresh directory with pre-populated sing-box core + config skips onboarding and selects it.
+        var detectedDir = Path.Combine(_tempDir, "detected");
+        Directory.CreateDirectory(detectedDir);
+        File.WriteAllText(Path.Combine(detectedDir, "sing-box.exe"), "");
+        File.WriteAllText(Path.Combine(detectedDir, "config.json"), "{}");
+        var detected = new SettingsStore(detectedDir);
+        Assert.Equal(true, detected.Current.OnboardingCompleted);
+        Assert.False(detected.Current.NeedsOnboarding);
+        Assert.Equal("sing-box", detected.Current.ActiveCore);
+
+        // Existing v3 settings.json without onboardingCompleted does not nag upgraded users.
+        var legacyDir = Path.Combine(_tempDir, "legacy-v3");
+        Directory.CreateDirectory(legacyDir);
+        File.WriteAllText(
+            Path.Combine(legacyDir, "settings.json"),
+            """{"schemaVersion": 3, "activeCore": "mihomo", "mihomo": {"exePath": "", "configPath": ""}, "singBox": {"exePath": "", "configPath": ""}}""");
+        var legacy = new SettingsStore(legacyDir);
+        Assert.Null(legacy.Current.OnboardingCompleted);
+        Assert.False(legacy.Current.NeedsOnboarding);
+    }
+
+    [Fact]
     public void HostLoggerTruncateIsIdempotentAtMaxEntryLength()
     {
         var oversized = new string('x', HostLogger.MaxEntryLength + 500);

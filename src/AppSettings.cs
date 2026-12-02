@@ -25,6 +25,7 @@ internal sealed record AppSettings
     public bool AutoStart { get; init; }
     public bool StartCoreOnLaunch { get; init; }
     public bool CloseToTray { get; init; } = true;
+    public bool? OnboardingCompleted { get; init; }
     public string? Language { get; init; }
     public WindowPlacement? WindowPlacement { get; init; }
 
@@ -32,9 +33,12 @@ internal sealed record AppSettings
     public static string ResourcesDirectory => Path.Combine(AppDirectory, "resources");
     public static string DashboardDirectory => Path.Combine(ResourcesDirectory, "dashboard");
     public static string WebViewDataDirectory => Path.Combine(ResourcesDirectory, "webview");
+    public static string IconCacheDirectory => Path.Combine(ResourcesDirectory, "icons");
     public static string LogDirectory => Path.Combine(ResourcesDirectory, "logs");
 
     public CoreKind ActiveCoreKind => ParseCoreKind(ActiveCore);
+
+    public bool NeedsOnboarding => OnboardingCompleted == false;
 
     public CoreProfile GetProfile(CoreKind kind) => kind == CoreKind.SingBox ? SingBox : Mihomo;
 
@@ -57,19 +61,25 @@ internal sealed record AppSettings
         var defaultSingBoxExe = Path.Combine(root, "sing-box.exe");
         var defaultSingBoxConfig = Path.Combine(root, "config.json");
 
+        var mihomo = new CoreProfile(
+            File.Exists(defaultMihomoExe) ? defaultMihomoExe : "",
+            File.Exists(defaultMihomoConfig) ? defaultMihomoConfig : "");
+        var singBox = new CoreProfile(
+            File.Exists(defaultSingBoxExe) ? defaultSingBoxExe : "",
+            File.Exists(defaultSingBoxConfig) ? defaultSingBoxConfig : "");
+        var mihomoReady = !string.IsNullOrWhiteSpace(mihomo.ExePath) && !string.IsNullOrWhiteSpace(mihomo.ConfigPath);
+        var singBoxReady = !string.IsNullOrWhiteSpace(singBox.ExePath) && !string.IsNullOrWhiteSpace(singBox.ConfigPath);
+
         return new AppSettings
         {
             SchemaVersion = CurrentSchemaVersion,
-            ActiveCore = "mihomo",
-            Mihomo = new CoreProfile(
-                File.Exists(defaultMihomoExe) ? defaultMihomoExe : "",
-                File.Exists(defaultMihomoConfig) ? defaultMihomoConfig : ""),
-            SingBox = new CoreProfile(
-                File.Exists(defaultSingBoxExe) ? defaultSingBoxExe : "",
-                File.Exists(defaultSingBoxConfig) ? defaultSingBoxConfig : ""),
+            ActiveCore = mihomoReady ? "mihomo" : (singBoxReady ? "sing-box" : "mihomo"),
+            Mihomo = mihomo,
+            SingBox = singBox,
             AutoStart = false,
             StartCoreOnLaunch = false,
             CloseToTray = true,
+            OnboardingCompleted = mihomoReady || singBoxReady,
             Language = null,
             WindowPlacement = null
         };

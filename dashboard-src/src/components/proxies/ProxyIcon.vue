@@ -10,6 +10,9 @@
     class="inline-block"
     :style="style"
     :src="resolvedSrc"
+    decoding="sync"
+    loading="eager"
+    @error="onImgError"
   />
   <span
     v-else
@@ -41,7 +44,11 @@ const sanitizeIcon = (icon: string) => {
 </script>
 
 <script setup lang="ts">
-import { ensureProxyIconCached, resolveProxyIconSrc } from '@/desktop/proxyIconCache'
+import {
+  ensureProxyIconCached,
+  handleProxyIconError,
+  resolveProxyIconSrc,
+} from '@/desktop/proxyIconCache'
 import { computed, watch } from 'vue'
 
 const props = withDefaults(
@@ -86,4 +93,8 @@ const resolvedSrc = computed(() => {
   if (isDom.value) return ''
   return resolveProxyIconSrc(props.icon)
 })
+
+const onImgError = () => {
+  handleProxyIconError(props.icon, resolvedSrc.value)
+}
 </script>

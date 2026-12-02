@@ -35,11 +35,12 @@ internal sealed record CoreRuntimeSnapshot(
     string CoreBuildInfo,
     bool CoreUpgrading);
 
-internal sealed class CoreManager : IDisposable
+internal sealed partial class CoreManager : IDisposable
 {
     private const int MaxLogLines = 500;
     private const int MaxLogLineLength = 8192;
-    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan CoreStopReleaseDelay = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan ApiProbeRequestTimeout = TimeSpan.FromMilliseconds(800);
     private static readonly TimeSpan ApiProbeTotalTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ApiProbeRetryDelay = TimeSpan.FromMilliseconds(200);
@@ -52,20 +53,14 @@ internal sealed class CoreManager : IDisposable
     private readonly SettingsStore _settings;
     private readonly Func<bool> _isAdministrator;
     private readonly Func<string, CoreKind, CancellationToken, Task<string>> _readCoreVersion;
+    private readonly Func<HttpClient, string, string, CancellationToken, Task<MihomoUpgradeResult>> _invokeMihomoUpgrade;
+    private readonly Func<CoreProcessJob?, string, int, CancellationToken, Task<Process?>> _waitForRestartedCore;
     private readonly SemaphoreSlim _operationGate = new(1, 1);
     private readonly Lock _stateLock = new();
     private readonly Lock _logLock = new();
     private readonly Queue<string> _logBuffer = new(MaxLogLines);
     private readonly CancellationTokenSource _lifetimeCts = new();
-    private readonly HttpClient _httpClient = new(new SocketsHttpHandler
-    {
-        UseProxy = false,
-        AutomaticDecompression = DecompressionMethods.None,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-    })
-    {
-        Timeout = Timeout.InfiniteTimeSpan
-    };
+    private readonly HttpClient _httpClient;
     private readonly HttpClient _releaseHttpClient = CoreUpdateChecker.CreateReleaseHttpClient();
 
     private Process? _process;
@@ -94,12 +89,51 @@ internal sealed class CoreManager : IDisposable
     public CoreManager(
         SettingsStore settings,
         Func<bool>? isAdministrator = null,
-        Func<string, CoreKind, CancellationToken, Task<string>>? readCoreVersion = null)
+        Func<string, CoreKind, CancellationToken, Task<string>>? readCoreVersion = null,
+        HttpMessageHandler? apiHttpHandler = null,
+        Func<HttpClient, string, string, CancellationToken, Task<MihomoUpgradeResult>>? invokeMihomoUpgrade = null,
+        Func<CoreProcessJob?, string, int, CancellationToken, Task<Process?>>? waitForRestartedCore = null)
     {
         _settings = settings;
         _isAdministrator = isAdministrator ?? Shell.ElevationHandoff.IsRunningAsAdministrator;
         _readCoreVersion = readCoreVersion ?? CoreVersionReader.ReadAsync;
+        _invokeMihomoUpgrade = invokeMihomoUpgrade ?? MihomoUpgradeClient.UpgradeAsync;
+        _waitForRestartedCore = waitForRestartedCore ?? WaitForRestartedCoreAsync;
+        _httpClient = new HttpClient(apiHttpHandler ?? new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AutomaticDecompression = DecompressionMethods.None,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2)
+        })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        };
         _settings.Changed += OnSettingsChanged;
+    }
+
+    internal void AttachRunningProcessForTest(
+        Process process,
+        CoreProcessJob job,
+        string coreVersion,
+        bool markUpdateAvailable = false)
+    {
+        process.EnableRaisingEvents = true;
+        process.Exited += (_, _) => OnProcessExited(process);
+
+        lock (_stateLock)
+        {
+            _process = process;
+            _job = job;
+            _status = CoreRuntimeStatus.Running;
+            _apiStatus = "ready";
+            _coreVersion = coreVersion;
+            _runtimeEpoch++;
+            if (markUpdateAvailable)
+            {
+                _coreUpdateAvailable = true;
+                _latestCoreVersion = "v9.9.9";
+            }
+        }
     }
 
     public event EventHandler? StateChanged;
@@ -210,17 +244,6 @@ internal sealed class CoreManager : IDisposable
         return snapshot;
     }
 
-    public void ScheduleMetadataRefresh()
-    {
-        lock (_stateLock)
-        {
-            if (_disposed || _metadataRefreshInFlight) return;
-            _metadataRefreshInFlight = true;
-        }
-
-        _ = Task.Run(RunMetadataRefreshLoopAsync);
-    }
-
     public string GetLogTail()
     {
         lock (_logLock)
@@ -275,7 +298,13 @@ internal sealed class CoreManager : IDisposable
         await _operationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await StopCoreLockedAsync().ConfigureAwait(false);
+            var wasRunning = IsRunning;
+            if (wasRunning)
+            {
+                await StopCoreLockedAsync().ConfigureAwait(false);
+                await DelayAfterCoreStopAsync(ct).ConfigureAwait(false);
+            }
+
             return await StartCoreLockedAsync(ct).ConfigureAwait(false);
         }
         finally
@@ -292,6 +321,12 @@ internal sealed class CoreManager : IDisposable
             var wasRunning = IsRunning;
             if (wasRunning)
             {
+                var (valid, errorCode, detail, _) = ValidateProfileForStart(_settings.Current, target);
+                if (!valid)
+                {
+                    return (false, errorCode, detail);
+                }
+
                 await StopCoreLockedAsync().ConfigureAwait(false);
             }
 
@@ -304,6 +339,7 @@ internal sealed class CoreManager : IDisposable
                 return (true, null, null);
             }
 
+            await DelayAfterCoreStopAsync(ct).ConfigureAwait(false);
             return await StartCoreLockedAsync(ct).ConfigureAwait(false);
         }
         finally
@@ -312,264 +348,35 @@ internal sealed class CoreManager : IDisposable
         }
     }
 
-    public async Task<(bool Ok, string? ErrorCode, string? Detail)> UpgradeCoreAsync(CancellationToken ct = default)
+    private async Task DelayAfterCoreStopAsync(CancellationToken ct)
     {
-        if (!await _operationGate.WaitAsync(0, ct).ConfigureAwait(false))
-        {
-            return (false, "busy", null);
-        }
-
-        CoreProcessJob? jobToDispose = null;
-        try
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            var settings = _settings.Current;
-            var kind = settings.ActiveCoreKind;
-            var profile = settings.GetProfile(kind);
-            if (string.IsNullOrWhiteSpace(profile.ExePath) || !File.Exists(profile.ExePath))
-            {
-                return (false, "core_exe_missing", profile.ExePath);
-            }
-
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, ct);
-            var token = linked.Token;
-
-            var (exeKey, _, source) = await EnsureMetadataFreshAsync(kind, profile.ExePath, force: true, token).ConfigureAwait(false);
-            if (source.Mode == CoreUpdateMode.Manual)
-            {
-                return (false, "upgrade_manual_only", source.ReleaseUrl);
-            }
-
-            if (source.Mode != CoreUpdateMode.Automatic)
-            {
-                return (false, "upgrade_unknown_source", null);
-            }
-
-            Process? previousProcess;
-            CoreProcessJob? job;
-            int previousPid;
-            lock (_stateLock)
-            {
-                if (_process is null || _process.HasExited)
-                {
-                    return (false, "upgrade_not_running", null);
-                }
-
-                if (_status != CoreRuntimeStatus.Running || !string.Equals(_apiStatus, "ready", StringComparison.Ordinal))
-                {
-                    return (false, "upgrade_api_not_ready", null);
-                }
-
-                previousProcess = _process;
-                job = _job;
-                previousPid = previousProcess.Id;
-            }
-
-            var parsed = CoreConfigParser.ParseFile(kind, profile.ConfigPath);
-            if (!string.IsNullOrEmpty(parsed.ErrorCode))
-            {
-                return (false, parsed.ErrorCode, profile.ConfigPath);
-            }
-
-            var fullExePath = Path.GetFullPath(profile.ExePath);
-            lock (_stateLock)
-            {
-                _isUpgrading = true;
-                _expectSelfRestart = true;
-            }
-
-            RaiseStateChanged();
-            AppendLogLine("[host] Requesting mihomo self-upgrade...", "");
-
-            MihomoUpgradeResult upgradeResult;
-            try
-            {
-                upgradeResult = await MihomoUpgradeClient.UpgradeAsync(
-                    _httpClient,
-                    parsed.ApiUrl,
-                    parsed.Secret,
-                    token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested && !_lifetimeCts.IsCancellationRequested)
-            {
-                HostLogger.Warn("upgrade", "mihomo self-upgrade request timed out.");
-                return (false, "upgrade_timeout", null);
-            }
-            catch (HttpRequestException ex)
-            {
-                HostLogger.Warn("upgrade", $"mihomo self-upgrade request failed: {ex.Message}");
-                return (false, "upgrade_failed", ex.Message);
-            }
-
-            if (!upgradeResult.Ok)
-            {
-                AppendLogLine($"[host] Core upgrade failed: {upgradeResult.Detail ?? upgradeResult.ErrorCode}", "");
-                return (false, upgradeResult.ErrorCode, upgradeResult.Detail);
-            }
-
-            if (upgradeResult.AlreadyLatest)
-            {
-                lock (_stateLock)
-                {
-                    if (string.Equals(_metadataKey, exeKey, StringComparison.Ordinal))
-                    {
-                        _coreUpdateAvailable = false;
-                        _latestCoreVersion = "";
-                        _updateCheckedKey = exeKey;
-                        _lastUpdateCheckUtc = DateTimeOffset.UtcNow;
-                    }
-                }
-
-                AppendLogLine("[host] Core is already using the latest version.", "");
-                return (true, "upgrade_already_latest", upgradeResult.Detail);
-            }
-
-            AppendLogLine("[host] Upgrade downloaded; waiting for mihomo self-restart...", "");
-            var restarted = await WaitForRestartedCoreAsync(job, fullExePath, previousPid, token).ConfigureAwait(false);
-            if (restarted is null)
-            {
-                HostLogger.Warn("upgrade", "Timed out waiting for restarted mihomo process inside Job Object.");
-                AppendLogLine("[host] Upgrade completed request, but restarted core process could not be confirmed.", "");
-                return (false, "upgrade_unconfirmed", null);
-            }
-
-            CancellationToken probeToken;
-            long newEpoch;
-            CancellationTokenSource? oldProbeCts;
-            var shouldDisposePrevious = false;
-            try
-            {
-                restarted.EnableRaisingEvents = true;
-                restarted.Exited += (_, _) => OnProcessExited(restarted);
-
-                lock (_stateLock)
-                {
-                    shouldDisposePrevious = ReferenceEquals(_process, previousProcess);
-                    oldProbeCts = _probeCts;
-                    _process = restarted;
-                    _status = CoreRuntimeStatus.Running;
-                    _apiStatus = "probing";
-                    _coreVersion = "";
-                    _runtimeEpoch++;
-                    newEpoch = _runtimeEpoch;
-                    _expectSelfRestart = false;
-                    _probeCts = new CancellationTokenSource();
-                    probeToken = _probeCts.Token;
-                }
-
-                try { oldProbeCts?.Cancel(); }
-                catch { }
-                oldProbeCts?.Dispose();
-
-                if (shouldDisposePrevious)
-                {
-                    _ = Task.Run(() =>
-                    {
-                        try { previousProcess.WaitForExit(3000); }
-                        catch { }
-                        previousProcess.Dispose();
-                    }, CancellationToken.None);
-                }
-
-                if (restarted.HasExited)
-                {
-                    OnProcessExited(restarted);
-                    return (false, "upgrade_unconfirmed", null);
-                }
-            }
-            catch (Exception ex)
-            {
-                restarted.Dispose();
-                HostLogger.Error("upgrade", "Failed to adopt restarted mihomo process.", ex);
-                return (false, "upgrade_unconfirmed", ex.Message);
-            }
-
-            HostLogger.Info("upgrade", $"Adopted self-upgraded mihomo (pid={restarted.Id}, epoch={newEpoch}).");
-            AppendLogLine($"[host] Core self-upgrade restarted (PID {restarted.Id})", "");
-            RaiseStateChanged();
-
-            await ProbeApiAsync(
-                restarted,
-                CoreKind.Mihomo,
-                parsed.ApiUrl,
-                parsed.Secret,
-                parsed.TunEnabled == true,
-                newEpoch,
-                probeToken,
-                triggerUpdateCheck: false).ConfigureAwait(false);
-
-            var (newExeKey, _, _) = await EnsureMetadataFreshAsync(CoreKind.Mihomo, fullExePath, force: true, token).ConfigureAwait(false);
-            lock (_stateLock)
-            {
-                if (newExeKey.Length > 0 && string.Equals(_metadataKey, newExeKey, StringComparison.Ordinal))
-                {
-                    _coreUpdateAvailable = false;
-                    _latestCoreVersion = "";
-                    _updateCheckedKey = newExeKey;
-                    _lastUpdateCheckUtc = DateTimeOffset.UtcNow;
-                }
-            }
-
-            if (!IsApiReady)
-            {
-                return (false, "upgrade_unconfirmed", null);
-            }
-
-            var upgradedVersion = GetSnapshot().CoreVersion;
-            AppendLogLine($"[host] Core upgraded successfully ({upgradedVersion}).", "");
-            return (true, "upgraded", upgradedVersion);
-        }
-        finally
-        {
-            lock (_stateLock)
-            {
-                _isUpgrading = false;
-                _expectSelfRestart = false;
-                if (_process is null && _job is not null)
-                {
-                    jobToDispose = _job;
-                    _job = null;
-                    _status = CoreRuntimeStatus.Stopped;
-                    _apiStatus = "stopped";
-                    _coreVersion = "";
-                    _runtimeEpoch++;
-                }
-            }
-
-            jobToDispose?.Dispose();
-            RaiseStateChanged();
-            _operationGate.Release();
-        }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, ct);
+        await Task.Delay(CoreStopReleaseDelay, linked.Token).ConfigureAwait(false);
     }
 
-    private static async Task<Process?> WaitForRestartedCoreAsync(
-        CoreProcessJob? job,
-        string fullExePath,
-        int previousPid,
-        CancellationToken ct)
+    private static (bool Ok, string? ErrorCode, string? Detail, ParsedCoreConfig? Parsed) ValidateProfileForStart(
+        AppSettings settings,
+        CoreKind kind)
     {
-        if (job is null) return null;
+        var profile = settings.GetProfile(kind);
 
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        budget.CancelAfter(SelfUpgradeRecoveryTimeout);
-
-        while (!budget.IsCancellationRequested)
+        if (string.IsNullOrWhiteSpace(profile.ExePath) || !File.Exists(profile.ExePath))
         {
-            var found = job.FindRestartedCore(fullExePath, previousPid);
-            if (found is not null) return found;
-
-            try
-            {
-                await Task.Delay(SelfUpgradeRecoveryPollDelay, budget.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
+            return (false, "core_exe_missing", profile.ExePath, null);
         }
 
-        return null;
+        if (string.IsNullOrWhiteSpace(profile.ConfigPath) || !File.Exists(profile.ConfigPath))
+        {
+            return (false, "core_config_missing", profile.ConfigPath, null);
+        }
+
+        var parsed = CoreConfigParser.ParseFile(kind, profile.ConfigPath);
+        if (!string.IsNullOrEmpty(parsed.ErrorCode))
+        {
+            return (false, parsed.ErrorCode, profile.ConfigPath, null);
+        }
+
+        return (true, null, null, parsed);
     }
 
     private async Task<(bool Ok, string? ErrorCode, string? Detail)> StartCoreLockedAsync(CancellationToken ct)
@@ -585,20 +392,10 @@ internal sealed class CoreManager : IDisposable
         var kind = settings.ActiveCoreKind;
         var profile = settings.GetProfile(kind);
 
-        if (string.IsNullOrWhiteSpace(profile.ExePath) || !File.Exists(profile.ExePath))
+        var (valid, errorCode, detail, parsed) = ValidateProfileForStart(settings, kind);
+        if (!valid || parsed is null)
         {
-            return (false, "core_exe_missing", profile.ExePath);
-        }
-
-        if (string.IsNullOrWhiteSpace(profile.ConfigPath) || !File.Exists(profile.ConfigPath))
-        {
-            return (false, "core_config_missing", profile.ConfigPath);
-        }
-
-        var parsed = CoreConfigParser.ParseFile(kind, profile.ConfigPath);
-        if (!string.IsNullOrEmpty(parsed.ErrorCode))
-        {
-            return (false, parsed.ErrorCode, profile.ConfigPath);
+            return (false, errorCode, detail);
         }
 
         if (parsed.TunEnabled == true && !_isAdministrator())
@@ -740,8 +537,14 @@ internal sealed class CoreManager : IDisposable
         probeCts?.Dispose();
 
         TryKillProcess(process);
-        try { process.WaitForExit((int)StopTimeout.TotalMilliseconds); }
+        var exited = false;
+        try { exited = process.WaitForExit((int)StopTimeout.TotalMilliseconds); }
         catch { }
+
+        if (!exited)
+        {
+            HostLogger.Warn("core", $"Core process did not exit within {(int)StopTimeout.TotalMilliseconds}ms; closing Job Object.");
+        }
 
         process.Dispose();
         job?.Dispose();
@@ -1029,267 +832,6 @@ internal sealed class CoreManager : IDisposable
     {
         RaiseStateChanged();
         ScheduleMetadataRefresh();
-    }
-
-    private async Task RunMetadataRefreshLoopAsync()
-    {
-        try
-        {
-            while (!_lifetimeCts.IsCancellationRequested)
-            {
-                var settings = _settings.Current;
-                var kind = settings.ActiveCoreKind;
-                var profile = settings.GetProfile(kind);
-                var key = ComputeExeMetadataKey(kind, profile.ExePath);
-
-                bool alreadyFresh;
-                lock (_stateLock)
-                {
-                    alreadyFresh = key.Length == 0
-                        ? _metadataKey.Length == 0
-                        : string.Equals(_metadataKey, key, StringComparison.Ordinal);
-                }
-
-                if (!alreadyFresh)
-                {
-                    await EnsureMetadataFreshAsync(kind, profile.ExePath, force: false, _lifetimeCts.Token).ConfigureAwait(false);
-                }
-
-                var after = _settings.Current;
-                var afterKind = after.ActiveCoreKind;
-                var afterKey = ComputeExeMetadataKey(afterKind, after.GetProfile(afterKind).ExePath);
-                lock (_stateLock)
-                {
-                    if (string.Equals(afterKey, key, StringComparison.Ordinal) || _disposed)
-                    {
-                        _metadataRefreshInFlight = false;
-                        return;
-                    }
-                }
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            HostLogger.Diagnostic("upgrade", $"Core metadata refresh failed: {ex.Message}");
-        }
-        finally
-        {
-            lock (_stateLock)
-            {
-                _metadataRefreshInFlight = false;
-            }
-        }
-    }
-
-    private async Task<(string Key, string RawVersion, CoreUpdateSource Source)> EnsureMetadataFreshAsync(
-        CoreKind kind,
-        string exePath,
-        bool force,
-        CancellationToken ct)
-    {
-        var key = ComputeExeMetadataKey(kind, exePath);
-        if (key.Length == 0)
-        {
-            var cleared = false;
-            lock (_stateLock)
-            {
-                if (_metadataKey.Length > 0 || _coreUpdateMode != CoreUpdateMode.Unknown || _coreUpdateAvailable || _metadataBuildInfo.Length > 0)
-                {
-                    _metadataKey = "";
-                    _metadataRawVersion = "";
-                    _metadataDisplayVersion = "";
-                    _metadataBuildInfo = "";
-                    _coreUpdateMode = CoreUpdateMode.Unknown;
-                    _coreReleaseUrl = "";
-                    _coreUpdateAvailable = false;
-                    _latestCoreVersion = "";
-                    _updateCheckedKey = "";
-                    _lastUpdateCheckUtc = null;
-                    cleared = true;
-                }
-            }
-
-            if (cleared) RaiseStateChanged();
-            return ("", "", CoreUpdateSource.Unknown);
-        }
-
-        if (!force)
-        {
-            lock (_stateLock)
-            {
-                if (string.Equals(_metadataKey, key, StringComparison.Ordinal))
-                {
-                    return (key, _metadataRawVersion, new CoreUpdateSource(_coreUpdateMode, _coreReleaseUrl));
-                }
-            }
-        }
-
-        var raw = "";
-        try
-        {
-            raw = await _readCoreVersion(exePath, kind, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            HostLogger.Diagnostic("upgrade", $"Failed to read core version from '{exePath}': {ex.Message}");
-        }
-
-        var source = CoreUpdateSource.Resolve(raw, kind);
-        var display = CoreUpdateSource.DisplayVersion(raw, kind);
-        var buildInfo = CoreUpdateSource.ExtractBuildInfo(raw, exePath);
-
-        var changed = false;
-        lock (_stateLock)
-        {
-            if (ComputeExeMetadataKey(kind, exePath) == key && !_disposed)
-            {
-                changed = !string.Equals(_metadataKey, key, StringComparison.Ordinal)
-                    || !string.Equals(_metadataDisplayVersion, display, StringComparison.Ordinal)
-                    || !string.Equals(_metadataBuildInfo, buildInfo, StringComparison.Ordinal)
-                    || !string.Equals(_coreUpdateMode, source.Mode, StringComparison.Ordinal)
-                    || !string.Equals(_coreReleaseUrl, source.ReleaseUrl, StringComparison.Ordinal);
-
-                var keyChanged = !string.Equals(_metadataKey, key, StringComparison.Ordinal);
-                _metadataKey = key;
-                _metadataRawVersion = raw;
-                _metadataDisplayVersion = display;
-                _metadataBuildInfo = buildInfo;
-                _coreUpdateMode = source.Mode;
-                _coreReleaseUrl = source.ReleaseUrl;
-                if (keyChanged && !string.Equals(_updateCheckedKey, key, StringComparison.Ordinal))
-                {
-                    _coreUpdateAvailable = false;
-                    _latestCoreVersion = "";
-                }
-            }
-        }
-
-        if (changed) RaiseStateChanged();
-        return (key, raw, source);
-    }
-
-    private void ScheduleCoreUpdateCheck()
-    {
-        _ = CheckCoreUpdateAsync(manual: false);
-    }
-
-    public async Task<(bool Ok, string? ErrorCode, string? Detail)> CheckCoreUpdateAsync(
-        bool manual,
-        CancellationToken ct = default)
-    {
-        var entered = false;
-        lock (_stateLock)
-        {
-            if (_disposed)
-            {
-                return (false, "closing", null);
-            }
-
-            if (_updateCheckInFlight)
-            {
-                return manual ? (false, "busy", null) : (true, "update_check_skipped", null);
-            }
-
-            _updateCheckInFlight = true;
-            entered = true;
-        }
-
-        if (manual)
-        {
-            RaiseStateChanged();
-        }
-
-        try
-        {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, ct);
-            var token = linked.Token;
-
-            var settings = _settings.Current;
-            var kind = settings.ActiveCoreKind;
-            var profile = settings.GetProfile(kind);
-
-            var (key, raw, source) = await EnsureMetadataFreshAsync(kind, profile.ExePath, force: manual, token).ConfigureAwait(false);
-            if (key.Length == 0)
-            {
-                return manual ? (false, "core_exe_missing", profile.ExePath) : (true, "update_check_skipped", null);
-            }
-
-            if (source.Mode == CoreUpdateMode.Unknown || string.IsNullOrEmpty(source.ReleaseUrl))
-            {
-                return manual ? (false, "upgrade_unknown_source", null) : (true, "update_check_skipped", null);
-            }
-
-            if (!manual)
-            {
-                lock (_stateLock)
-                {
-                    var withinCooldown = string.Equals(_updateCheckedKey, key, StringComparison.Ordinal)
-                        && _lastUpdateCheckUtc is { } lastCheck
-                        && DateTimeOffset.UtcNow - lastCheck < AutoUpdateCheckCooldown;
-                    if (withinCooldown)
-                    {
-                        return (true, "update_check_skipped", null);
-                    }
-                }
-            }
-
-            var result = await CoreUpdateChecker.CheckReleaseAsync(_releaseHttpClient, raw, kind, token).ConfigureAwait(false);
-            lock (_stateLock)
-            {
-                if (string.Equals(_metadataKey, key, StringComparison.Ordinal) && !_disposed)
-                {
-                    _coreUpdateAvailable = result.UpdateAvailable;
-                    _latestCoreVersion = result.LatestVersion;
-                    _updateCheckedKey = key;
-                    _lastUpdateCheckUtc = DateTimeOffset.UtcNow;
-                }
-            }
-
-            HostLogger.Info("upgrade", $"Core update check completed (manual={manual}, current={result.CurrentVersion}, latest={result.LatestVersion}, available={result.UpdateAvailable}).");
-            return result.UpdateAvailable
-                ? (true, "update_available", result.LatestVersion)
-                : (true, "upgrade_already_latest", result.CurrentVersion);
-        }
-        catch (OperationCanceledException)
-        {
-            return manual ? (false, "update_check_failed", "Cancelled") : (true, "update_check_skipped", null);
-        }
-        catch (Exception ex)
-        {
-            HostLogger.Diagnostic("upgrade", $"Core update check failed (manual={manual}): {ex.Message}");
-            return manual ? (false, "update_check_failed", ex.Message) : (true, "update_check_skipped", null);
-        }
-        finally
-        {
-            if (entered)
-            {
-                lock (_stateLock)
-                {
-                    _updateCheckInFlight = false;
-                }
-
-                RaiseStateChanged();
-            }
-        }
-    }
-
-    private static string ComputeExeMetadataKey(CoreKind kind, string exePath)
-    {
-        if (string.IsNullOrWhiteSpace(exePath)) return "";
-        try
-        {
-            var file = new FileInfo(exePath);
-            return file.Exists ? $"{kind}|{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : "";
-        }
-        catch
-        {
-            return "";
-        }
     }
 
     private void IncrementEpoch()

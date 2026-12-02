@@ -241,7 +241,8 @@ export const installDevPreviewMock = (
   const isSmart = preset === 'smart'
   const isUnknown = preset === 'unknown'
   const isLatest = preset === 'latest'
-  const isStopped = preset === 'stopped'
+  const isOnboarding = preset === 'onboarding'
+  const isStopped = preset === 'stopped' || isOnboarding
 
   const coreVersion = isStopped
     ? ''
@@ -269,17 +270,22 @@ export const installDevPreviewMock = (
   const initial: HostRuntimeState = {
     activeCore: isSingBox ? 'sing-box' : 'mihomo',
     mihomo: {
-      exePath: isSmart ? 'D:\\Cores\\mihomo-smart\\mihomo.exe' : 'D:\\Cores\\mihomo\\mihomo.exe',
-      configPath: 'D:\\Cores\\mihomo\\config.yaml',
+      exePath: isOnboarding
+        ? ''
+        : isSmart
+          ? 'D:\\Cores\\mihomo-smart\\mihomo.exe'
+          : 'D:\\Cores\\mihomo\\mihomo.exe',
+      configPath: isOnboarding ? '' : 'D:\\Cores\\mihomo\\config.yaml',
     },
     singBox: {
-      exePath: 'D:\\Cores\\sing-box\\sing-box.exe',
-      configPath: 'D:\\Cores\\sing-box\\config.json',
+      exePath: isOnboarding ? '' : 'D:\\Cores\\sing-box\\sing-box.exe',
+      configPath: isOnboarding ? '' : 'D:\\Cores\\sing-box\\config.json',
     },
     autoStart: false,
     autoStartUpdating: false,
     startCoreOnLaunch: false,
     closeToTray: true,
+    needsOnboarding: isOnboarding,
     language: 'zh-CN',
     languageConfigured: false,
     coreStatus: isStopped ? 'stopped' : 'running',
@@ -458,6 +464,69 @@ export const handleDevPreviewCommand = (
           results,
         },
       }
+    }
+    case 'chooseFile': {
+      const core = payload.core as ManagedCoreKind
+      const isConfig = payload.target === 'config'
+      const picked =
+        core === 'sing-box'
+          ? isConfig
+            ? 'D:\\Cores\\sing-box\\config.json'
+            : 'D:\\Cores\\sing-box\\sing-box.exe'
+          : isConfig
+            ? 'D:\\Cores\\mihomo\\config.yaml'
+            : 'D:\\Cores\\mihomo\\mihomo.exe'
+      if (payload.persist !== false) {
+        const target = core === 'sing-box' ? hostState.singBox : hostState.mihomo
+        if (isConfig) target.configPath = picked
+        else target.exePath = picked
+      }
+      return { id, ok: true, path: picked }
+    }
+    case 'previewConfig': {
+      const configPath = String(payload.configPath ?? '').trim()
+      if (!configPath) {
+        return {
+          id,
+          ok: true,
+          configPreview: {
+            apiUrl: '',
+            hasSecret: false,
+            tunEnabled: null,
+            errorCode: 'config_path_empty',
+          },
+        }
+      }
+      return {
+        id,
+        ok: true,
+        configPreview: {
+          apiUrl: 'http://127.0.0.1:9090',
+          hasSecret: true,
+          tunEnabled: true,
+          errorCode: null,
+        },
+      }
+    }
+    case 'completeOnboarding': {
+      const core = payload.core as ManagedCoreKind
+      const target = core === 'sing-box' ? hostState.singBox : hostState.mihomo
+      target.exePath = String(payload.exePath ?? '')
+      target.configPath = String(payload.configPath ?? '')
+      hostState.activeCore = core
+      hostState.startCoreOnLaunch = payload.startCoreOnLaunch === true
+      hostState.needsOnboarding = false
+      hostState.coreStatus = 'running'
+      hostState.apiStatus = 'ready'
+      hostState.coreVersion = core === 'sing-box' ? 'v1.11.4' : 'v1.19.0'
+      hostState.processId = 14820
+      hostState.runtimeEpoch += 1
+      hostState.logs = MOCK_LOGS
+      return { id, ok: true }
+    }
+    case 'dismissOnboarding': {
+      hostState.needsOnboarding = false
+      return { id, ok: true }
     }
     case 'clearCoreLogs': {
       hostState.logs = ''

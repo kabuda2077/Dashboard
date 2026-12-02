@@ -6,7 +6,6 @@ import prettyBytes, { type Options } from 'pretty-bytes'
 
 export const isPreferredDark = useMediaQuery('(prefers-color-scheme: dark)')
 export const isMiddleScreen = useMediaQuery('(max-width: 768px)')
-export const isPWA = false
 
 export const prettyBytesHelper = (bytes: number, opts?: Options) => {
   return prettyBytes(Number.isFinite(bytes) ? bytes : 0, {

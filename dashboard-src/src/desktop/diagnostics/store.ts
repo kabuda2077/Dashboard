@@ -12,13 +12,11 @@ import { autoConnectionCheck, autoIPCheck, IPInfoAPI } from '@/store/settings'
 import pLimit from 'p-limit'
 import { computed, reactive, ref, watch } from 'vue'
 import {
-  EXIT_IP_AUTO_COOLDOWN_MS,
-  LATENCY_AUTO_COOLDOWN_MS,
   LATENCY_CONCURRENCY,
   LATENCY_SAMPLE_COUNT,
+  LATENCY_SAMPLE_INTERVAL_MS,
   LATENCY_SAMPLE_TIMEOUT_MS,
   LATENCY_TARGETS,
-  ROUTING_AUTO_DEBOUNCE_MS,
   ROUTING_TARGETS,
   type LatencyTargetConfig,
 } from './targets'
@@ -120,15 +118,16 @@ export const exitIpState = reactive<{
     error: '',
     updatedAt: null,
   },
-  privacyMasked: false,
+  privacyMasked: true,
 })
 
 const EXIT_IP_AUTO_RETRY_DELAY_MS = 3_000
 const PATH_CHANGE_DEBOUNCE_MS = 300
+const ROUTING_MIN_FEEDBACK_MS = 250
 
-let lastLatencyBatchAt = 0
-let lastRoutingBatchAt = 0
-let lastExitIpBatchAt = 0
+let latencyAutoDone = false
+let routingAutoDone = false
+let exitIpAutoDone = false
 
 const latencyRunControllers = new Map<string, AbortController>()
 let routingBatchSeq = 0
@@ -170,6 +169,23 @@ const calculateMedian = (values: number[]): number | null => {
   }
   return Math.round((sorted[mid - 1] + sorted[mid]) / 2)
 }
+
+const waitWithSignal = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted || ms <= 0) {
+      resolve()
+      return
+    }
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
 
 const sampleSingleFetch = async (
   url: string,
@@ -228,6 +244,9 @@ const runLatencyTarget = async (target: LatencyTargetConfig, epochAtStart: numbe
       }
       samples.push(sample)
       state.progress = [...samples]
+      if (i + 1 < LATENCY_SAMPLE_COUNT) {
+        await waitWithSignal(LATENCY_SAMPLE_INTERVAL_MS, controller.signal)
+      }
     }
 
     const okValues = samples.filter((s) => s.ok && s.ms !== null).map((s) => s.ms as number)
@@ -250,8 +269,7 @@ const runLatencyTarget = async (target: LatencyTargetConfig, epochAtStart: numbe
 export const runLatencyTest = async (targetIds?: string[], manual = true) => {
   if (!isCoreApiReady.value) return
 
-  const now = Date.now()
-  if (!manual && now - lastLatencyBatchAt < LATENCY_AUTO_COOLDOWN_MS) {
+  if (!manual && latencyAutoDone) {
     return
   }
 
@@ -263,7 +281,7 @@ export const runLatencyTest = async (targetIds?: string[], manual = true) => {
   if (selected.length === 0) return
 
   if (!targetIds || targetIds.length === 0) {
-    lastLatencyBatchAt = now
+    latencyAutoDone = true
   }
 
   // Mark all queued targets as testing (waiting until concurrency slot starts them).
@@ -306,8 +324,7 @@ const applyRoutingItem = (item: RoutingProbeItem, timestamp: number) => {
 export const runRoutingTest = async (targetIds?: string[], manual = true) => {
   if (!isCoreApiReady.value) return
 
-  const now = Date.now()
-  if (!manual && now - lastRoutingBatchAt < ROUTING_AUTO_DEBOUNCE_MS) {
+  if (!manual && routingAutoDone) {
     return
   }
 
@@ -319,14 +336,18 @@ export const runRoutingTest = async (targetIds?: string[], manual = true) => {
   if (selected.length === 0) return
 
   if (!targetIds || targetIds.length === 0) {
-    lastRoutingBatchAt = now
+    routingAutoDone = true
   }
 
   const seq = ++routingBatchSeq
   const epochAtStart = hostState.runtimeEpoch
+  const selectedIds = new Set(selected.map((t) => t.id))
+  const startedAt = performance.now()
 
-  for (const target of selected) {
-    routingStates[target.id].testing = true
+  // Host RoutingProbe cancels any previous in-flight batch; clear stale testing flags
+  // from superseded targets so none can get stuck disabled.
+  for (const target of ROUTING_TARGETS) {
+    routingStates[target.id].testing = selectedIds.has(target.id)
   }
 
   try {
@@ -337,6 +358,14 @@ export const runRoutingTest = async (targetIds?: string[], manual = true) => {
 
     if (seq !== routingBatchSeq || hostState.runtimeEpoch !== epochAtStart) {
       return
+    }
+
+    const remaining = ROUTING_MIN_FEEDBACK_MS - (performance.now() - startedAt)
+    if (remaining > 0) {
+      await new Promise((resolve) => setTimeout(resolve, remaining))
+      if (seq !== routingBatchSeq || hostState.runtimeEpoch !== epochAtStart) {
+        return
+      }
     }
 
     if (!response.ok || !response.routing) {
@@ -472,8 +501,7 @@ const fetchExitIpChannel = async (
 export const runExitIpCheck = async (manual = true) => {
   if (!isCoreApiReady.value) return
 
-  const now = Date.now()
-  if (!manual && now - lastExitIpBatchAt < EXIT_IP_AUTO_COOLDOWN_MS) {
+  if (!manual && exitIpAutoDone) {
     if (internationalApiChanged) {
       internationalApiChanged = false
       clearChannelRetryTimer('international', true)
@@ -487,7 +515,7 @@ export const runExitIpCheck = async (manual = true) => {
     return
   }
 
-  lastExitIpBatchAt = now
+  exitIpAutoDone = true
   internationalApiChanged = false
   clearAllExitIpRetryTimers(true)
 
@@ -519,9 +547,9 @@ export const resetDiagnosticsForEpochChange = () => {
   domesticIpSeq++
   internationalIpSeq++
 
-  lastLatencyBatchAt = 0
-  lastRoutingBatchAt = 0
-  lastExitIpBatchAt = 0
+  latencyAutoDone = false
+  routingAutoDone = false
+  exitIpAutoDone = false
   lastObservedPathSignature = ''
   internationalApiChanged = false
   routingOverallStatus.value = null
@@ -611,8 +639,8 @@ export const setCoreDiagnosticsTab = (tab: 'latency' | 'routing') => {
 
 const invalidateRoutingAndExitIp = () => {
   clearAllExitIpRetryTimers(true)
-  lastRoutingBatchAt = 0
-  lastExitIpBatchAt = 0
+  routingAutoDone = false
+  exitIpAutoDone = false
 
   if (pathRefreshTimer !== undefined) {
     clearTimeout(pathRefreshTimer)
@@ -673,6 +701,9 @@ watch(
     if (nextEpoch !== lastObservedEpoch) {
       lastObservedEpoch = nextEpoch
       resetDiagnosticsForEpochChange()
+      if (isCoreApiReady.value) {
+        triggerAutoDiagnosticsIfEligible()
+      }
     }
   },
 )

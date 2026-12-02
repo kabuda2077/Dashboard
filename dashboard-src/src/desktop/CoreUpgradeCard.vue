@@ -177,7 +177,9 @@ const repositoryLabel = computed(() => {
 
 const secondaryHint = computed(() => {
   if (hostState.coreUpgrading) return t('desktop.upgradeStatusRunning')
-  if (hostState.coreUpdateMode === 'manual') return t('desktop.upgradeCapManual')
+  if (hasUpdate.value && hostState.coreUpdateMode === 'manual') {
+    return t('desktop.upgradeCapManual')
+  }
   if (props.pathsDirty) return t('desktop.upgradeHintSaveFirst')
   if (hasUpdate.value && (hostState.coreStatus !== 'running' || hostState.apiStatus !== 'ready')) {
     return t('desktop.upgradeCapStartFirst')

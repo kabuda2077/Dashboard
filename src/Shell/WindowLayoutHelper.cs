@@ -13,7 +13,8 @@ internal readonly record struct TrayMenuMetrics(
     int HoverCornerRadius,
     int MinMenuWidth,
     int MaxMenuWidth,
-    int OuterPadding,
+    int OuterPaddingX,
+    int OuterPaddingY,
     int ItemHorizontalPadding,
     int ItemTrailingPadding,
     int IconSize,
@@ -21,7 +22,8 @@ internal readonly record struct TrayMenuMetrics(
     int ItemHeight,
     int ItemGap,
     int SeparatorHeight,
-    int ScreenEdgeMargin);
+    int ScreenEdgeMargin,
+    int ShadowMargin);
 
 internal static class WindowLayoutHelper
 {
@@ -34,19 +36,21 @@ internal static class WindowLayoutHelper
     private const int MinVisibleOverlapWidth = 100;
     private const int MinVisibleOverlapHeight = 60;
 
-    private const int BaseTrayCornerRadius = 8;
-    private const int BaseTrayHoverCornerRadius = 5;
-    private const int BaseTrayMinMenuWidth = 128;
+    private const int BaseTrayCornerRadius = 10;
+    private const int BaseTrayHoverCornerRadius = 6;
+    private const int BaseTrayMinMenuWidth = 106;
     private const int BaseTrayMaxMenuWidth = 220;
-    private const int BaseTrayOuterPadding = 4;
-    private const int BaseTrayItemHorizontalPadding = 9;
-    private const int BaseTrayItemTrailingPadding = 14;
+    private const int BaseTrayOuterPaddingX = 5;
+    private const int BaseTrayOuterPaddingY = 6;
+    private const int BaseTrayItemHorizontalPadding = 7;
+    private const int BaseTrayItemTrailingPadding = 19;
     private const int BaseTrayIconSize = 14;
     private const int BaseTrayIconTextGap = 8;
-    private const int BaseTrayItemHeight = 30;
+    private const int BaseTrayItemHeight = 28;
     private const int BaseTrayItemGap = 2;
-    private const int BaseTraySeparatorHeight = 9;
+    private const int BaseTraySeparatorHeight = 7;
     private const int BaseTrayScreenEdgeMargin = 8;
+    private const int BaseTrayShadowMargin = 16;
 
     internal static double GetScaleFactor(int deviceDpi) => deviceDpi > 0 ? deviceDpi / 96.0 : 1.0;
 
@@ -209,7 +213,8 @@ internal static class WindowLayoutHelper
         HoverCornerRadius: ScalePixels(BaseTrayHoverCornerRadius, deviceDpi),
         MinMenuWidth: ScalePixels(BaseTrayMinMenuWidth, deviceDpi),
         MaxMenuWidth: ScalePixels(BaseTrayMaxMenuWidth, deviceDpi),
-        OuterPadding: ScalePixels(BaseTrayOuterPadding, deviceDpi),
+        OuterPaddingX: ScalePixels(BaseTrayOuterPaddingX, deviceDpi),
+        OuterPaddingY: ScalePixels(BaseTrayOuterPaddingY, deviceDpi),
         ItemHorizontalPadding: ScalePixels(BaseTrayItemHorizontalPadding, deviceDpi),
         ItemTrailingPadding: ScalePixels(BaseTrayItemTrailingPadding, deviceDpi),
         IconSize: ScalePixels(BaseTrayIconSize, deviceDpi),
@@ -217,11 +222,12 @@ internal static class WindowLayoutHelper
         ItemHeight: ScalePixels(BaseTrayItemHeight, deviceDpi),
         ItemGap: ScalePixels(BaseTrayItemGap, deviceDpi),
         SeparatorHeight: ScalePixels(BaseTraySeparatorHeight, deviceDpi),
-        ScreenEdgeMargin: ScalePixels(BaseTrayScreenEdgeMargin, deviceDpi));
+        ScreenEdgeMargin: ScalePixels(BaseTrayScreenEdgeMargin, deviceDpi),
+        ShadowMargin: ScalePixels(BaseTrayShadowMargin, deviceDpi));
 
     internal static int CalculateTrayMenuWidth(TrayMenuMetrics metrics, int maxTextWidth)
     {
-        var contentWidth = metrics.OuterPadding * 2
+        var contentWidth = metrics.OuterPaddingX * 2
             + metrics.ItemHorizontalPadding
             + metrics.IconSize
             + metrics.IconTextGap
@@ -232,7 +238,7 @@ internal static class WindowLayoutHelper
 
     internal static int CalculateTrayMenuHeight(TrayMenuMetrics metrics, IEnumerable<bool> isSeparatorFlags)
     {
-        var total = metrics.OuterPadding * 2;
+        var total = metrics.OuterPaddingY * 2;
         var previousWasItem = false;
         foreach (var isSeparator in isSeparatorFlags)
         {
