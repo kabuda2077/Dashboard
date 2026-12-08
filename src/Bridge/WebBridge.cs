@@ -80,7 +80,8 @@ internal sealed record BridgeEventMessage(
     string[]? Failed = null,
     bool? Replace = null,
     string? Chunk = null,
-    bool? Maximized = null);
+    bool? Maximized = null,
+    double? SplashPhase = null);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -183,6 +184,10 @@ internal sealed class WebBridge
     public void PushLogAppend(string chunk) => Post(new BridgeEventMessage("coreLog", Chunk: chunk));
 
     public void PushWindowState(bool maximized) => Post(new BridgeEventMessage("windowState", Maximized: maximized));
+
+    public void PushPrepareReveal(double splashPhase) => Post(new BridgeEventMessage("prepareReveal", SplashPhase: splashPhase));
+
+    public void PushRevealApp() => Post(new BridgeEventMessage("revealApp"));
 
     public void PushIconCacheSnapshot()
     {
@@ -400,6 +405,7 @@ internal sealed class WebBridge
                 case "windowToggleMaximize":
                 case "windowClose":
                 case "windowReady":
+                case "paintReady":
                     _callbacks.WindowCommand(request.Type, request.Edge);
                     if (!string.IsNullOrEmpty(request.Id)) Reply(request.Id, true);
                     break;

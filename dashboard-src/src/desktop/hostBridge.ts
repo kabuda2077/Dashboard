@@ -91,7 +91,14 @@ export interface HostIconCacheEvent {
 }
 
 interface BridgeEnvelope {
-  type: 'hostState' | 'coreLog' | 'windowState' | 'iconCache' | 'response'
+  type:
+    | 'hostState'
+    | 'coreLog'
+    | 'windowState'
+    | 'iconCache'
+    | 'prepareReveal'
+    | 'revealApp'
+    | 'response'
   id?: string
   ok?: boolean
   errorCode?: string
@@ -105,6 +112,7 @@ interface BridgeEnvelope {
   replace?: boolean
   chunk?: string
   maximized?: boolean
+  splashPhase?: number
 }
 
 interface WebView2Bridge {
@@ -173,6 +181,35 @@ const pending = new Map<
 >()
 const iconCacheListeners = new Set<(event: HostIconCacheEvent) => void>()
 let lastIconCacheSnapshot: HostIconCacheEvent | null = null
+let prepareRevealHandler: ((splashPhase?: number) => void) | undefined
+let revealAppHandler: (() => void) | undefined
+let pendingPrepareReveal = false
+let pendingPrepareSplashPhase: number | undefined
+let pendingRevealApp = false
+
+export const isWebViewHost = () => Boolean(getWebView())
+
+export const onHostReveal = (handlers: {
+  onPrepare: (splashPhase?: number) => void
+  onReveal: () => void
+}) => {
+  prepareRevealHandler = handlers.onPrepare
+  revealAppHandler = handlers.onReveal
+  if (pendingPrepareReveal) {
+    pendingPrepareReveal = false
+    const phase = pendingPrepareSplashPhase
+    pendingPrepareSplashPhase = undefined
+    handlers.onPrepare(phase)
+  }
+  if (pendingRevealApp) {
+    pendingRevealApp = false
+    handlers.onReveal()
+  }
+  return () => {
+    if (prepareRevealHandler === handlers.onPrepare) prepareRevealHandler = undefined
+    if (revealAppHandler === handlers.onReveal) revealAppHandler = undefined
+  }
+}
 
 const applyState = (next: HostRuntimeState) => {
   hostState.activeCore = next.activeCore
@@ -244,6 +281,25 @@ const handleEnvelope = (raw: unknown) => {
 
   if (msg.type === 'windowState' && typeof msg.maximized === 'boolean') {
     hostState.windowMaximized = msg.maximized
+    return
+  }
+
+  if (msg.type === 'prepareReveal') {
+    if (prepareRevealHandler) {
+      prepareRevealHandler(msg.splashPhase)
+    } else {
+      pendingPrepareReveal = true
+      pendingPrepareSplashPhase = msg.splashPhase
+    }
+    return
+  }
+
+  if (msg.type === 'revealApp') {
+    if (revealAppHandler) {
+      revealAppHandler()
+    } else {
+      pendingRevealApp = true
+    }
     return
   }
 

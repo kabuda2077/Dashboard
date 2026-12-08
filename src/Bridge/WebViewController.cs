@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Dashboard.Diagnostics;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -9,6 +10,7 @@ internal sealed class WebViewController : IDisposable
 {
     internal const string VirtualHostName = "dashboard.localhost";
     internal const string IconVirtualHostName = "icons.dashboard.localhost";
+    internal const string AssetManifestFileName = "asset-manifest.json";
     internal static readonly Uri EntryUri = new($"http://{VirtualHostName}/index.html");
     internal static readonly string IconBaseUrl = $"http://{IconVirtualHostName}/";
 
@@ -34,6 +36,8 @@ internal sealed class WebViewController : IDisposable
     private readonly Action<string> _onFatalFailure;
 
     private const int SuspendVisibilitySettleDelayMs = 150;
+    private static readonly Lock LoaderPathLock = new();
+    private static bool _loaderPathConfigured;
 
     private Color _surfaceColor = Color.FromArgb(245, 245, 247);
     private WebView2? _webView;
@@ -116,6 +120,8 @@ internal sealed class WebViewController : IDisposable
     {
         try
         {
+            EnsureLoaderDllFolderConfigured();
+
             var webView = _webView;
             if (webView is null || webView.IsDisposed)
             {
@@ -196,6 +202,29 @@ internal sealed class WebViewController : IDisposable
         }
     }
 
+    internal static string? ResolveLoaderDllFolder(string resourcesDirectory)
+    {
+        var fullDirectory = Path.GetFullPath(resourcesDirectory);
+        return File.Exists(Path.Combine(fullDirectory, "WebView2Loader.dll"))
+            ? fullDirectory
+            : null;
+    }
+
+    private static void EnsureLoaderDllFolderConfigured()
+    {
+        lock (LoaderPathLock)
+        {
+            if (_loaderPathConfigured) return;
+            _loaderPathConfigured = true;
+
+            var loaderFolder = ResolveLoaderDllFolder(AppSettings.ResourcesDirectory);
+            if (loaderFolder is not null)
+            {
+                CoreWebView2Environment.SetLoaderDllFolderPath(loaderFolder);
+            }
+        }
+    }
+
     private bool IsActiveLifecycle(int lifecycleVersion, WebView2 webView) =>
         !_disposed
         && lifecycleVersion == _lifecycleVersion
@@ -272,6 +301,18 @@ internal sealed class WebViewController : IDisposable
             }
 
             HostLogger.Diagnostic("webview", $"WebView2 TrySuspendAsync failed: {ex.Message}");
+        }
+    }
+
+    public void PrepareVisibleForReveal()
+    {
+        _suspendVersion++;
+        var webView = _webView;
+        if (webView is null || webView.IsDisposed) return;
+
+        if (!webView.Visible)
+        {
+            webView.Visible = true;
         }
     }
 
@@ -452,6 +493,114 @@ internal sealed class WebViewController : IDisposable
         {
             HostLogger.Warn("webview", $"Failed to open external URL: {ex.Message}");
         }
+    }
+
+    public void ScheduleStaleAssetCleanup()
+    {
+        if (_disposed) return;
+        var directory = _dashboardDirectory;
+        _ = Task.Run(() => PruneStaleDashboardAssets(directory));
+    }
+
+    internal static int PruneStaleDashboardAssets(string dashboardDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(dashboardDirectory)) return 0;
+
+        string fullRoot;
+        try
+        {
+            fullRoot = Path.GetFullPath(dashboardDirectory);
+            if (!Directory.Exists(fullRoot)) return 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return 0;
+        }
+
+        var manifestPath = Path.Combine(fullRoot, AssetManifestFileName);
+        if (!File.Exists(manifestPath)) return 0;
+
+        var rootPrefix = fullRoot.EndsWith(Path.DirectorySeparatorChar)
+            ? fullRoot
+            : fullRoot + Path.DirectorySeparatorChar;
+        var indexPath = Path.GetFullPath(Path.Combine(fullRoot, "index.html"));
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            using var stream = File.OpenRead(manifestPath);
+            using var doc = JsonDocument.Parse(stream);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("files", out var filesElement)
+                || filesElement.ValueKind != JsonValueKind.Array)
+            {
+                return 0;
+            }
+
+            foreach (var item in filesElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String) continue;
+                var rel = item.GetString();
+                if (string.IsNullOrWhiteSpace(rel)) continue;
+
+                var candidate = Path.GetFullPath(Path.Combine(fullRoot, rel.Replace('/', Path.DirectorySeparatorChar)));
+                if (candidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    keep.Add(candidate);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
+        {
+            HostLogger.Diagnostic("webview", $"Skipping stale dashboard asset cleanup: {ex.Message}");
+            return 0;
+        }
+
+        // Refuse to prune unless the manifest explicitly retains index.html.
+        if (!keep.Contains(indexPath)) return 0;
+        keep.Add(Path.GetFullPath(manifestPath));
+
+        var deleted = 0;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(fullRoot, "*", SearchOption.AllDirectories))
+            {
+                var fullFile = Path.GetFullPath(file);
+                if (keep.Contains(fullFile)) continue;
+
+                try
+                {
+                    File.Delete(fullFile);
+                    deleted++;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+
+            var subdirs = Directory.EnumerateDirectories(fullRoot, "*", SearchOption.AllDirectories)
+                .OrderByDescending(static dir => dir.Length);
+            foreach (var dir in subdirs)
+            {
+                try
+                {
+                    if (!Directory.EnumerateFileSystemEntries(dir).Any())
+                    {
+                        Directory.Delete(dir);
+                    }
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        if (deleted > 0)
+        {
+            HostLogger.Info("webview", $"Pruned {deleted} stale dashboard asset(s).");
+        }
+
+        return deleted;
     }
 
     private void ReleaseCore(string? reason)

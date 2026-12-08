@@ -37,6 +37,7 @@ internal sealed partial class MainForm : Form
 
     internal static readonly TimeSpan DefaultTrayWebViewReleaseDelay = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan SplashRevealTimeout = TimeSpan.FromMilliseconds(2500);
+    private static readonly TimeSpan PaintReadyTimeout = TimeSpan.FromMilliseconds(400);
     private static readonly Color LightSurfaceColor = Color.FromArgb(245, 245, 247);
     private static readonly Color DarkSurfaceColor = Color.FromArgb(24, 24, 27);
 
@@ -68,6 +69,7 @@ internal sealed partial class MainForm : Form
     private bool _windowUiReady;
     private bool _splashInitInFlight;
     private TaskCompletionSource? _windowReadyTcs;
+    private TaskCompletionSource? _paintReadyTcs;
     private Panel? _failurePanel;
 
     internal event EventHandler? WebViewReadyForTest;
@@ -203,9 +205,7 @@ internal sealed partial class MainForm : Form
             RunOnUi);
 
         var initialDark = _tray.ResolveMenuDarkTheme();
-        _splashOverlay = new StartupSplashOverlay(
-            () => HandleWindowCommand("windowDrag", null),
-            initialDark)
+        _splashOverlay = new StartupSplashOverlay(initialDark)
         {
             Visible = !_startHidden
         };
@@ -379,6 +379,7 @@ internal sealed partial class MainForm : Form
                 _webView.Resume();
                 Activate();
                 BringToFront();
+                _bridge.PushRevealApp();
                 _bridge.PushState();
                 return;
             }
@@ -450,8 +451,35 @@ internal sealed partial class MainForm : Form
                 return;
             }
 
+            var paintReadyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _paintReadyTcs = paintReadyTcs;
+            _webView.PrepareVisibleForReveal();
+            _bridge.PushPrepareReveal(_splashOverlay.CurrentPhase);
+
+            using (var paintTimeoutCts = new CancellationTokenSource(PaintReadyTimeout))
+            {
+                try
+                {
+                    await paintReadyTcs.Task.WaitAsync(paintTimeoutCts.Token);
+                }
+                catch (OperationCanceledException) { }
+            }
+
+            if (_hiddenToTray || _exiting || IsDisposed || Disposing)
+            {
+                _splashOverlay.HideOverlay();
+                if (_hiddenToTray && !_exiting && _webView.IsInitialized)
+                {
+                    _ = _webView.SuspendAsync();
+                    ScheduleTrayWebViewRelease();
+                }
+
+                return;
+            }
+
             _webView.Resume();
             _splashOverlay.HideOverlay();
+            _bridge.PushRevealApp();
             _bridge.PushState();
         }
         finally
@@ -477,6 +505,11 @@ internal sealed partial class MainForm : Form
     {
         _windowUiReady = true;
         _windowReadyTcs?.TrySetResult();
+    }
+
+    private void SignalPaintReady()
+    {
+        _paintReadyTcs?.TrySetResult();
     }
 
     private void ApplyThemeSurface(bool isDark)
@@ -509,6 +542,7 @@ internal sealed partial class MainForm : Form
         }
         else
         {
+            _webView.ScheduleStaleAssetCleanup();
             var webViewInitTask = !_hiddenToTray
                 ? InitializeWebViewWithSplashAsync()
                 : Task.CompletedTask;
@@ -817,6 +851,9 @@ internal sealed partial class MainForm : Form
                     break;
                 case "windowReady":
                     SignalWindowReady();
+                    break;
+                case "paintReady":
+                    SignalPaintReady();
                     break;
             }
         });

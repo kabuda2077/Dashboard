@@ -8,10 +8,13 @@ import ConfirmDialogHost from './components/common/ConfirmDialogHost.vue'
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useKeyboard } from './composables/use-keyboard'
 import { EMOJIS, FONTS, LANG } from './constant'
+import BootSplashOverlay from './desktop/BootSplashOverlay.vue'
 import {
   hostBridgeReady,
   hostState,
   initHostBridge,
+  isWebViewHost,
+  onHostReveal,
   postWindowCommand,
   syncHostLanguage,
   syncHostTheme,
@@ -45,10 +48,14 @@ const fontClassName = computed(() => {
   )
 })
 
+const resolvedDark = ref(false)
+
 const syncResolvedTheme = () => {
-  if (!hostBridgeReady.value) return
   const scheme = getComputedStyle(document.documentElement).colorScheme || ''
-  void syncHostTheme(scheme.includes('dark'))
+  const isDark = scheme.includes('dark')
+  resolvedDark.value = isDark
+  if (!hostBridgeReady.value) return
+  void syncHostTheme(isDark)
 }
 
 watch(
@@ -88,32 +95,62 @@ watch(language, (next) => {
 })
 
 let detachWindowChrome: (() => void) | undefined
-let detachRevealListener: (() => void) | undefined
+let detachRevealHandlers: (() => void) | undefined
+let paintRafA: number | undefined
+let paintRafB: number | undefined
 let revealFallbackTimer: ReturnType<typeof setTimeout> | undefined
 const router = useRouter()
 
 type RevealStage = 'waiting' | 'revealing' | 'shown'
-const revealStage = ref<RevealStage>(
-  typeof document !== 'undefined' && document.visibilityState === 'hidden'
-    ? 'waiting'
-    : 'revealing',
-)
+const revealStage = ref<RevealStage>('waiting')
+const splashPhase = ref<number | null>(null)
 
-const finishReveal = () => {
+const clearRevealTimers = () => {
+  if (paintRafA !== undefined) {
+    cancelAnimationFrame(paintRafA)
+    paintRafA = undefined
+  }
+  if (paintRafB !== undefined) {
+    cancelAnimationFrame(paintRafB)
+    paintRafB = undefined
+  }
   if (revealFallbackTimer !== undefined) {
     clearTimeout(revealFallbackTimer)
     revealFallbackTimer = undefined
   }
+}
+
+const finishReveal = () => {
+  clearRevealTimers()
   revealStage.value = 'shown'
 }
 
 const beginReveal = () => {
-  if (revealStage.value === 'shown') return
-  revealStage.value = 'revealing'
-  if (revealFallbackTimer !== undefined) {
-    clearTimeout(revealFallbackTimer)
+  if (revealStage.value !== 'waiting') return
+  clearRevealTimers()
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    revealStage.value = 'shown'
+    return
   }
-  revealFallbackTimer = setTimeout(finishReveal, 260)
+  revealStage.value = 'revealing'
+  revealFallbackTimer = setTimeout(finishReveal, 240)
+}
+
+const prepareRevealPaint = (phase?: number) => {
+  const receivedAt = performance.now()
+  if (paintRafA !== undefined) cancelAnimationFrame(paintRafA)
+  if (paintRafB !== undefined) cancelAnimationFrame(paintRafB)
+  paintRafA = requestAnimationFrame(() => {
+    paintRafA = undefined
+    if (typeof phase === 'number' && Number.isFinite(phase)) {
+      const elapsedCycles = (performance.now() - receivedAt) / 1250
+      splashPhase.value = (((phase + elapsedCycles) % 1) + 1) % 1
+    }
+    paintRafB = requestAnimationFrame(() => {
+      paintRafB = undefined
+      postWindowCommand('paintReady')
+    })
+  })
 }
 
 const waitForInitialHostState = (timeoutMs = 400): Promise<void> => {
@@ -144,15 +181,11 @@ onMounted(() => {
   warmupProxyIconCache()
   detachWindowChrome = attachDesktopWindowChrome()
 
-  if (revealStage.value === 'waiting' && typeof document !== 'undefined') {
-    const onVisible = () => {
-      if (document.visibilityState !== 'visible') return
-      document.removeEventListener('visibilitychange', onVisible)
-      detachRevealListener = undefined
-      beginReveal()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    detachRevealListener = () => document.removeEventListener('visibilitychange', onVisible)
+  if (isWebViewHost()) {
+    detachRevealHandlers = onHostReveal({
+      onPrepare: prepareRevealPaint,
+      onReveal: beginReveal,
+    })
   } else {
     beginReveal()
   }
@@ -163,12 +196,9 @@ onMounted(() => {
 onUnmounted(() => {
   detachWindowChrome?.()
   detachWindowChrome = undefined
-  detachRevealListener?.()
-  detachRevealListener = undefined
-  if (revealFallbackTimer !== undefined) {
-    clearTimeout(revealFallbackTimer)
-    revealFallbackTimer = undefined
-  }
+  detachRevealHandlers?.()
+  detachRevealHandlers = undefined
+  clearRevealTimers()
 })
 
 useAppearanceVars()
@@ -186,12 +216,16 @@ useKeyboard()
       revealStage === 'revealing' && 'desktop-app-revealing',
     ]"
     :style="[backgroundImage]"
-    @animationend.self="finishReveal"
   >
     <RouterView />
     <WindowControls />
     <ConfirmDialogHost />
     <OnboardingWizard />
+    <BootSplashOverlay
+      :stage="revealStage"
+      :dark="resolvedDark"
+      :phase="splashPhase"
+    />
     <div
       ref="toast"
       class="app-toast-region"

@@ -111,7 +111,14 @@ function Publish-Dashboard {
     try { Invoke-Checked '.NET publish' { dotnet publish Dashboard.csproj -c $Configuration -r win-x64 --no-restore --nologo -o $output --self-contained false /p:DebugType=None /p:DebugSymbols=false } }
     finally { Pop-Location }
     if (-not (Test-Path (Join-Path $output 'Dashboard.exe'))) { throw 'Published Dashboard.exe is missing.' }
-    if ((Test-Path (Join-Path $output 'WebView2Loader.dll')) -and (Test-Path (Join-Path $output 'runtimes'))) { Remove-Item (Join-Path $output 'runtimes') -Recurse -Force }
+    $rootLoader = Join-Path $output 'WebView2Loader.dll'
+    $resourcesLoader = Join-Path $output 'resources\WebView2Loader.dll'
+    if (Test-Path $rootLoader) {
+        New-Item -ItemType Directory -Force (Split-Path $resourcesLoader) | Out-Null
+        Move-Item -LiteralPath $rootLoader -Destination $resourcesLoader -Force
+    }
+    if ((Test-Path $resourcesLoader) -and (Test-Path (Join-Path $output 'runtimes'))) { Remove-Item (Join-Path $output 'runtimes') -Recurse -Force }
+    if (-not (Test-Path $resourcesLoader)) { throw 'Published resources\WebView2Loader.dll is missing.' }
     return $output
 }
 

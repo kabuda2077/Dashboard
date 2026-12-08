@@ -456,32 +456,149 @@
   }
 }
 
-#app-content.desktop-app-waiting {
+.desktop-boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.desktop-boot-splash.is-light {
+  background-color: #f5f5f7;
+  --boot-track: rgba(24, 24, 27, 0.08);
+  --boot-pill: rgba(24, 24, 27, 0.34);
+}
+
+.desktop-boot-splash.is-dark {
+  background-color: #18181b;
+  --boot-track: rgba(255, 255, 255, 0.1);
+  --boot-pill: rgba(255, 255, 255, 0.42);
+}
+
+.desktop-boot-splash__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.desktop-boot-splash__icon {
+  display: block;
+  width: 48px;
+  height: 48px;
+  user-select: none;
+}
+
+.desktop-boot-splash__track {
+  position: relative;
+  width: 88px;
+  height: 3px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background-color: var(--boot-track);
+}
+
+.desktop-boot-splash__pill {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: var(--boot-pill);
+  transform-origin: left center;
+  will-change: transform;
+  animation: desktopSplashPill 1.25s linear infinite;
+}
+
+.desktop-boot-splash.is-leaving {
+  animation: desktopSplashOut 0.22s ease-out both;
+}
+
+#app-content.desktop-app-waiting > :not(.desktop-boot-splash):not(.app-toast-region) {
   opacity: 0;
 }
 
-#app-content.desktop-app-revealing {
-  animation: desktopAppReveal 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+#app-content.desktop-app-revealing > :not(.desktop-boot-splash):not(.app-toast-region) {
+  animation: desktopAppReveal 0.22s ease-out both;
+}
+
+@keyframes desktopSplashPill {
+  0% {
+    transform: translateX(-28%) scaleX(0.28);
+  }
+
+  10% {
+    transform: translateX(-30.89%) scaleX(0.3356);
+  }
+
+  20% {
+    transform: translateX(-27.49%) scaleX(0.3858);
+  }
+
+  30% {
+    transform: translateX(-16.9%) scaleX(0.4256);
+  }
+
+  40% {
+    transform: translateX(1.32%) scaleX(0.4512);
+  }
+
+  50% {
+    transform: translateX(27%) scaleX(0.46);
+  }
+
+  60% {
+    transform: translateX(53.56%) scaleX(0.4512);
+  }
+
+  70% {
+    transform: translateX(74.34%) scaleX(0.4256);
+  }
+
+  80% {
+    transform: translateX(88.91%) scaleX(0.3858);
+  }
+
+  90% {
+    transform: translateX(97.33%) scaleX(0.3356);
+  }
+
+  100% {
+    transform: translateX(100%) scaleX(0.28);
+  }
+}
+
+@keyframes desktopSplashOut {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes desktopAppReveal {
   from {
     opacity: 0;
-    transform: scale(0.994);
   }
 
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #app-content.desktop-app-waiting {
+  .desktop-boot-splash {
+    display: none;
+  }
+
+  #app-content.desktop-app-waiting > :not(.desktop-boot-splash):not(.app-toast-region) {
     opacity: 1;
   }
 
-  #app-content.desktop-app-revealing {
+  #app-content.desktop-app-revealing > :not(.desktop-boot-splash):not(.app-toast-region) {
     animation: none;
   }
 }

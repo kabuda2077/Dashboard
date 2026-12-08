@@ -137,6 +137,59 @@ public sealed class HostBoundaryTests
     }
 
     [Fact]
+    public void WebViewControllerPruneStaleDashboardAssetsRespectsManifestAndSafetyGuards()
+    {
+        using var temp = new TempTestDirectory("asset-prune");
+        var dashboardDir = Path.Combine(temp.Path, "dashboard");
+        var assetsDir = Path.Combine(dashboardDir, "assets");
+        var legacyDir = Path.Combine(dashboardDir, "legacy");
+        var siblingDir = Path.Combine(temp.Path, "webview");
+        Directory.CreateDirectory(assetsDir);
+        Directory.CreateDirectory(legacyDir);
+        Directory.CreateDirectory(siblingDir);
+
+        var indexFile = Path.Combine(dashboardDir, "index.html");
+        var currentJs = Path.Combine(assetsDir, "index-new.js");
+        var staleJs = Path.Combine(assetsDir, "index-old.js");
+        var staleLegacy = Path.Combine(legacyDir, "old.css");
+        var siblingFile = Path.Combine(siblingDir, "keep.dat");
+
+        File.WriteAllText(indexFile, "<html></html>");
+        File.WriteAllText(currentJs, "console.log('new');");
+        File.WriteAllText(staleJs, "console.log('old');");
+        File.WriteAllText(staleLegacy, "body{}");
+        File.WriteAllText(siblingFile, "keep");
+
+        // Missing manifest must never prune anything.
+        Assert.Equal(0, WebViewController.PruneStaleDashboardAssets(dashboardDir));
+        Assert.True(File.Exists(staleJs));
+
+        // Corrupt manifest or manifest missing index.html must never prune anything.
+        var manifestPath = Path.Combine(dashboardDir, WebViewController.AssetManifestFileName);
+        File.WriteAllText(manifestPath, "{invalid-json");
+        Assert.Equal(0, WebViewController.PruneStaleDashboardAssets(dashboardDir));
+        Assert.True(File.Exists(staleJs));
+
+        File.WriteAllText(manifestPath, """{"files":["assets/index-new.js"]}""");
+        Assert.Equal(0, WebViewController.PruneStaleDashboardAssets(dashboardDir));
+        Assert.True(File.Exists(staleJs));
+
+        // Valid manifest prunes only stale files inside dashboardDir and cleans empty subdirs, leaving siblings intact.
+        File.WriteAllText(
+            manifestPath,
+            """{"files":["asset-manifest.json","assets/index-new.js","index.html","../webview/keep.dat"]}""");
+        var deleted = WebViewController.PruneStaleDashboardAssets(dashboardDir);
+        Assert.Equal(2, deleted);
+        Assert.True(File.Exists(indexFile));
+        Assert.True(File.Exists(currentJs));
+        Assert.True(File.Exists(manifestPath));
+        Assert.True(File.Exists(siblingFile));
+        Assert.False(File.Exists(staleJs));
+        Assert.False(File.Exists(staleLegacy));
+        Assert.False(Directory.Exists(legacyDir));
+    }
+
+    [Fact]
     public async Task WebBridgeDispatchesCommandsAndReturnsStructuredErrorCodes()
     {
         using var temp = new TempTestDirectory("web-bridge");
