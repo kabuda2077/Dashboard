@@ -21,13 +21,13 @@
 | 核心管理与更新 | `src/Core/` | 双核启停/重启/切核（`CoreManager.cs`）、`ArgumentList` 传参、Win32 Job Object、配置文件 `external-controller` / `secret` / TUN 实时解析、`runtimeEpoch` 与 `/version` 就绪探测；版本识别、GitHub 发布检测与官方 `mihomo` 自升级接管（`CoreManager.Updates.cs`、`CoreUpgradeSupport.cs`） |
 | 极简配置 | `src/AppSettings.cs` | `settings.json`（`schemaVersion = 3`）模型与原子读写，损坏保留原件不静默覆盖 |
 | 桌面壳与驻留 | `src/Shell/` | 无边框窗体与 DWM 圆角、DPI 缩放与多屏位置记忆、深浅色自适应托盘与主题同步圆角菜单（`TrayMenuForm.cs`）、按 SID 隔离的单实例与同账户按需 UAC 接力、带归属校验的计划任务开机自启 |
-| 桥接与虚拟主机 | `src/Bridge/` | WebView2 虚拟主机映射（UI：`http://dashboard.app.invalid/`；本地代理图标缓存：`http://icons.dashboard.app.invalid/` 映射 `resources/icons/`，`IconCacheService.cs`）、导航白名单、右键菜单过滤、DevTools 开关、`TrySuspendAsync()` 挂起、源生成 JSON RPC 分发（`WebBridge.cs`） |
+| 桥接与虚拟主机 | `src/Bridge/` | WebView2 虚拟主机映射（UI：`http://dashboard.localhost/`；本地代理图标缓存：`http://icons.dashboard.localhost/` 映射 `resources/icons/`，`IconCacheService.cs`）、导航白名单、右键菜单过滤、DevTools 开关、`TrySuspendAsync()` 挂起、源生成 JSON RPC 分发（`WebBridge.cs`） |
 | 诊断与日志 | `src/Diagnostics/` | 宿主侧真实 HTTPS 分流探测（`testRouting` 单一 RPC）、单一轮转主日志 `dashboard.log` 与 `crash.log` |
 
 ### 设计护栏
 
 - **配置单一真相源**：API 地址与 `secret` 仅从所选 `config.yaml` / `config.json` 实时解析，不维护第二份表单或密文副本。
-- **WebView2 虚拟主机托管**：UI 静态资源映射到 `http://dashboard.app.invalid/`，持久化代理图标缓存映射到只读静态资源域 `http://icons.dashboard.app.invalid/`（`resources/icons/`，均使用 RFC 6761 保留域，`http://` 避免连接本地 HTTP Clash API 触发混合内容拦截），不建立本地 HTTP 服务器或端口监听。
+- **WebView2 虚拟主机托管**：UI 静态资源映射到 `http://dashboard.localhost/`，持久化代理图标缓存映射到只读静态资源域 `http://icons.dashboard.localhost/`（`resources/icons/`，均使用 RFC 6761 `.localhost` 保留本地域以避开非本地域 2s 导航预检超时，且 `http://` 避免连接本地 HTTP Clash API 触发混合内容拦截），不建立本地 HTTP 服务器或端口监听。
 - **保留 WebView 用户数据目录**：前端产物自带内容哈希，升级不清空 `resources/webview/`，不在宿主侧双向同步前端 `localStorage`（界面偏好备份由设置页本地 JSON 导入/导出承担；代理图标映射表仅作前端本地读缓存并由宿主快照修正）。
 - **原生挂起替代销毁重建**：关闭/最小化到托盘调用 `CoreWebView2.TrySuspendAsync()`，唤醒直接 `Resume()`，不在宿主内存缓存前端诊断结果。
 - **仅在真实边界防御**：严格守住 Job Object、原子写入、计划任务归属、同 SID 提权、`ArgumentList` 传参、导航白名单、Release 默认关 DevTools 与精简右键菜单；不在宿主与自有前端之间堆砌冗余字段校验。
@@ -53,7 +53,7 @@
 ## 运行边界
 
 - **会话代次（`runtimeEpoch`）**：核心启动、停止、意外退出或切换均递增 `runtimeEpoch`；前端会话与宿主探测以代次校验丢弃过期结果。
-- **WebView2 策略**：顶层入口白名单仅信任 `http://dashboard.app.invalid/` 与 `/index.html`（`http://icons.dashboard.app.invalid/` 仅作图标静态资源加载域，不放行顶层导航与外链打开），外部 `http`/`https` 链接交由系统默认浏览器打开。Release 默认禁用 DevTools，所有模式均禁用浏览器快捷键，右键菜单仅保留文本编辑项；传入 `--enable-devtools`（或 Debug 构建）开启 DevTools 并开放 `inspectElement`。
+- **WebView2 策略**：顶层入口白名单仅信任 `http://dashboard.localhost/` 与 `/index.html`（`http://icons.dashboard.localhost/` 仅作图标静态资源加载域，不放行顶层导航与外链打开），外部 `http`/`https` 链接交由系统默认浏览器打开。Release 默认禁用 DevTools，所有模式均禁用浏览器快捷键，右键菜单仅保留文本编辑项；传入 `--enable-devtools`（或 Debug 构建）开启 DevTools 并开放 `inspectElement`。
 - **日志边界**：主日志为 `resources/logs/dashboard.log`（2 MB 轮转 3 份，单条 8,192 字符幂等截断并保留换行），崩溃日志为 `resources/logs/crash.log`；传入 `--diagnostic-log` 开启诊断级日志。
 
 <a id="test-cases"></a>

@@ -37,7 +37,7 @@
     },
     {
       "path": "src/assembly/session.ts",
-      "reason": "桌面宿主驱动的单后端会话接入与 runtimeEpoch 代次联动"
+      "reason": "桌面宿主驱动的单后端会话接入、runtimeEpoch 代次联动与页面隐藏时暂停实时流"
     },
     {
       "path": "src/assembly/version.ts",
@@ -101,7 +101,7 @@
     },
     {
       "path": "src/router/index.ts",
-      "reason": "注册桌面 Core 路由与默认入口"
+      "reason": "注册桌面 Core 默认入口并对非首屏路由做按需拆包"
     },
     {
       "path": "src/store/settings.ts",

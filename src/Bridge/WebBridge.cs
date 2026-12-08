@@ -399,6 +399,7 @@ internal sealed class WebBridge
                 case "windowMinimize":
                 case "windowToggleMaximize":
                 case "windowClose":
+                case "windowReady":
                     _callbacks.WindowCommand(request.Type, request.Edge);
                     if (!string.IsNullOrEmpty(request.Id)) Reply(request.Id, true);
                     break;

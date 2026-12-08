@@ -11,16 +11,40 @@ import { fetchRules } from './rules'
 import { probeActiveBackend } from './version'
 
 let sessionSeq = 0
+let streamsActive = false
+let streamsPausedByVisibility = false
+let pendingSessionRestart = false
 
-export const startBackendSession = async () => {
-  const seq = ++sessionSeq
+const isDocumentHidden = () => typeof document !== 'undefined' && document.hidden
+
+const stopLiveStreams = () => {
   stopConnections()
   stopLogs()
   stopSatistic()
+  streamsActive = false
+}
+
+const startLiveStreams = () => {
+  initConnections()
+  initLogs()
+  initSatistic()
+  streamsActive = true
+}
+
+export const startBackendSession = async () => {
+  const seq = ++sessionSeq
+  pendingSessionRestart = false
+  streamsPausedByVisibility = false
+  stopLiveStreams()
   driver().reset?.()
 
   if (!activeBackend.value) {
     probeActiveBackend()
+    return
+  }
+
+  if (isDocumentHidden()) {
+    pendingSessionRestart = true
     return
   }
 
@@ -30,12 +54,37 @@ export const startBackendSession = async () => {
     return
   }
 
+  if (isDocumentHidden()) {
+    pendingSessionRestart = true
+    return
+  }
+
   fetchConfigs()
   fetchProxies()
   fetchRules()
-  initConnections()
-  initLogs()
-  initSatistic()
+  startLiveStreams()
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (streamsActive) {
+        stopLiveStreams()
+        streamsPausedByVisibility = true
+      }
+      return
+    }
+
+    if (pendingSessionRestart) {
+      void startBackendSession()
+      return
+    }
+
+    if (streamsPausedByVisibility && activeBackend.value) {
+      streamsPausedByVisibility = false
+      startLiveStreams()
+    }
+  })
 }
 
 watch(

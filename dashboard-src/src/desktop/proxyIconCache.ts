@@ -12,7 +12,7 @@ import {
 
 const STORAGE_KEY = 'desktop/proxy-icon-map-v1'
 const LEGACY_INDEXEDDB_NAME = 'desktop-proxy-icon-cache'
-const LOCAL_ICON_PREFIX = 'http://icons.dashboard.app.invalid/'
+const LOCAL_ICON_PREFIX = 'http://icons.dashboard.localhost/'
 const MAX_PREDECODED_IMAGES = 512
 const BATCH_DEBOUNCE_MS = 16
 

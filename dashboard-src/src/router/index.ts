@@ -3,13 +3,7 @@ import CorePage from '@/desktop/CorePage.vue'
 import { resolvePageTransition } from '@/helper/page-transition'
 import { i18n } from '@/i18n'
 import { language } from '@/store/settings'
-import ConnectionsPage from '@/views/ConnectionsPage.vue'
 import HomePage from '@/views/HomePage.vue'
-import LogsPage from '@/views/LogsPage.vue'
-import OverviewPage from '@/views/OverviewPage.vue'
-import ProxiesPage from '@/views/ProxiesPage.vue'
-import RulesPage from '@/views/RulesPage.vue'
-import SettingsPage from '@/views/SettingsPage.vue'
 import { useTitle } from '@vueuse/core'
 import { watch } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
@@ -23,32 +17,32 @@ const childrenRouter = [
   {
     path: 'proxies',
     name: ROUTE_NAME.proxies,
-    component: ProxiesPage,
+    component: () => import('@/views/ProxiesPage.vue'),
   },
   {
     path: 'overview',
     name: ROUTE_NAME.overview,
-    component: OverviewPage,
+    component: () => import('@/views/OverviewPage.vue'),
   },
   {
     path: 'connections',
     name: ROUTE_NAME.connections,
-    component: ConnectionsPage,
+    component: () => import('@/views/ConnectionsPage.vue'),
   },
   {
     path: 'logs',
     name: ROUTE_NAME.logs,
-    component: LogsPage,
+    component: () => import('@/views/LogsPage.vue'),
   },
   {
     path: 'rules',
     name: ROUTE_NAME.rules,
-    component: RulesPage,
+    component: () => import('@/views/RulesPage.vue'),
   },
   {
     path: 'settings',
     name: ROUTE_NAME.settings,
-    component: SettingsPage,
+    component: () => import('@/views/SettingsPage.vue'),
   },
 ]
 

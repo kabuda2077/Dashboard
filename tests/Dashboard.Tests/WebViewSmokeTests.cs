@@ -49,12 +49,14 @@ public sealed class WebViewSmokeTests
                     ExpectedUserSid: null,
                     ElevationHandoffPipe: null);
 
+                var trayReleaseDelay = TimeSpan.FromSeconds(2);
                 using var form = new MainForm(
                     settings,
                     core,
                     options,
                     webViewUserDataDirectory: webViewDataDir,
-                    dashboardDirectory: dashboardDir);
+                    dashboardDirectory: dashboardDir,
+                    trayWebViewReleaseDelay: trayReleaseDelay);
 
                 // Keep off-screen and invisible in taskbar so smoke verification does not steal user focus.
                 form.ShowInTaskbar = false;
@@ -63,13 +65,26 @@ public sealed class WebViewSmokeTests
                 form.Location = new System.Drawing.Point(-20000, -20000);
 
                 var readyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                form.WebViewReadyForTest += (_, _) => readyTcs.TrySetResult();
+                var reinitReadyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var readyCount = 0;
+                form.WebViewReadyForTest += (_, _) =>
+                {
+                    if (Interlocked.Increment(ref readyCount) == 1)
+                    {
+                        readyTcs.TrySetResult();
+                    }
+                    else
+                    {
+                        reinitReadyTcs.TrySetResult();
+                    }
+                };
 
                 form.Shown += async (_, _) =>
                 {
                     try
                     {
                         await readyTcs.Task.WaitAsync(TimeSpan.FromSeconds(25));
+                        await WaitUntilAsync(() => !form.IsSplashVisibleForTest, TimeSpan.FromSeconds(5), "Startup splash overlay did not hide after initial load.");
 
                         var controller = form.WebViewControllerForTest;
                         var domProbe = await WaitForConditionAsync(
@@ -127,7 +142,17 @@ public sealed class WebViewSmokeTests
                         Assert.Equal("mihomo", bridgeProbe.GetProperty("state").GetProperty("activeCore").GetString());
                         Assert.Equal("stopped", bridgeProbe.GetProperty("state").GetProperty("coreStatus").GetString());
 
-                        // Verify close-to-tray hides without recreating the HWND and restores cleanly.
+                        // Verify minimizing to taskbar suspends WebView2 without releasing it after the tray delay.
+                        form.WindowState = FormWindowState.Minimized;
+                        await WaitUntilAsync(() => controller.IsSuspended, TimeSpan.FromSeconds(5), "WebView2 did not suspend on minimize.");
+                        await Task.Delay(trayReleaseDelay + TimeSpan.FromMilliseconds(400));
+                        Assert.True(controller.IsInitialized);
+                        Assert.True(controller.IsSuspended);
+
+                        form.WindowState = FormWindowState.Normal;
+                        await WaitUntilAsync(() => !controller.IsSuspended, TimeSpan.FromSeconds(5), "WebView2 did not resume after restore from minimize.");
+
+                        // Verify close-to-tray suspends cleanly, cancels release when reopened before timeout, and keeps HWND.
                         var handleBefore = form.Handle;
                         settings.Update(s => s with { CloseToTray = true });
 
@@ -136,13 +161,15 @@ public sealed class WebViewSmokeTests
                             """);
 
                         await WaitUntilAsync(() => !form.Visible, TimeSpan.FromSeconds(5), "MainForm did not hide to tray on windowClose.");
+                        await WaitUntilAsync(() => controller.IsSuspended, TimeSpan.FromSeconds(5), "WebView2 did not suspend on close-to-tray.");
                         Assert.False(form.Visible);
                         Assert.False(form.IsDisposed);
                         Assert.Equal(handleBefore, form.Handle);
 
                         form.ShowFromTray();
-                        await WaitUntilAsync(() => form.Visible, TimeSpan.FromSeconds(5), "MainForm did not restore from tray.");
+                        await WaitUntilAsync(() => form.Visible && !controller.IsSuspended, TimeSpan.FromSeconds(5), "MainForm did not restore from tray.");
                         Assert.True(form.Visible);
+                        Assert.True(controller.IsInitialized);
                         Assert.Equal(handleBefore, form.Handle);
 
                         await controller.ExecuteScriptAsync("""
@@ -167,6 +194,58 @@ public sealed class WebViewSmokeTests
                             root => root.ValueKind == JsonValueKind.Object && root.TryGetProperty("ok", out _),
                             TimeSpan.FromSeconds(10));
                         Assert.True(restoredBridge.GetProperty("ok").GetBoolean());
+
+                        // Verify staying hidden in tray past the idle timeout releases WebView2 and ShowFromTray recreates it cleanly.
+                        await controller.ExecuteScriptAsync("""
+                            window.chrome.webview.postMessage({ id: 'smoke-close-release', type: 'windowClose' });
+                            """);
+
+                        await WaitUntilAsync(() => !form.Visible, TimeSpan.FromSeconds(5), "MainForm did not hide to tray for release test.");
+                        await WaitUntilAsync(
+                            () => !controller.IsInitialized,
+                            trayReleaseDelay + TimeSpan.FromSeconds(5),
+                            "WebView2 was not released after tray idle timeout.");
+                        Assert.False(controller.IsInitialized);
+                        Assert.False(controller.IsSuspended);
+
+                        form.ShowFromTray();
+                        Assert.True(form.Visible);
+                        Assert.True(form.IsSplashVisibleForTest);
+                        await reinitReadyTcs.Task.WaitAsync(TimeSpan.FromSeconds(25));
+                        await WaitUntilAsync(() => !form.IsSplashVisibleForTest, TimeSpan.FromSeconds(5), "Splash overlay did not hide after WebView2 rebuild.");
+                        Assert.True(form.Visible);
+                        Assert.True(controller.IsInitialized);
+
+                        var rebuiltDom = await WaitForConditionAsync(
+                            controller,
+                            "({ hasCorePage: Boolean(document.querySelector('.desktop-core-page')) })",
+                            root => root.GetProperty("hasCorePage").GetBoolean(),
+                            TimeSpan.FromSeconds(5));
+                        Assert.True(rebuiltDom.GetProperty("hasCorePage").GetBoolean());
+
+                        await controller.ExecuteScriptAsync("""
+                            (() => {
+                              window.__smokeBridgeAfterReinit = null;
+                              const reqId = 'smoke-get-state-after-reinit';
+                              const listener = (event) => {
+                                const msg = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+                                if (msg && msg.type === 'response' && msg.id === reqId) {
+                                  window.chrome.webview.removeEventListener('message', listener);
+                                  window.__smokeBridgeAfterReinit = msg;
+                                }
+                              };
+                              window.chrome.webview.addEventListener('message', listener);
+                              window.chrome.webview.postMessage({ id: reqId, type: 'getState' });
+                            })();
+                            """);
+
+                        var reinitBridge = await WaitForConditionAsync(
+                            controller,
+                            "window.__smokeBridgeAfterReinit",
+                            root => root.ValueKind == JsonValueKind.Object && root.TryGetProperty("ok", out _),
+                            TimeSpan.FromSeconds(10));
+                        Assert.True(reinitBridge.GetProperty("ok").GetBoolean());
+                        Assert.Equal("mihomo", reinitBridge.GetProperty("state").GetProperty("activeCore").GetString());
                     }
                     catch (Exception ex)
                     {
@@ -188,7 +267,7 @@ public sealed class WebViewSmokeTests
 
         staThread.SetApartmentState(ApartmentState.STA);
         staThread.Start();
-        Assert.True(staThread.Join(TimeSpan.FromSeconds(45)), "WebView2 smoke test did not exit cleanly within 45 seconds.");
+        Assert.True(staThread.Join(TimeSpan.FromSeconds(60)), "WebView2 smoke test did not exit cleanly within 60 seconds.");
 
         if (threadFailure is not null)
         {

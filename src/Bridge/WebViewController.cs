@@ -7,8 +7,8 @@ namespace Dashboard.Bridge;
 
 internal sealed class WebViewController : IDisposable
 {
-    internal const string VirtualHostName = "dashboard.app.invalid";
-    internal const string IconVirtualHostName = "icons.dashboard.app.invalid";
+    internal const string VirtualHostName = "dashboard.localhost";
+    internal const string IconVirtualHostName = "icons.dashboard.localhost";
     internal static readonly Uri EntryUri = new($"http://{VirtualHostName}/index.html");
     internal static readonly string IconBaseUrl = $"http://{IconVirtualHostName}/";
 
@@ -33,9 +33,14 @@ internal sealed class WebViewController : IDisposable
     private readonly Action _onReady;
     private readonly Action<string> _onFatalFailure;
 
+    private const int SuspendVisibilitySettleDelayMs = 150;
+
+    private Color _surfaceColor = Color.FromArgb(245, 245, 247);
     private WebView2? _webView;
+    private Task<bool>? _initializeTask;
     private bool _suspended;
     private int _suspendVersion;
+    private int _lifecycleVersion;
     private bool _disposed;
 
     public WebViewController(
@@ -66,6 +71,10 @@ internal sealed class WebViewController : IDisposable
 
     public bool IsInitialized => _webView?.CoreWebView2 is not null;
 
+    public bool IsInitializing => _initializeTask is not null && !_initializeTask.IsCompleted;
+
+    internal bool IsSuspended => _suspended;
+
     internal bool AllowDevTools => ResolveDevToolsEnabled(_enableDevTools);
 
     internal static bool ResolveDevToolsEnabled(bool enableDevToolsFlag, bool isDebugBuild = DefaultDevToolsEnabled) =>
@@ -77,22 +86,55 @@ internal sealed class WebViewController : IDisposable
     private const bool DefaultDevToolsEnabled = false;
 #endif
 
-    public async Task<bool> InitializeAsync()
+    public Task<bool> InitializeAsync(bool startHidden = false)
     {
-        if (_disposed) return false;
-        if (IsInitialized) return true;
+        if (_disposed) return Task.FromResult(false);
+        if (IsInitialized) return Task.FromResult(true);
+        if (_initializeTask is not null) return _initializeTask;
 
+        var task = InitializeCoreAsync(_lifecycleVersion, startHidden);
+        _initializeTask = task;
+        return AwaitAndClearInitializeTaskAsync(task);
+    }
+
+    private async Task<bool> AwaitAndClearInitializeTaskAsync(Task<bool> task)
+    {
         try
         {
-            if (_webView is null || _webView.IsDisposed)
+            return await task;
+        }
+        finally
+        {
+            if (ReferenceEquals(_initializeTask, task))
             {
-                _webView = new WebView2
+                _initializeTask = null;
+            }
+        }
+    }
+
+    private async Task<bool> InitializeCoreAsync(int lifecycleVersion, bool startHidden)
+    {
+        try
+        {
+            var webView = _webView;
+            if (webView is null || webView.IsDisposed)
+            {
+                webView = new WebView2
                 {
                     Dock = DockStyle.Fill,
-                    Margin = Padding.Empty
+                    Margin = Padding.Empty,
+                    DefaultBackgroundColor = _surfaceColor,
+                    Visible = !startHidden
                 };
-                _hostContainer.Controls.Add(_webView);
-                _webView.BringToFront();
+                _webView = webView;
+                _hostContainer.Controls.Add(webView);
+                if (!startHidden)
+                {
+                    webView.BringToFront();
+                }
+
+                // Force native handle creation even while hidden so WebView2 loads beneath the splash overlay.
+                _ = webView.Handle;
             }
 
             Directory.CreateDirectory(_userDataDirectory);
@@ -103,10 +145,12 @@ internal sealed class WebViewController : IDisposable
                 userDataFolder: _userDataDirectory,
                 options: options);
 
-            await _webView.EnsureCoreWebView2Async(environment);
-            if (_disposed || _webView?.CoreWebView2 is null) return false;
+            if (!IsActiveLifecycle(lifecycleVersion, webView)) return false;
 
-            var core = _webView.CoreWebView2;
+            await webView.EnsureCoreWebView2Async(environment);
+            if (!IsActiveLifecycle(lifecycleVersion, webView) || webView.CoreWebView2 is null) return false;
+
+            var core = webView.CoreWebView2;
             core.SetVirtualHostNameToFolderMapping(
                 VirtualHostName,
                 _dashboardDirectory,
@@ -141,9 +185,30 @@ internal sealed class WebViewController : IDisposable
         }
         catch (Exception ex)
         {
+            if (_disposed || lifecycleVersion != _lifecycleVersion)
+            {
+                return false;
+            }
+
             HostLogger.Error("webview", "Failed to initialize WebView2.", ex);
             _onFatalFailure(HostStrings.WebViewInitFailedBody(ex.Message));
             return false;
+        }
+    }
+
+    private bool IsActiveLifecycle(int lifecycleVersion, WebView2 webView) =>
+        !_disposed
+        && lifecycleVersion == _lifecycleVersion
+        && ReferenceEquals(_webView, webView)
+        && !webView.IsDisposed;
+
+    public void SetSurfaceColor(Color color)
+    {
+        _surfaceColor = color;
+        var webView = _webView;
+        if (webView is not null && !webView.IsDisposed)
+        {
+            webView.DefaultBackgroundColor = color;
         }
     }
 
@@ -165,24 +230,34 @@ internal sealed class WebViewController : IDisposable
     {
         var webView = _webView;
         var core = webView?.CoreWebView2;
-        if (_suspended || webView is null || webView.IsDisposed || core is null) return;
+        if (_disposed || webView is null || webView.IsDisposed || core is null) return;
+
+        // Always set Visible = false unconditionally before the parent form hides so
+        // WebView2 propagates CoreWebView2Controller.IsVisible = false and document.hidden = true.
+        webView.Visible = false;
+        if (_suspended) return;
 
         var version = ++_suspendVersion;
-        if (webView.Visible)
-        {
-            webView.Visible = false;
-        }
+        var lifecycleVersion = _lifecycleVersion;
 
         try
         {
+            await Task.Delay(SuspendVisibilitySettleDelayMs);
+            if (!IsActiveLifecycle(lifecycleVersion, webView) || version != _suspendVersion)
+            {
+                return;
+            }
+
             var suspended = await core.TrySuspendAsync();
-            if (version != _suspendVersion || _disposed)
+            if (!IsActiveLifecycle(lifecycleVersion, webView))
+            {
+                return;
+            }
+
+            if (version != _suspendVersion)
             {
                 if (suspended) core.Resume();
-                if (!_disposed && !webView.IsDisposed && !webView.Visible)
-                {
-                    webView.Visible = true;
-                }
+                webView.Visible = true;
                 return;
             }
 
@@ -191,7 +266,11 @@ internal sealed class WebViewController : IDisposable
         }
         catch (Exception ex)
         {
-            _suspended = false;
+            if (IsActiveLifecycle(lifecycleVersion, webView) && version == _suspendVersion)
+            {
+                _suspended = false;
+            }
+
             HostLogger.Diagnostic("webview", $"WebView2 TrySuspendAsync failed: {ex.Message}");
         }
     }
@@ -200,12 +279,12 @@ internal sealed class WebViewController : IDisposable
     {
         _suspendVersion++;
         var webView = _webView;
-        if (webView is not null && !webView.IsDisposed && !webView.Visible)
-        {
-            webView.Visible = true;
-        }
+        if (webView is null || webView.IsDisposed) return;
 
-        var core = webView?.CoreWebView2;
+        webView.Visible = true;
+        webView.BringToFront();
+
+        var core = webView.CoreWebView2;
         if (core is null || !_suspended) return;
 
         try
@@ -220,6 +299,12 @@ internal sealed class WebViewController : IDisposable
         {
             _suspended = false;
         }
+    }
+
+    public void Release(string? reason = null)
+    {
+        if (_disposed) return;
+        ReleaseCore(reason);
     }
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
@@ -369,18 +454,50 @@ internal sealed class WebViewController : IDisposable
         }
     }
 
+    private void ReleaseCore(string? reason)
+    {
+        _lifecycleVersion++;
+        _suspendVersion++;
+        _suspended = false;
+
+        var webView = _webView;
+        _webView = null;
+        if (webView is null) return;
+
+        try
+        {
+            var core = webView.IsDisposed ? null : webView.CoreWebView2;
+            if (core is not null)
+            {
+                core.ContextMenuRequested -= OnContextMenuRequested;
+                core.NavigationStarting -= OnNavigationStarting;
+                core.NavigationCompleted -= OnNavigationCompleted;
+                core.NewWindowRequested -= OnNewWindowRequested;
+                core.WebMessageReceived -= OnWebMessageReceived;
+            }
+        }
+        catch (Exception ex)
+        {
+            HostLogger.Diagnostic("webview", $"Detaching WebView2 handlers during release skipped: {ex.Message}");
+        }
+
+        if (!_hostContainer.IsDisposed)
+        {
+            _hostContainer.Controls.Remove(webView);
+        }
+
+        webView.Dispose();
+
+        if (!string.IsNullOrWhiteSpace(reason))
+        {
+            HostLogger.Info("webview", $"Released WebView2 instance ({reason}).");
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _suspendVersion++;
-
-        var webView = _webView;
-        _webView = null;
-        if (webView is not null)
-        {
-            _hostContainer.Controls.Remove(webView);
-            webView.Dispose();
-        }
+        ReleaseCore(reason: null);
     }
 }

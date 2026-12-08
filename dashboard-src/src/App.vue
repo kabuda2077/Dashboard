@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import './assembly/session'
 import './store/conn-history'
-import { computed, onMounted, onUnmounted, ref, type Ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, type Ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterView } from 'vue-router'
+import { RouterView, useRouter } from 'vue-router'
 import ConfirmDialogHost from './components/common/ConfirmDialogHost.vue'
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useKeyboard } from './composables/use-keyboard'
@@ -12,6 +12,7 @@ import {
   hostBridgeReady,
   hostState,
   initHostBridge,
+  postWindowCommand,
   syncHostLanguage,
   syncHostTheme,
 } from './desktop/hostBridge'
@@ -87,11 +88,36 @@ watch(language, (next) => {
 })
 
 let detachWindowChrome: (() => void) | undefined
+const router = useRouter()
+
+const waitForInitialHostState = (timeoutMs = 400): Promise<void> => {
+  if (hostBridgeReady.value) return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      stop()
+      resolve()
+    }, timeoutMs)
+    const stop = watch(hostBridgeReady, (ready) => {
+      if (!ready) return
+      clearTimeout(timer)
+      stop()
+      resolve()
+    })
+  })
+}
+
+const notifyWindowReady = async () => {
+  await router.isReady()
+  await waitForInitialHostState()
+  await nextTick()
+  postWindowCommand('windowReady')
+}
 
 onMounted(() => {
   initHostBridge()
   warmupProxyIconCache()
   detachWindowChrome = attachDesktopWindowChrome()
+  void notifyWindowReady()
 })
 
 onUnmounted(() => {

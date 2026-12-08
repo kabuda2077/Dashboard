@@ -96,12 +96,13 @@ public sealed class HostBoundaryTests
     }
 
     [Theory]
-    [InlineData("http://dashboard.app.invalid/", true)]
-    [InlineData("http://dashboard.app.invalid/index.html", true)]
-    [InlineData("http://dashboard.app.invalid/index.html#/core", true)]
-    [InlineData("https://dashboard.app.invalid/index.html", false)]
-    [InlineData("http://dashboard.app.invalid:8080/index.html", false)]
-    [InlineData("http://dashboard.app.invalid/other.html", false)]
+    [InlineData("http://dashboard.localhost/", true)]
+    [InlineData("http://dashboard.localhost/index.html", true)]
+    [InlineData("http://dashboard.localhost/index.html#/core", true)]
+    [InlineData("https://dashboard.localhost/index.html", false)]
+    [InlineData("http://dashboard.localhost:8080/index.html", false)]
+    [InlineData("http://dashboard.localhost/other.html", false)]
+    [InlineData("http://dashboard.app.invalid/index.html", false)]
     [InlineData("http://evil.example/index.html", false)]
     [InlineData("file:///C:/index.html", false)]
     [InlineData("", false)]
@@ -115,7 +116,7 @@ public sealed class HostBoundaryTests
     {
         Assert.True(WebViewController.TryGetExternalHttpUri("https://github.com/kabuda2077/Dashboard", out var ext));
         Assert.Equal("https://github.com/kabuda2077/Dashboard", ext?.AbsoluteUri);
-        Assert.False(WebViewController.TryGetExternalHttpUri("http://dashboard.app.invalid/index.html", out _));
+        Assert.False(WebViewController.TryGetExternalHttpUri("http://dashboard.localhost/index.html", out _));
         Assert.False(WebViewController.TryGetExternalHttpUri("https://user:pass@github.com/", out _));
         Assert.False(WebViewController.TryGetExternalHttpUri("javascript:alert(1)", out _));
         Assert.False(WebViewController.TryGetExternalHttpUri("file:///C:/Windows/win.ini", out _));
@@ -788,9 +789,9 @@ public sealed class HostBoundaryTests
             http,
             clock))
         {
-            Assert.False(IconCacheService.TryParseCacheableUrl("http://icons.dashboard.app.invalid/x.png", out _, out _));
+            Assert.False(IconCacheService.TryParseCacheableUrl("http://icons.dashboard.localhost/x.png", out _, out _));
             Assert.False(IconCacheService.TryParseCacheableUrl("https://user:pass@example.com/x.png", out _, out _));
-            Assert.False(WebViewController.TryGetExternalHttpUri("http://icons.dashboard.app.invalid/x.png", out _));
+            Assert.False(WebViewController.TryGetExternalHttpUri("http://icons.dashboard.localhost/x.png", out _));
 
             var initial = service.QueueEnsureCached([pngUrl, svgUrl, htmlUrl, oversizedUrl, "data:image/svg+xml,<svg/>"]);
             Assert.Empty(initial.Icons);
