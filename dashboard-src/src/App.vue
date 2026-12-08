@@ -88,7 +88,33 @@ watch(language, (next) => {
 })
 
 let detachWindowChrome: (() => void) | undefined
+let detachRevealListener: (() => void) | undefined
+let revealFallbackTimer: ReturnType<typeof setTimeout> | undefined
 const router = useRouter()
+
+type RevealStage = 'waiting' | 'revealing' | 'shown'
+const revealStage = ref<RevealStage>(
+  typeof document !== 'undefined' && document.visibilityState === 'hidden'
+    ? 'waiting'
+    : 'revealing',
+)
+
+const finishReveal = () => {
+  if (revealFallbackTimer !== undefined) {
+    clearTimeout(revealFallbackTimer)
+    revealFallbackTimer = undefined
+  }
+  revealStage.value = 'shown'
+}
+
+const beginReveal = () => {
+  if (revealStage.value === 'shown') return
+  revealStage.value = 'revealing'
+  if (revealFallbackTimer !== undefined) {
+    clearTimeout(revealFallbackTimer)
+  }
+  revealFallbackTimer = setTimeout(finishReveal, 260)
+}
 
 const waitForInitialHostState = (timeoutMs = 400): Promise<void> => {
   if (hostBridgeReady.value) return Promise.resolve()
@@ -117,12 +143,32 @@ onMounted(() => {
   initHostBridge()
   warmupProxyIconCache()
   detachWindowChrome = attachDesktopWindowChrome()
+
+  if (revealStage.value === 'waiting' && typeof document !== 'undefined') {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      document.removeEventListener('visibilitychange', onVisible)
+      detachRevealListener = undefined
+      beginReveal()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    detachRevealListener = () => document.removeEventListener('visibilitychange', onVisible)
+  } else {
+    beginReveal()
+  }
+
   void notifyWindowReady()
 })
 
 onUnmounted(() => {
   detachWindowChrome?.()
   detachWindowChrome = undefined
+  detachRevealListener?.()
+  detachRevealListener = undefined
+  if (revealFallbackTimer !== undefined) {
+    clearTimeout(revealFallbackTimer)
+    revealFallbackTimer = undefined
+  }
 })
 
 useAppearanceVars()
@@ -136,8 +182,11 @@ useKeyboard()
       'bg-base-100 relative h-screen w-screen overflow-hidden',
       fontClassName,
       backgroundImage && 'custom-background bg-cover bg-center',
+      revealStage === 'waiting' && 'desktop-app-waiting',
+      revealStage === 'revealing' && 'desktop-app-revealing',
     ]"
     :style="[backgroundImage]"
+    @animationend.self="finishReveal"
   >
     <RouterView />
     <WindowControls />

@@ -194,39 +194,39 @@ public sealed class ShellSystemTests
     public void TrayMenuMetricsComputeCompactFittedSizeAndRenderLightAndDark()
     {
         var metrics96 = WindowLayoutHelper.CalculateTrayMenuMetrics(96);
-        Assert.Equal(106, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 48));
-        Assert.InRange(WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 92), 140, 160);
+        // 4px * 2 + 11px + 48px + 28px = 95px -> clamped to MinMenuWidth (96px)
+        Assert.Equal(96, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 48));
+        // 4px * 2 + 11px + 92px + 28px = 139px
+        Assert.Equal(139, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 92));
         Assert.Equal(220, WindowLayoutHelper.CalculateTrayMenuWidth(metrics96, 400));
 
-        // 4 items (28px each) + 2 inter-item gaps (2px each) + 1 separator (7px) + vertical padding (6px * 2) = 135px
-        Assert.Equal(135, WindowLayoutHelper.CalculateTrayMenuHeight(metrics96, [false, false, false, true, false]));
+        // 4 items (26px each) + 2 inter-item gaps (1px each) + 1 separator (7px) + vertical padding (4px * 2) = 121px
+        Assert.Equal(121, WindowLayoutHelper.CalculateTrayMenuHeight(metrics96, [false, false, false, true, false]));
 
         var items = new TrayMenuItem[]
         {
-            new("显示窗口", Icon: TrayMenuIcon.ShowWindow),
-            new("重启内核", Icon: TrayMenuIcon.Restart),
-            new("停止内核", Icon: TrayMenuIcon.Stop, IsDanger: true),
+            new("显示窗口"),
+            new("重启内核"),
+            new("停止内核", IsDanger: true),
             TrayMenuItem.Separator(),
-            new("退出", Icon: TrayMenuIcon.Exit, IsDanger: true)
+            new("退出", IsDanger: true)
         };
 
         using var lightMenu = new TrayMenuForm(items, darkTheme: false);
         using var darkMenu = new TrayMenuForm(items, darkTheme: true);
-        Assert.Equal(lightMenu.CardSize, darkMenu.CardSize);
         Assert.Equal(lightMenu.Size, darkMenu.Size);
-        var expectedMaxCardWidth = WindowLayoutHelper.ScalePixels(125, lightMenu.DeviceDpi);
+        var expectedMaxWidth = WindowLayoutHelper.ScalePixels(115, lightMenu.DeviceDpi);
         Assert.True(
-            lightMenu.CardSize.Width <= expectedMaxCardWidth,
-            $"Expected compact tray card width <= {expectedMaxCardWidth}, got {lightMenu.CardSize.Width} at {lightMenu.DeviceDpi} DPI");
+            lightMenu.Width <= expectedMaxWidth,
+            $"Expected compact tray menu width <= {expectedMaxWidth}, got {lightMenu.Width} at {lightMenu.DeviceDpi} DPI");
 
         using var lightBmp = lightMenu.RenderPreviewBitmap(hoverIndex: 0);
         using var darkBmp = darkMenu.RenderPreviewBitmap(hoverIndex: 2);
-        var card = lightMenu.CardBounds;
 
-        // Card interior uses the theme background, outer corners stay soft/transparent for layered shadow
-        Assert.Equal(Color.FromArgb(255, 255, 255, 255), lightBmp.GetPixel(card.Left + card.Width / 2, card.Top + 2));
-        Assert.Equal(Color.FromArgb(255, 35, 35, 39), darkBmp.GetPixel(card.Left + card.Width / 2, card.Top + 2));
-        Assert.Equal(0, lightBmp.GetPixel(0, 0).A);
-        Assert.InRange(lightBmp.GetPixel(card.Left + card.Width / 2, card.Bottom + 2).A, 4, 40);
+        // Background interior and 1px fallback border match light/dark palettes cleanly
+        Assert.Equal(Color.FromArgb(255, 251, 251, 252), lightBmp.GetPixel(lightBmp.Width / 2, 2));
+        Assert.Equal(Color.FromArgb(255, 31, 31, 35), darkBmp.GetPixel(darkBmp.Width / 2, 2));
+        Assert.Equal(Color.FromArgb(255, 226, 226, 230), lightBmp.GetPixel(lightBmp.Width / 2, 0));
+        Assert.Equal(Color.FromArgb(255, 51, 51, 57), darkBmp.GetPixel(darkBmp.Width / 2, 0));
     }
 }

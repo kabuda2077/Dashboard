@@ -108,13 +108,13 @@ internal sealed class TrayController : IDisposable
 
         var items = new TrayMenuItem[]
         {
-            new(HostStrings.TrayShowWindow, _onShowWindow, Icon: TrayMenuIcon.ShowWindow),
-            new(HostStrings.TrayRestartCore, () => _ = _onRestartCore(), Enabled: _coreRunning, Icon: TrayMenuIcon.Restart),
+            new(HostStrings.TrayShowWindow, _onShowWindow),
+            new(HostStrings.TrayRestartCore, () => _ = _onRestartCore(), Enabled: _coreRunning),
             _coreRunning
-                ? new(HostStrings.TrayStopCore, () => _ = _onStopCore(), Icon: TrayMenuIcon.Stop, IsDanger: true)
-                : new(HostStrings.TrayStartCore, () => _ = _onStartCore(), Icon: TrayMenuIcon.Start),
+                ? new(HostStrings.TrayStopCore, () => _ = _onStopCore(), IsDanger: true)
+                : new(HostStrings.TrayStartCore, () => _ = _onStartCore()),
             TrayMenuItem.Separator(),
-            new(HostStrings.TrayExit, _onExit, Icon: TrayMenuIcon.Exit, IsDanger: true)
+            new(HostStrings.TrayExit, _onExit, IsDanger: true)
         };
 
         var darkMenu = ResolveMenuDarkTheme();

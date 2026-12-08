@@ -386,11 +386,10 @@ internal sealed partial class MainForm : Form
             // Show the window immediately with the native splash overlay so tray clicks feel instantaneous.
             _splashOverlay.ShowOverlay();
             RevealWindow();
-            _splashOverlay.Update();
             Activate();
             BringToFront();
 
-            // Let the first splash frame reach the compositor before starting synchronous WebView2 handle setup.
+            // Let the window open and paint its splash frame before starting synchronous WebView2 handle setup.
             await Task.Yield();
             await InitializeWebViewWithSplashAsync();
         });
@@ -463,6 +462,7 @@ internal sealed partial class MainForm : Form
 
     private void RevealWindow()
     {
+        if (IsHandleCreated) ApplyWindowChrome();
         if (!Visible) Show();
         ApplyPendingMaximize();
         if (WindowState == FormWindowState.Minimized)
@@ -471,8 +471,6 @@ internal sealed partial class MainForm : Form
                 ? FormWindowState.Maximized
                 : FormWindowState.Normal;
         }
-
-        ApplyWindowChrome();
     }
 
     private void SignalWindowReady()
