@@ -9,6 +9,10 @@ const props = defineProps<{
   phase: number | null
 }>()
 
+const emit = defineEmits<{
+  revealed: []
+}>()
+
 const appIconSrc = __APP_ICON_DATA_URI__
 
 const pillStyle = computed(() =>
@@ -18,6 +22,11 @@ const pillStyle = computed(() =>
         animationDelay: `-${(props.phase * 1.25).toFixed(3)}s`,
       },
 )
+
+const onAnimationEnd = (event: AnimationEvent) => {
+  if (props.stage !== 'revealing' || event.target !== event.currentTarget) return
+  emit('revealed')
+}
 </script>
 
 <template>
@@ -29,6 +38,7 @@ const pillStyle = computed(() =>
       stage === 'revealing' && 'is-leaving',
     ]"
     aria-hidden="true"
+    @animationend="onAnimationEnd"
   >
     <div class="desktop-boot-splash__stack">
       <img

@@ -96,23 +96,21 @@ watch(language, (next) => {
 
 let detachWindowChrome: (() => void) | undefined
 let detachRevealHandlers: (() => void) | undefined
-let paintRafA: number | undefined
-let paintRafB: number | undefined
+let paintRafId: number | undefined
 let revealFallbackTimer: ReturnType<typeof setTimeout> | undefined
 const router = useRouter()
+
+// Ensure WebView2 DirectComposition commits the rasterized splash frame even on 144Hz–360Hz displays.
+const MIN_PAINT_SETTLE_MS = 64
 
 type RevealStage = 'waiting' | 'revealing' | 'shown'
 const revealStage = ref<RevealStage>('waiting')
 const splashPhase = ref<number | null>(null)
 
 const clearRevealTimers = () => {
-  if (paintRafA !== undefined) {
-    cancelAnimationFrame(paintRafA)
-    paintRafA = undefined
-  }
-  if (paintRafB !== undefined) {
-    cancelAnimationFrame(paintRafB)
-    paintRafB = undefined
+  if (paintRafId !== undefined) {
+    cancelAnimationFrame(paintRafId)
+    paintRafId = undefined
   }
   if (revealFallbackTimer !== undefined) {
     clearTimeout(revealFallbackTimer)
@@ -133,24 +131,30 @@ const beginReveal = () => {
     return
   }
   revealStage.value = 'revealing'
-  revealFallbackTimer = setTimeout(finishReveal, 240)
+  revealFallbackTimer = setTimeout(finishReveal, 450)
 }
 
 const prepareRevealPaint = (phase?: number) => {
-  const receivedAt = performance.now()
-  if (paintRafA !== undefined) cancelAnimationFrame(paintRafA)
-  if (paintRafB !== undefined) cancelAnimationFrame(paintRafB)
-  paintRafA = requestAnimationFrame(() => {
-    paintRafA = undefined
-    if (typeof phase === 'number' && Number.isFinite(phase)) {
-      const elapsedCycles = (performance.now() - receivedAt) / 1250
-      splashPhase.value = (((phase + elapsedCycles) % 1) + 1) % 1
-    }
-    paintRafB = requestAnimationFrame(() => {
-      paintRafB = undefined
+  const startedAt = performance.now()
+  if (paintRafId !== undefined) {
+    cancelAnimationFrame(paintRafId)
+    paintRafId = undefined
+  }
+  if (typeof phase === 'number' && Number.isFinite(phase)) {
+    splashPhase.value = ((phase % 1) + 1) % 1
+  }
+
+  let frames = 0
+  const waitForPresentedFrame = () => {
+    frames += 1
+    if (frames >= 2 && performance.now() - startedAt >= MIN_PAINT_SETTLE_MS) {
+      paintRafId = undefined
       postWindowCommand('paintReady')
-    })
-  })
+      return
+    }
+    paintRafId = requestAnimationFrame(waitForPresentedFrame)
+  }
+  paintRafId = requestAnimationFrame(waitForPresentedFrame)
 }
 
 const waitForInitialHostState = (timeoutMs = 400): Promise<void> => {
@@ -213,7 +217,7 @@ useKeyboard()
       fontClassName,
       backgroundImage && 'custom-background bg-cover bg-center',
       revealStage === 'waiting' && 'desktop-app-waiting',
-      revealStage === 'revealing' && 'desktop-app-revealing',
+      revealStage === 'waiting' && (resolvedDark ? 'is-splash-dark' : 'is-splash-light'),
     ]"
     :style="[backgroundImage]"
   >
@@ -225,6 +229,7 @@ useKeyboard()
       :stage="revealStage"
       :dark="resolvedDark"
       :phase="splashPhase"
+      @revealed="finishReveal"
     />
     <div
       ref="toast"
