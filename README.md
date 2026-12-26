@@ -1,6 +1,6 @@
 # Dashboard
 
-[简体中文](README.md) | [English](README.en.md)
+[简体中文](README.md) | [English](README.en.md) | [官网](https://kabuda2077.github.io/Dashboard/)
 
 **面向 Windows 的 mihomo / sing-box 桌面管理面板**。沿用已有的核心程序和配置文件，在桌面窗口中启停和切换核心、诊断网络、选择节点并查看实时流量。
 

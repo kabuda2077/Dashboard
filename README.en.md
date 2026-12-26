@@ -1,6 +1,6 @@
 # Dashboard
 
-[简体中文](README.md) | [English](README.en.md)
+[简体中文](README.md) | [English](README.en.md) | [Website](https://kabuda2077.github.io/Dashboard/)
 
 **A Windows desktop manager for mihomo and sing-box.** Use your existing core executables and configuration files to start, stop, and switch cores, run network diagnostics, select proxies, and monitor live traffic.
 

@@ -1,0 +1,63 @@
+name: Deploy website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - website/**
+      - .github/workflows/pages.yml
+  release:
+    types: [published, released, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: website
+      - name: Set Windows download from the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          python3 - "$RUNNER_TEMP/release.json" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+
+          release = json.loads(Path(sys.argv[1]).read_text())
+          version = release["tag_name"]
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit(f"Unexpected release tag: {version}")
+          name = f"Dashboard-{version}-win-x64.zip"
+          asset = next((a for a in release["assets"] if a["name"] == name), None)
+          if not asset or asset["state"] != "uploaded" or not asset["size"]:
+              raise SystemExit(f"Missing release asset: {name}")
+
+          page = Path("website/index.html")
+          html = page.read_text()
+          attrs = f'data-version="{version}" data-zip-bytes="{asset["size"]}"'
+          page.write_text(html.replace("<html ", f"<html {attrs} ", 1))
+          print(f'{name} ({asset["size"]} bytes)')
+          PY
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: website
+      - uses: actions/deploy-pages@v5
+        id: deployment
