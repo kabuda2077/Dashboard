@@ -48,3 +48,7 @@ Switching proxies or modes in the panel only affects the running core. Dashboard
 Dashboard uses the [MIT License](LICENSE). The proxy panel is based on [zashboard](https://github.com/Zephyruso/zashboard) ([MIT © 2024 Zephyruso](dashboard-src/LICENSE)). Since v3.2.8, releases include the full upstream license in `resources/dashboard/THIRD_PARTY_NOTICES.md`.
 
 Dashboard does not provide proxy servers, nodes, subscriptions, or network access. Follow the laws that apply where you use it.
+
+## Community
+
+[LINUX DO](https://linux.do)
