@@ -45,6 +45,4 @@ Dashboard 直接用所选配置文件启动核心，不会用界面默认值覆�
 
 ## 许可与使用说明
 
-Dashboard 采用 [MIT 许可](LICENSE)。代理面板基于 [zashboard](https://github.com/Zephyruso/zashboard)（[MIT © 2024 Zephyruso](dashboard-src/LICENSE)）。自 v3.2.8 起，发行包在 `resources/dashboard/THIRD_PARTY_NOTICES.md` 中附有上游许可全文。
-
-Dashboard 不提供代理服务器、节点、订阅或网络接入服务。请遵守所在国家或地区的法律法规。
+Dashboard 采用 [MIT 许可](LICENSE)。代理面板基于 [zashboard](https://github.com/Zephyruso/zashboard)（[MIT © 2024 Zephyruso](dashboard-src/LICENSE)）。
