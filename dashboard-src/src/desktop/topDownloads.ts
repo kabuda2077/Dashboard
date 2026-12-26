@@ -23,9 +23,13 @@ export const selectTopDownloads = (
     }
   }
 
+  const topIds = new Set(top.map((item) => item.id))
+  const filler = previous.filter((item) => !topIds.has(item.id))
+  let fillerIndex = 0
+
   return Array.from({ length: 4 }, (_, index) => {
     if (top[index]) return { ...top[index] }
-    const old = previous[index]
+    const old = filler[fillerIndex++]
     return old ? { ...(retained.get(old.id) ?? old), downloadSpeed: 0 } : undefined
   }).filter((item): item is Connection => !!item)
 }

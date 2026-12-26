@@ -523,6 +523,93 @@ internal sealed partial class CoreManager
         }
     }
 
+    public void ScheduleAppUpdateCheck()
+    {
+        _ = CheckAppUpdateAsync(manual: false);
+    }
+
+    public async Task<(bool Ok, string? ErrorCode, string? Detail)> CheckAppUpdateAsync(
+        bool manual,
+        CancellationToken ct = default)
+    {
+        var entered = false;
+        lock (_stateLock)
+        {
+            if (_disposed)
+            {
+                return (false, "closing", null);
+            }
+
+            if (_appUpdateCheckInFlight)
+            {
+                return manual ? (false, "busy", null) : (true, "update_check_skipped", null);
+            }
+
+            if (!manual
+                && _lastAppUpdateCheckUtc is { } lastCheck
+                && DateTimeOffset.UtcNow - lastCheck < AutoUpdateCheckCooldown)
+            {
+                return (true, "update_check_skipped", null);
+            }
+
+            _appUpdateCheckInFlight = true;
+            entered = true;
+        }
+
+        if (manual)
+        {
+            RaiseStateChanged();
+        }
+
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, ct);
+            var result = await CoreUpdateChecker.CheckAppReleaseAsync(
+                _releaseHttpClient,
+                _appVersionOverride,
+                linked.Token).ConfigureAwait(false);
+
+            lock (_stateLock)
+            {
+                if (!_disposed)
+                {
+                    _appUpdateAvailable = result.UpdateAvailable;
+                    _latestAppVersion = result.UpdateAvailable ? result.LatestVersion : "";
+                    _appReleaseUrl = result.ReleaseUrl;
+                    _lastAppUpdateCheckUtc = DateTimeOffset.UtcNow;
+                }
+            }
+
+            HostLogger.Info(
+                "upgrade",
+                $"App update check completed (manual={manual}, current={result.CurrentVersion}, latest={result.LatestVersion}, available={result.UpdateAvailable}).");
+            return result.UpdateAvailable
+                ? (true, "update_available", result.LatestVersion)
+                : (true, "app_already_latest", result.CurrentVersion);
+        }
+        catch (OperationCanceledException)
+        {
+            return manual ? (false, "update_check_failed", "Cancelled") : (true, "update_check_skipped", null);
+        }
+        catch (Exception ex)
+        {
+            HostLogger.Diagnostic("upgrade", $"App update check failed (manual={manual}): {ex.Message}");
+            return manual ? (false, "update_check_failed", ex.Message) : (true, "update_check_skipped", null);
+        }
+        finally
+        {
+            if (entered)
+            {
+                lock (_stateLock)
+                {
+                    _appUpdateCheckInFlight = false;
+                }
+
+                RaiseStateChanged();
+            }
+        }
+    }
+
     private static string ComputeExeMetadataKey(CoreKind kind, string exePath)
     {
         if (string.IsNullOrWhiteSpace(exePath)) return "";

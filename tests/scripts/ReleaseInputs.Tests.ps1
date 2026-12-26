@@ -22,6 +22,7 @@ try {
     Put '.gitignore' ".tmp/`nartifacts/`nresources/dashboard/`n"
     Put 'Dashboard.csproj' '<Project><PropertyGroup><Version>3.0.0</Version></PropertyGroup></Project>'
     Put 'dashboard-src/src/Page.vue' 'original source'
+    Copy-Item (Join-Path $repository 'dashboard-src/LICENSE') (Join-Path $fixture 'dashboard-src/LICENSE')
     Put 'dashboard-src/public/favicon.ico' 'tracked icon source'
     Put 'resources/app.ico' 'tracked app icon'
     Put 'resources/tray.ico' 'tracked tray icon'
@@ -51,6 +52,7 @@ function Publish-Dashboard {
     [IO.File]::WriteAllText((Join-Path $output 'Dashboard.exe'), 'fixture executable')
     [IO.File]::WriteAllText((Join-Path $output 'resources/dashboard/index.html'), '<script src="./assets/app.js"></script>')
     [IO.File]::WriteAllText((Join-Path $output 'resources/dashboard/assets/app.js'), 'fixture UI')
+    Copy-Item (Join-Path $script:RepositoryRoot 'dashboard-src/LICENSE') (Join-Path $output 'resources/dashboard/THIRD_PARTY_NOTICES.md')
     if ($script:Stage -eq 'publish') { Remove-Item (Join-Path $script:RepositoryRoot 'dashboard-src/src/Page.vue') }
     return $output
 }

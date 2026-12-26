@@ -172,7 +172,10 @@ internal sealed partial class MainForm : Form
                     ApplyThemeSurface(isDark);
                 }),
                 SetAutoStart = SetAutoStartAsync,
-                RelaunchElevated = startCore => RelaunchElevatedAsync(startCore, startMinimized: IsHiddenOrMinimized())
+                RelaunchElevated = (startCore, targetCore) => RelaunchElevatedAsync(
+                    startCore,
+                    startMinimized: IsHiddenOrMinimized(),
+                    targetCore: targetCore)
             },
             _iconCache);
 
@@ -184,7 +187,7 @@ internal sealed partial class MainForm : Form
             {
                 HideFailurePanel();
                 _bridge.PushIconCacheSnapshot();
-                _bridge.PushState();
+                _bridge.PushState(includeLogs: true);
                 WebViewReadyForTest?.Invoke(this, EventArgs.Empty);
             }),
             message => RunOnUi(() =>
@@ -296,20 +299,12 @@ internal sealed partial class MainForm : Form
     {
         base.OnResize(e);
         if (_webView is null || _bridge is null) return;
-        ApplyWindowChrome();
         if (_hiddenToTray || !Visible) return;
-        if (WindowState == FormWindowState.Minimized)
-        {
-            _ = _webView.SuspendAsync();
-            return;
-        }
+        if (WindowState == FormWindowState.Minimized) return;
 
+        ApplyWindowChrome();
         _trayReleaseTimer.Stop();
         RememberRestoreState();
-        if (!_splashInitInFlight)
-        {
-            _webView.Resume();
-        }
         _bridge.PushWindowState(WindowState == FormWindowState.Maximized);
     }
 
@@ -375,12 +370,12 @@ internal sealed partial class MainForm : Form
             if (_webView.IsInitialized && !_splashInitInFlight)
             {
                 _splashOverlay.HideOverlay();
+                _webView.EnsureVisible();
                 RevealWindow();
-                _webView.Resume();
                 Activate();
                 BringToFront();
                 _bridge.PushRevealApp();
-                _bridge.PushState();
+                _bridge.PushState(includeLogs: true);
                 return;
             }
 
@@ -416,7 +411,6 @@ internal sealed partial class MainForm : Form
                 _splashOverlay.HideOverlay();
                 if (_hiddenToTray && !_exiting && _webView.IsInitialized)
                 {
-                    _ = _webView.SuspendAsync();
                     ScheduleTrayWebViewRelease();
                 }
 
@@ -444,7 +438,6 @@ internal sealed partial class MainForm : Form
                 _splashOverlay.HideOverlay();
                 if (_hiddenToTray && !_exiting && _webView.IsInitialized)
                 {
-                    _ = _webView.SuspendAsync();
                     ScheduleTrayWebViewRelease();
                 }
 
@@ -454,7 +447,7 @@ internal sealed partial class MainForm : Form
             var paintReadyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _paintReadyTcs = paintReadyTcs;
             _webView.PrepareVisibleForReveal();
-            _bridge.PushPrepareReveal(_splashOverlay.CurrentPhase);
+            _bridge.PushPrepareReveal();
 
             using (var paintTimeoutCts = new CancellationTokenSource(PaintReadyTimeout))
             {
@@ -470,17 +463,16 @@ internal sealed partial class MainForm : Form
                 _splashOverlay.HideOverlay();
                 if (_hiddenToTray && !_exiting && _webView.IsInitialized)
                 {
-                    _ = _webView.SuspendAsync();
                     ScheduleTrayWebViewRelease();
                 }
 
                 return;
             }
 
-            _webView.Resume();
+            _webView.EnsureVisible();
             _splashOverlay.HideOverlay();
             _bridge.PushRevealApp();
-            _bridge.PushState();
+            _bridge.PushState(includeLogs: true);
         }
         finally
         {
@@ -524,6 +516,7 @@ internal sealed partial class MainForm : Form
     private async Task RunStartupAsync()
     {
         _core.ScheduleMetadataRefresh();
+        _core.ScheduleAppUpdateCheck();
         var shouldStartCore = _settings.Current.StartCoreOnLaunch || _launchOptions.StartCore;
         if (shouldStartCore && _core.RequiresElevationToStart() && !ElevationHandoff.IsRunningAsAdministrator())
         {
@@ -618,7 +611,10 @@ internal sealed partial class MainForm : Form
         }
     }
 
-    private async Task<(bool Ok, string? ErrorCode, string? Detail)> RelaunchElevatedAsync(bool startCore, bool startMinimized)
+    private async Task<(bool Ok, string? ErrorCode, string? Detail)> RelaunchElevatedAsync(
+        bool startCore,
+        bool startMinimized,
+        CoreKind? targetCore = null)
     {
         if (_exiting) return (false, "closing", null);
 
@@ -630,7 +626,8 @@ internal sealed partial class MainForm : Form
                 startCore,
                 startMinimized,
                 _launchOptions.DiagnosticLog,
-                _launchOptions.EnableDevTools);
+                _launchOptions.EnableDevTools,
+                targetCore is { } kind ? AppSettings.WireCoreKind(kind) : null);
 
             if (!result.Ok)
             {
@@ -721,8 +718,6 @@ internal sealed partial class MainForm : Form
         PersistWindowPlacement();
         _hiddenToTray = true;
         _splashOverlay.HideOverlay();
-        // Propagate Visible = false before hiding the parent form so WebView2 can suspend cleanly.
-        _ = _webView.SuspendAsync();
         if (Visible) Hide();
         ScheduleTrayWebViewRelease();
     }

@@ -67,11 +67,21 @@ const writeAssetManifest = (): Plugin => {
   let outDir = ''
   return {
     name: 'dashboard-asset-manifest',
+    apply: 'build',
     configResolved(config) {
       outDir = resolve(config.root, config.build.outDir)
     },
     closeBundle() {
       if (!outDir) return
+      const notices = readFileSync(
+        new URL('./public/THIRD_PARTY_NOTICES.md', import.meta.url),
+        'utf8',
+      )
+      const license = readFileSync(new URL('./LICENSE', import.meta.url), 'utf8')
+      writeFileSync(
+        join(outDir, 'THIRD_PARTY_NOTICES.md'),
+        `${notices.trimEnd()}\n\n## [zashboard](https://github.com/Zephyruso/zashboard) — MIT License\n\n${license}`,
+      )
       const files = [...collectRelativeFiles(outDir), ASSET_MANIFEST_NAME].sort()
       writeFileSync(join(outDir, ASSET_MANIFEST_NAME), `${JSON.stringify({ files }, null, 2)}\n`)
     },

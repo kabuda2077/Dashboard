@@ -65,7 +65,7 @@
     },
     {
       "path": "src/components/settings/general/ZashboardSettings.vue",
-      "reason": "替换为 Dashboard 桌面品牌与版本号展示"
+      "reason": "展示 Dashboard 版本并挂载应用更新检查入口"
     },
     {
       "path": "src/components/settings/overview/OverviewSettings.vue",

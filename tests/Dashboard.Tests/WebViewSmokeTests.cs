@@ -142,17 +142,15 @@ public sealed class WebViewSmokeTests
                         Assert.Equal("mihomo", bridgeProbe.GetProperty("state").GetProperty("activeCore").GetString());
                         Assert.Equal("stopped", bridgeProbe.GetProperty("state").GetProperty("coreStatus").GetString());
 
-                        // Verify minimizing to taskbar suspends WebView2 without releasing it after the tray delay.
+                        // Verify minimizing to taskbar keeps WebView2 initialized without releasing it after the tray delay.
                         form.WindowState = FormWindowState.Minimized;
-                        await WaitUntilAsync(() => controller.IsSuspended, TimeSpan.FromSeconds(5), "WebView2 did not suspend on minimize.");
                         await Task.Delay(trayReleaseDelay + TimeSpan.FromMilliseconds(400));
                         Assert.True(controller.IsInitialized);
-                        Assert.True(controller.IsSuspended);
 
                         form.WindowState = FormWindowState.Normal;
-                        await WaitUntilAsync(() => !controller.IsSuspended, TimeSpan.FromSeconds(5), "WebView2 did not resume after restore from minimize.");
+                        Assert.True(controller.IsInitialized);
 
-                        // Verify close-to-tray suspends cleanly, cancels release when reopened before timeout, and keeps HWND.
+                        // Verify close-to-tray cancels release when reopened before timeout and keeps HWND.
                         var handleBefore = form.Handle;
                         settings.Update(s => s with { CloseToTray = true });
 
@@ -161,13 +159,12 @@ public sealed class WebViewSmokeTests
                             """);
 
                         await WaitUntilAsync(() => !form.Visible, TimeSpan.FromSeconds(5), "MainForm did not hide to tray on windowClose.");
-                        await WaitUntilAsync(() => controller.IsSuspended, TimeSpan.FromSeconds(5), "WebView2 did not suspend on close-to-tray.");
                         Assert.False(form.Visible);
                         Assert.False(form.IsDisposed);
                         Assert.Equal(handleBefore, form.Handle);
 
                         form.ShowFromTray();
-                        await WaitUntilAsync(() => form.Visible && !controller.IsSuspended, TimeSpan.FromSeconds(5), "MainForm did not restore from tray.");
+                        await WaitUntilAsync(() => form.Visible, TimeSpan.FromSeconds(5), "MainForm did not restore from tray.");
                         Assert.True(form.Visible);
                         Assert.True(controller.IsInitialized);
                         Assert.Equal(handleBefore, form.Handle);
@@ -206,7 +203,6 @@ public sealed class WebViewSmokeTests
                             trayReleaseDelay + TimeSpan.FromSeconds(5),
                             "WebView2 was not released after tray idle timeout.");
                         Assert.False(controller.IsInitialized);
-                        Assert.False(controller.IsSuspended);
 
                         form.ShowFromTray();
                         Assert.True(form.Visible);

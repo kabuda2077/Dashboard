@@ -2,7 +2,9 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-**A lightweight Windows desktop manager and proxy dashboard for mihomo and sing-box**, built on [zashboard](https://github.com/Zephyruso/zashboard). Manage local cores, run network diagnostics, switch proxies, and monitor live traffic in one standalone desktop window without opening a browser.
+**A Windows desktop manager for mihomo and sing-box.** Use your existing core executables and configuration files to start, stop, and switch cores, run network diagnostics, select proxies, and monitor live traffic.
+
+> Dashboard is a local core management tool. Releases do not include proxy cores, nodes, or config files, and the project does not provide subscriptions or network access. Follow the laws that apply where you use it.
 
 - **Latest release**: [Releases](https://github.com/kabuda2077/Dashboard/releases)
 - **Supported cores**: `mihomo`, `sing-box` (with Clash API enabled)
@@ -64,5 +66,5 @@
 ## Development & License
 
 - See [docs/development.md](docs/development.md) for architecture boundaries, development conventions, and build commands (in Chinese).
-- See [docs/upstream.md](docs/upstream.md) for tracking and cherry-picking upstream `zashboard` changes (in Chinese).
-- Released under the [MIT License](LICENSE); upstream frontend copyright is retained in [dashboard-src/LICENSE](dashboard-src/LICENSE).
+- See [docs/upstream.md](docs/upstream.md) for the upstream sync process (in Chinese).
+- Dashboard uses the [MIT License](LICENSE). The proxy panel is based on [zashboard](https://github.com/Zephyruso/zashboard) ([MIT © 2024 Zephyruso](dashboard-src/LICENSE)). Starting with v3.2.8, release archives include the full upstream license in `resources/dashboard/THIRD_PARTY_NOTICES.md`.

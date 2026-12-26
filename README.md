@@ -2,7 +2,9 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-**面向 Windows 的 mihomo / sing-box 桌面管理面板**，基于 [zashboard](https://github.com/Zephyruso/zashboard) 构建。在一个独立桌面窗口中完成核心启停切换、网络诊断、节点选择与实时流量管理，无需再通过浏览器打开面板。
+**面向 Windows 的 mihomo / sing-box 桌面管理面板**。沿用已有的核心程序和配置文件，在桌面窗口中启停和切换核心、诊断网络、选择节点并查看实时流量。
+
+> Dashboard 是本地核心管理工具。发行包不包含代理核心、节点或配置文件，也不提供订阅和网络接入服务。请遵守所在国家或地区的法律法规。
 
 - **最新版本**：[Releases](https://github.com/kabuda2077/Dashboard/releases)
 - **支持核心**：`mihomo`、启用 Clash API 的 `sing-box`
@@ -64,5 +66,5 @@
 ## 开发与许可
 
 - 开发约定、架构边界与构建入口见 [docs/development.md](docs/development.md)。
-- 上游 `zashboard` 借鉴流程见 [docs/upstream.md](docs/upstream.md)。
-- 本项目采用 [MIT License](LICENSE)；上游前端版权保留于 [dashboard-src/LICENSE](dashboard-src/LICENSE)。
+- 上游同步流程见 [docs/upstream.md](docs/upstream.md)。
+- Dashboard 采用 [MIT 许可](LICENSE)。代理面板基于 [zashboard](https://github.com/Zephyruso/zashboard)（[MIT © 2024 Zephyruso](dashboard-src/LICENSE)）。从 v3.2.8 起，发行包在 `resources/dashboard/THIRD_PARTY_NOTICES.md` 中附有上游许可全文。

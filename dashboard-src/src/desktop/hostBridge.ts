@@ -42,6 +42,10 @@ export interface HostRuntimeState {
   latestCoreVersion: string
   coreBuildInfo: string
   coreUpgrading: boolean
+  appUpdateAvailable: boolean
+  appUpdateChecking: boolean
+  latestAppVersion: string
+  appReleaseUrl: string
   windowMaximized: boolean
   isAdministrator: boolean
   logs?: string | null
@@ -112,7 +116,6 @@ interface BridgeEnvelope {
   replace?: boolean
   chunk?: string
   maximized?: boolean
-  splashPhase?: number
 }
 
 interface WebView2Bridge {
@@ -156,6 +159,10 @@ export const hostState = reactive<HostRuntimeState & { logs: string }>({
   latestCoreVersion: '',
   coreBuildInfo: '',
   coreUpgrading: false,
+  appUpdateAvailable: false,
+  appUpdateChecking: false,
+  latestAppVersion: '',
+  appReleaseUrl: '',
   windowMaximized: false,
   isAdministrator: false,
   logs: '',
@@ -181,25 +188,19 @@ const pending = new Map<
 >()
 const iconCacheListeners = new Set<(event: HostIconCacheEvent) => void>()
 let lastIconCacheSnapshot: HostIconCacheEvent | null = null
-let prepareRevealHandler: ((splashPhase?: number) => void) | undefined
+let prepareRevealHandler: (() => void) | undefined
 let revealAppHandler: (() => void) | undefined
 let pendingPrepareReveal = false
-let pendingPrepareSplashPhase: number | undefined
 let pendingRevealApp = false
 
 export const isWebViewHost = () => Boolean(getWebView())
 
-export const onHostReveal = (handlers: {
-  onPrepare: (splashPhase?: number) => void
-  onReveal: () => void
-}) => {
+export const onHostReveal = (handlers: { onPrepare: () => void; onReveal: () => void }) => {
   prepareRevealHandler = handlers.onPrepare
   revealAppHandler = handlers.onReveal
   if (pendingPrepareReveal) {
     pendingPrepareReveal = false
-    const phase = pendingPrepareSplashPhase
-    pendingPrepareSplashPhase = undefined
-    handlers.onPrepare(phase)
+    handlers.onPrepare()
   }
   if (pendingRevealApp) {
     pendingRevealApp = false
@@ -239,6 +240,10 @@ const applyState = (next: HostRuntimeState) => {
   hostState.latestCoreVersion = next.latestCoreVersion ?? ''
   hostState.coreBuildInfo = next.coreBuildInfo ?? ''
   hostState.coreUpgrading = next.coreUpgrading === true
+  hostState.appUpdateAvailable = next.appUpdateAvailable === true
+  hostState.appUpdateChecking = next.appUpdateChecking === true
+  hostState.latestAppVersion = next.latestAppVersion ?? ''
+  hostState.appReleaseUrl = next.appReleaseUrl ?? ''
   hostState.windowMaximized = next.windowMaximized
   hostState.isAdministrator = next.isAdministrator
   if (typeof next.logs === 'string') {
@@ -286,10 +291,9 @@ const handleEnvelope = (raw: unknown) => {
 
   if (msg.type === 'prepareReveal') {
     if (prepareRevealHandler) {
-      prepareRevealHandler(msg.splashPhase)
+      prepareRevealHandler()
     } else {
       pendingPrepareReveal = true
-      pendingPrepareSplashPhase = msg.splashPhase
     }
     return
   }
@@ -422,6 +426,9 @@ export const checkManagedCoreUpdate = (manual: boolean) =>
   sendHostCommand('checkCoreUpdate', { manual }, 25_000)
 export const openCoreRelease = () => sendHostCommand('openCoreRelease')
 export const openCoreRepository = () => sendHostCommand('openCoreRepository')
+export const checkAppUpdate = (manual: boolean) =>
+  sendHostCommand('checkAppUpdate', { manual }, 25_000)
+export const openAppRelease = () => sendHostCommand('openAppRelease')
 export const relaunchElevated = () => sendHostCommand('relaunchElevated', {}, 45_000)
 export const clearManagedCoreLogs = async () => {
   hostState.logs = ''

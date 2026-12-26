@@ -33,7 +33,11 @@ internal sealed record CoreRuntimeSnapshot(
     bool CoreUpdateChecking,
     string LatestCoreVersion,
     string CoreBuildInfo,
-    bool CoreUpgrading);
+    bool CoreUpgrading,
+    bool AppUpdateAvailable,
+    bool AppUpdateChecking,
+    string LatestAppVersion,
+    string AppReleaseUrl);
 
 internal sealed partial class CoreManager : IDisposable
 {
@@ -61,7 +65,8 @@ internal sealed partial class CoreManager : IDisposable
     private readonly Queue<string> _logBuffer = new(MaxLogLines);
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly HttpClient _httpClient;
-    private readonly HttpClient _releaseHttpClient = CoreUpdateChecker.CreateReleaseHttpClient();
+    private readonly HttpClient _releaseHttpClient;
+    private readonly string? _appVersionOverride;
 
     private Process? _process;
     private CoreProcessJob? _job;
@@ -84,6 +89,11 @@ internal sealed partial class CoreManager : IDisposable
     private DateTimeOffset? _lastUpdateCheckUtc;
     private bool _metadataRefreshInFlight;
     private bool _updateCheckInFlight;
+    private bool _appUpdateAvailable;
+    private bool _appUpdateCheckInFlight;
+    private string _latestAppVersion = "";
+    private string _appReleaseUrl = CoreUpdateChecker.DashboardReleasesUrl;
+    private DateTimeOffset? _lastAppUpdateCheckUtc;
     private bool _disposed;
 
     public CoreManager(
@@ -92,13 +102,17 @@ internal sealed partial class CoreManager : IDisposable
         Func<string, CoreKind, CancellationToken, Task<string>>? readCoreVersion = null,
         HttpMessageHandler? apiHttpHandler = null,
         Func<HttpClient, string, string, CancellationToken, Task<MihomoUpgradeResult>>? invokeMihomoUpgrade = null,
-        Func<CoreProcessJob?, string, int, CancellationToken, Task<Process?>>? waitForRestartedCore = null)
+        Func<CoreProcessJob?, string, int, CancellationToken, Task<Process?>>? waitForRestartedCore = null,
+        HttpMessageHandler? releaseHttpHandler = null,
+        string? appVersionOverride = null)
     {
         _settings = settings;
         _isAdministrator = isAdministrator ?? Shell.ElevationHandoff.IsRunningAsAdministrator;
         _readCoreVersion = readCoreVersion ?? CoreVersionReader.ReadAsync;
         _invokeMihomoUpgrade = invokeMihomoUpgrade ?? MihomoUpgradeClient.UpgradeAsync;
         _waitForRestartedCore = waitForRestartedCore ?? WaitForRestartedCoreAsync;
+        _appVersionOverride = appVersionOverride;
+        _releaseHttpClient = CoreUpdateChecker.CreateReleaseHttpClient(releaseHttpHandler);
         _httpClient = new HttpClient(apiHttpHandler ?? new SocketsHttpHandler
         {
             UseProxy = false,
@@ -233,7 +247,11 @@ internal sealed partial class CoreManager : IDisposable
                 _updateCheckInFlight,
                 metadataMatches ? _latestCoreVersion : "",
                 metadataMatches ? _metadataBuildInfo : "",
-                _isUpgrading);
+                _isUpgrading,
+                _appUpdateAvailable,
+                _appUpdateCheckInFlight,
+                _latestAppVersion,
+                _appReleaseUrl);
         }
 
         if (needsMetadataRefresh)
@@ -298,6 +316,12 @@ internal sealed partial class CoreManager : IDisposable
         await _operationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            var (ready, errorCode, detail, _) = PreflightStart(_settings.Current, _settings.Current.ActiveCoreKind);
+            if (!ready)
+            {
+                return (false, errorCode, detail);
+            }
+
             var wasRunning = IsRunning;
             if (wasRunning)
             {
@@ -321,8 +345,8 @@ internal sealed partial class CoreManager : IDisposable
             var wasRunning = IsRunning;
             if (wasRunning)
             {
-                var (valid, errorCode, detail, _) = ValidateProfileForStart(_settings.Current, target);
-                if (!valid)
+                var (ready, errorCode, detail, _) = PreflightStart(_settings.Current, target);
+                if (!ready)
                 {
                     return (false, errorCode, detail);
                 }
@@ -352,6 +376,24 @@ internal sealed partial class CoreManager : IDisposable
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token, ct);
         await Task.Delay(CoreStopReleaseDelay, linked.Token).ConfigureAwait(false);
+    }
+
+    private (bool Ok, string? ErrorCode, string? Detail, ParsedCoreConfig? Parsed) PreflightStart(
+        AppSettings settings,
+        CoreKind kind)
+    {
+        var (valid, errorCode, detail, parsed) = ValidateProfileForStart(settings, kind);
+        if (!valid || parsed is null)
+        {
+            return (false, errorCode, detail, null);
+        }
+
+        if (parsed.TunEnabled == true && !_isAdministrator())
+        {
+            return (false, "elevation_required", null, parsed);
+        }
+
+        return (true, null, null, parsed);
     }
 
     private static (bool Ok, string? ErrorCode, string? Detail, ParsedCoreConfig? Parsed) ValidateProfileForStart(
@@ -392,15 +434,10 @@ internal sealed partial class CoreManager : IDisposable
         var kind = settings.ActiveCoreKind;
         var profile = settings.GetProfile(kind);
 
-        var (valid, errorCode, detail, parsed) = ValidateProfileForStart(settings, kind);
-        if (!valid || parsed is null)
+        var (ready, errorCode, detail, parsed) = PreflightStart(settings, kind);
+        if (!ready || parsed is null)
         {
             return (false, errorCode, detail);
-        }
-
-        if (parsed.TunEnabled == true && !_isAdministrator())
-        {
-            return (false, "elevation_required", null);
         }
 
         var startInfo = CreateStartInfo(kind, profile.ExePath, profile.ConfigPath);

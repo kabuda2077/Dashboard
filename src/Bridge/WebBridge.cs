@@ -62,6 +62,10 @@ internal sealed record HostStatePayload(
     string LatestCoreVersion,
     string CoreBuildInfo,
     bool CoreUpgrading,
+    bool AppUpdateAvailable,
+    bool AppUpdateChecking,
+    string LatestAppVersion,
+    string AppReleaseUrl,
     bool WindowMaximized,
     bool IsAdministrator,
     string? Logs);
@@ -80,8 +84,7 @@ internal sealed record BridgeEventMessage(
     string[]? Failed = null,
     bool? Replace = null,
     string? Chunk = null,
-    bool? Maximized = null,
-    double? SplashPhase = null);
+    bool? Maximized = null);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
@@ -109,8 +112,8 @@ internal sealed record WebBridgeHostCallbacks
     public Action<bool> ThemeChanged { get; init; } = static _ => { };
     public Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> SetAutoStart { get; init; } =
         static _ => Task.FromResult<(bool, string?, string?)>((true, null, null));
-    public Func<bool, Task<(bool Ok, string? ErrorCode, string? Detail)>> RelaunchElevated { get; init; } =
-        static _ => Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null));
+    public Func<bool, CoreKind?, Task<(bool Ok, string? ErrorCode, string? Detail)>> RelaunchElevated { get; init; } =
+        static (_, _) => Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null));
 }
 
 internal sealed class WebBridge
@@ -174,18 +177,23 @@ internal sealed class WebBridge
             LatestCoreVersion: runtime.LatestCoreVersion,
             CoreBuildInfo: runtime.CoreBuildInfo,
             CoreUpgrading: runtime.CoreUpgrading,
+            AppUpdateAvailable: runtime.AppUpdateAvailable,
+            AppUpdateChecking: runtime.AppUpdateChecking,
+            LatestAppVersion: runtime.LatestAppVersion,
+            AppReleaseUrl: runtime.AppReleaseUrl,
             WindowMaximized: _callbacks.IsWindowMaximized(),
             IsAdministrator: ElevationHandoff.IsRunningAsAdministrator(),
             Logs: includeLogs ? _core.GetLogTail() : null);
     }
 
-    public void PushState() => Post(new BridgeEventMessage("hostState", State: BuildStatePayload()));
+    public void PushState(bool includeLogs = false) =>
+        Post(new BridgeEventMessage("hostState", State: BuildStatePayload(includeLogs)));
 
     public void PushLogAppend(string chunk) => Post(new BridgeEventMessage("coreLog", Chunk: chunk));
 
     public void PushWindowState(bool maximized) => Post(new BridgeEventMessage("windowState", Maximized: maximized));
 
-    public void PushPrepareReveal(double splashPhase) => Post(new BridgeEventMessage("prepareReveal", SplashPhase: splashPhase));
+    public void PushPrepareReveal() => Post(new BridgeEventMessage("prepareReveal"));
 
     public void PushRevealApp() => Post(new BridgeEventMessage("revealApp"));
 
@@ -262,7 +270,7 @@ internal sealed class WebBridge
                 case "switchCore":
                     {
                         var target = AppSettings.ParseCoreKind(request.Core);
-                        await HandleCoreStartActionAsync(request.Id, () => _core.SwitchCoreAsync(target));
+                        await HandleCoreStartActionAsync(request.Id, () => _core.SwitchCoreAsync(target), target);
                         break;
                     }
 
@@ -277,6 +285,25 @@ internal sealed class WebBridge
                     {
                         var (ok, code, detail) = await _core.CheckCoreUpdateAsync(request.Manual == true);
                         Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
+                        break;
+                    }
+
+                case "checkAppUpdate":
+                    {
+                        var (ok, code, detail) = await _core.CheckAppUpdateAsync(request.Manual == true);
+                        Reply(request.Id, ok, code, detail, state: BuildStatePayload(includeLogs: false));
+                        break;
+                    }
+
+                case "openAppRelease":
+                    {
+                        var releaseUrl = _core.GetSnapshot().AppReleaseUrl;
+                        var targetUrl = !string.IsNullOrWhiteSpace(releaseUrl)
+                            && releaseUrl.StartsWith(CoreUpdateChecker.DashboardReleasesUrl, StringComparison.OrdinalIgnoreCase)
+                                ? releaseUrl
+                                : CoreUpdateChecker.DashboardReleasesUrl;
+                        _callbacks.OpenExternalUrl(targetUrl);
+                        Reply(request.Id, true);
                         break;
                     }
 
@@ -424,12 +451,13 @@ internal sealed class WebBridge
 
     private async Task HandleCoreStartActionAsync(
         string? requestId,
-        Func<Task<(bool Ok, string? ErrorCode, string? Detail)>> action)
+        Func<Task<(bool Ok, string? ErrorCode, string? Detail)>> action,
+        CoreKind? targetCore = null)
     {
         var (ok, code, detail) = await action();
         if (!ok && string.Equals(code, "elevation_required", StringComparison.Ordinal))
         {
-            await ReplyRelaunchElevatedAsync(requestId, startCore: true);
+            await ReplyRelaunchElevatedAsync(requestId, startCore: true, targetCore);
             return;
         }
 
@@ -447,9 +475,9 @@ internal sealed class WebBridge
         await ReplyRelaunchElevatedAsync(requestId, startCore: _core.IsRunning);
     }
 
-    private async Task ReplyRelaunchElevatedAsync(string? requestId, bool startCore)
+    private async Task ReplyRelaunchElevatedAsync(string? requestId, bool startCore, CoreKind? targetCore = null)
     {
-        var elevated = await _callbacks.RelaunchElevated(startCore);
+        var elevated = await _callbacks.RelaunchElevated(startCore, targetCore);
         if (elevated.Ok)
         {
             Reply(requestId, true, errorCode: "elevation_relaunching", state: BuildStatePayload(includeLogs: false));
@@ -498,7 +526,7 @@ internal sealed class WebBridge
         {
             var previousOnboarding = _settings.Current.OnboardingCompleted;
             _settings.Update(s => s with { OnboardingCompleted = true });
-            var elevated = await _callbacks.RelaunchElevated(true);
+            var elevated = await _callbacks.RelaunchElevated(true, null);
             if (elevated.Ok)
             {
                 Reply(request.Id, true, errorCode: "elevation_relaunching", state: BuildStatePayload(includeLogs: false));

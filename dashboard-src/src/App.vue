@@ -100,12 +100,11 @@ let paintRafId: number | undefined
 let revealFallbackTimer: ReturnType<typeof setTimeout> | undefined
 const router = useRouter()
 
-// Ensure WebView2 DirectComposition commits the rasterized splash frame even on 144Hz–360Hz displays.
+// Presentation-settling allowance so high-refresh-rate displays (144Hz–360Hz) do not hand off before the first frame paints.
 const MIN_PAINT_SETTLE_MS = 64
 
 type RevealStage = 'waiting' | 'revealing' | 'shown'
 const revealStage = ref<RevealStage>('waiting')
-const splashPhase = ref<number | null>(null)
 
 const clearRevealTimers = () => {
   if (paintRafId !== undefined) {
@@ -134,14 +133,11 @@ const beginReveal = () => {
   revealFallbackTimer = setTimeout(finishReveal, 450)
 }
 
-const prepareRevealPaint = (phase?: number) => {
+const prepareRevealPaint = () => {
   const startedAt = performance.now()
   if (paintRafId !== undefined) {
     cancelAnimationFrame(paintRafId)
     paintRafId = undefined
-  }
-  if (typeof phase === 'number' && Number.isFinite(phase)) {
-    splashPhase.value = ((phase % 1) + 1) % 1
   }
 
   let frames = 0
@@ -228,7 +224,6 @@ useKeyboard()
     <BootSplashOverlay
       :stage="revealStage"
       :dark="resolvedDark"
-      :phase="splashPhase"
       @revealed="finishReveal"
     />
     <div

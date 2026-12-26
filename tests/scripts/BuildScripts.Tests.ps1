@@ -67,6 +67,12 @@ try {
     [IO.File]::WriteAllText((Join-Path $publish 'Dashboard.exe'), 'fixture, not an executable')
     [IO.File]::WriteAllText((Join-Path $publish 'resources\dashboard\index.html'), '<script src="./assets/app.js"></script>')
     [IO.File]::WriteAllText((Join-Path $publish 'resources\dashboard\assets\app.js'), 'fixture')
+    $notices = Join-Path $publish 'resources\dashboard\THIRD_PARTY_NOTICES.md'
+    [IO.File]::WriteAllText($notices, 'Copyright 2024 Zephyruso')
+    $failed = $false
+    try { Write-ReleaseArchive $publish 'test.zip' | Out-Null } catch { $failed = $_.Exception.Message -like '*Incomplete zashboard MIT notice*' }
+    Assert-True $failed 'A copyright line without the full zashboard permission notice was accepted.'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../dashboard-src/LICENSE') -Destination $notices -Force
     $zip = Write-ReleaseArchive $publish 'test.zip'
     Assert-True (Test-Path $zip) 'Verified fixture archive was not produced.'
     [IO.File]::WriteAllText((Join-Path $publish 'resources\dashboard\assets\app.js'), 'updated fixture')

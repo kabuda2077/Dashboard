@@ -253,19 +253,29 @@ internal static class CoreVersionReader
 
 internal sealed record CoreUpdateCheckResult(string CurrentVersion, string LatestVersion, bool UpdateAvailable);
 
+internal sealed record AppUpdateCheckResult(
+    string CurrentVersion,
+    string LatestVersion,
+    string ReleaseUrl,
+    bool UpdateAvailable);
+
 internal static partial class CoreUpdateChecker
 {
+    internal const string DashboardReleasesUrl = "https://github.com/kabuda2077/Dashboard/releases";
+    private const string DashboardReleasesApiUrl = "https://api.github.com/repos/kabuda2077/Dashboard/releases/latest";
     private const int MaxAttempts = 2;
     private static readonly TimeSpan RequestBudget = TimeSpan.FromSeconds(20);
 
-    public static HttpClient CreateReleaseHttpClient()
-    {
-        var version = Assembly.GetExecutingAssembly()
+    public static string GetCurrentAppVersion() =>
+        Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?.Split('+', 2)[0]
-            ?? "3.0.0";
+        ?? "3.0.0";
 
-        var client = new HttpClient(new SocketsHttpHandler
+    public static HttpClient CreateReleaseHttpClient(HttpMessageHandler? handler = null)
+    {
+        var version = GetCurrentAppVersion();
+        var client = new HttpClient(handler ?? new SocketsHttpHandler
         {
             UseProxy = true,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2)
@@ -276,6 +286,30 @@ internal static partial class CoreUpdateChecker
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Dashboard", version));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
+    }
+
+    public static async Task<AppUpdateCheckResult> CheckAppReleaseAsync(
+        HttpClient client,
+        string? currentVersion = null,
+        CancellationToken ct = default)
+    {
+        var installed = string.IsNullOrWhiteSpace(currentVersion)
+            ? GetCurrentAppVersion()
+            : currentVersion.Trim();
+        using var document = await GetReleaseJsonAsync(client, DashboardReleasesApiUrl, ct).ConfigureAwait(false);
+        var root = document.RootElement;
+        var tag = ReadTagName(root);
+        var available = tag.Length > 0 && CompareSemVer(tag, installed) > 0;
+        var htmlUrl = root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("html_url", out var urlProp)
+            && urlProp.ValueKind == JsonValueKind.String
+                ? urlProp.GetString() ?? ""
+                : "";
+        var releaseUrl = htmlUrl.StartsWith(DashboardReleasesUrl, StringComparison.OrdinalIgnoreCase)
+            ? htmlUrl
+            : DashboardReleasesUrl;
+
+        return new(installed, tag, releaseUrl, available);
     }
 
     public static async Task<CoreUpdateCheckResult> CheckReleaseAsync(

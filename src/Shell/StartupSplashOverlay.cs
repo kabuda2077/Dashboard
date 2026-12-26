@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Drawing.Drawing2D;
 
 namespace Dashboard.Shell;
@@ -6,30 +5,17 @@ namespace Dashboard.Shell;
 internal sealed class StartupSplashOverlay : Control
 {
     private const int IconSizeBase = 48;
-    private const int BarGapBase = 16;
-    private const int BarWidthBase = 88;
-    private const int BarHeightBase = 3;
-    private const double CycleDurationMs = 1250.0;
 
     private static readonly Color LightSurface = Color.FromArgb(245, 245, 247);
     private static readonly Color DarkSurface = Color.FromArgb(24, 24, 27);
-    private static readonly Color LightTrack = Color.FromArgb(20, 24, 24, 27);
-    private static readonly Color DarkTrack = Color.FromArgb(26, 255, 255, 255);
-    private static readonly Color LightPill = Color.FromArgb(87, 24, 24, 27);
-    private static readonly Color DarkPill = Color.FromArgb(107, 255, 255, 255);
 
     private readonly Bitmap? _logoBitmap;
-    private readonly System.Windows.Forms.Timer _animationTimer;
-
     private bool _isDark;
-    private long _animationStartTimestamp;
 
     public StartupSplashOverlay(bool isDark)
     {
         _isDark = isDark;
         _logoBitmap = LoadLogoBitmap();
-        _animationTimer = new System.Windows.Forms.Timer { Interval = 8 };
-        _animationTimer.Tick += OnAnimationTick;
 
         Dock = DockStyle.Fill;
         TabStop = false;
@@ -43,11 +29,6 @@ internal sealed class StartupSplashOverlay : Control
             true);
     }
 
-    public double CurrentPhase =>
-        !SystemInformation.UIEffectsEnabled || _animationStartTimestamp == 0
-            ? 0.5
-            : (Stopwatch.GetElapsedTime(_animationStartTimestamp).TotalMilliseconds % CycleDurationMs) / CycleDurationMs;
-
     public void SetDarkTheme(bool isDark)
     {
         if (_isDark == isDark) return;
@@ -58,41 +39,21 @@ internal sealed class StartupSplashOverlay : Control
 
     public void ShowOverlay()
     {
-        _animationStartTimestamp = Stopwatch.GetTimestamp();
         if (!Visible)
         {
             Visible = true;
         }
 
         BringToFront();
-        if (SystemInformation.UIEffectsEnabled)
-        {
-            _animationTimer.Start();
-        }
-
         Invalidate();
     }
 
     public void HideOverlay()
     {
-        _animationTimer.Stop();
         if (Visible)
         {
             Visible = false;
         }
-    }
-
-    private void OnAnimationTick(object? sender, EventArgs e)
-    {
-        if (!Visible || IsDisposed)
-        {
-            _animationTimer.Stop();
-            return;
-        }
-
-        var (_, barRect) = GetLayoutRects();
-        barRect.Inflate(2, 2);
-        Invalidate(barRect);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -103,106 +64,25 @@ internal sealed class StartupSplashOverlay : Control
             g.FillRectangle(bgBrush, e.ClipRectangle);
         }
 
-        var (iconRect, barRect) = GetLayoutRects();
-
+        var iconRect = GetIconRect();
         if (_logoBitmap is not null && e.ClipRectangle.IntersectsWith(iconRect))
         {
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.Default;
             g.DrawImage(_logoBitmap, iconRect);
         }
-
-        if (e.ClipRectangle.IntersectsWith(barRect))
-        {
-            PaintProgressBar(g, barRect);
-        }
     }
 
-    private void PaintProgressBar(Graphics g, Rectangle barRect)
-    {
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-        using var trackPath = CreateCapsulePath(barRect);
-        using var trackBrush = new SolidBrush(_isDark ? DarkTrack : LightTrack);
-        g.FillPath(trackBrush, trackPath);
-
-        var state = g.Save();
-        g.SetClip(trackPath, CombineMode.Intersect);
-        try
-        {
-            RectangleF pillRect;
-            if (!SystemInformation.UIEffectsEnabled)
-            {
-                var staticWidth = barRect.Width * 0.42f;
-                pillRect = new RectangleF(
-                    barRect.X + (barRect.Width - staticWidth) / 2f,
-                    barRect.Y,
-                    staticWidth,
-                    barRect.Height);
-            }
-            else
-            {
-                var phase = CurrentPhase;
-                var eased = phase < 0.5
-                    ? 2.0 * phase * phase
-                    : 1.0 - Math.Pow(-2.0 * phase + 2.0, 2.0) / 2.0;
-
-                var widthRatio = 0.28 + 0.18 * Math.Sin(phase * Math.PI);
-                var pillWidth = (float)(barRect.Width * widthRatio);
-                var travel = barRect.Width + pillWidth;
-                var pillX = barRect.X - pillWidth + (float)(travel * eased);
-                pillRect = new RectangleF(pillX, barRect.Y, pillWidth, barRect.Height);
-            }
-
-            using var pillPath = CreateCapsulePath(pillRect);
-            using var pillBrush = new SolidBrush(_isDark ? DarkPill : LightPill);
-            g.FillPath(pillBrush, pillPath);
-        }
-        finally
-        {
-            g.Restore(state);
-        }
-    }
-
-    private (Rectangle IconRect, Rectangle BarRect) GetLayoutRects()
+    private Rectangle GetIconRect()
     {
         var scale = WindowLayoutHelper.GetScaleFactor(DeviceDpi);
         var iconSize = (int)Math.Round(IconSizeBase * scale, MidpointRounding.AwayFromZero);
-        var gap = (int)Math.Round(BarGapBase * scale, MidpointRounding.AwayFromZero);
-        var barWidth = (int)Math.Round(BarWidthBase * scale, MidpointRounding.AwayFromZero);
-        var barHeight = Math.Max(2, (int)Math.Round(BarHeightBase * scale, MidpointRounding.AwayFromZero));
-        var totalHeight = iconSize + gap + barHeight;
 
-        var top = (int)Math.Round((ClientSize.Height - totalHeight) / 2.0, MidpointRounding.AwayFromZero);
-        var iconRect = new Rectangle(
+        return new Rectangle(
             (int)Math.Round((ClientSize.Width - iconSize) / 2.0, MidpointRounding.AwayFromZero),
-            top,
+            (int)Math.Round((ClientSize.Height - iconSize) / 2.0, MidpointRounding.AwayFromZero),
             iconSize,
             iconSize);
-        var barRect = new Rectangle(
-            (int)Math.Round((ClientSize.Width - barWidth) / 2.0, MidpointRounding.AwayFromZero),
-            top + iconSize + gap,
-            barWidth,
-            barHeight);
-
-        return (iconRect, barRect);
-    }
-
-    private static GraphicsPath CreateCapsulePath(RectangleF rect)
-    {
-        var path = new GraphicsPath();
-        var diameter = Math.Min(rect.Width, rect.Height);
-        if (diameter <= 0.5f)
-        {
-            path.AddRectangle(rect);
-            return path;
-        }
-
-        path.AddArc(rect.X, rect.Y, diameter, diameter, 90, 180);
-        path.AddArc(rect.Right - diameter, rect.Y, diameter, diameter, 270, 180);
-        path.CloseFigure();
-        return path;
     }
 
     private static Bitmap? LoadLogoBitmap()
@@ -265,8 +145,6 @@ internal sealed class StartupSplashOverlay : Control
     {
         if (disposing)
         {
-            _animationTimer.Stop();
-            _animationTimer.Dispose();
             _logoBitmap?.Dispose();
         }
 

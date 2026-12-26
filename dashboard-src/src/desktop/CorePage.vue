@@ -310,6 +310,7 @@
             <span class="desktop-section-title">
               {{ $t('desktop.desktopBehaviorTitle') }}
             </span>
+            <AppUpdateAction only-when-available />
           </div>
 
           <div class="bg-base-100 flex flex-1 flex-col overflow-hidden rounded-xl">
@@ -434,6 +435,7 @@ import {
 import { PlayIcon } from '@heroicons/vue/24/solid'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AppUpdateAction from './AppUpdateAction.vue'
 import CoreUpgradeCard from './CoreUpgradeCard.vue'
 import NetworkDiagnostics from './diagnostics/NetworkDiagnostics.vue'
 import {

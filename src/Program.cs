@@ -103,6 +103,14 @@ internal static class Program
                 }
 
                 HostStrings.SetLanguage(settingsStore.Current.Language);
+                if (options.ElevatedRestart
+                    && !string.IsNullOrWhiteSpace(options.ElevationHandoffPipe)
+                    && TryParseExplicitCoreKind(options.ActiveCore, out var handoffCore)
+                    && settingsStore.Current.ActiveCoreKind != handoffCore)
+                {
+                    settingsStore.Update(s => s with { ActiveCore = AppSettings.WireCoreKind(handoffCore) });
+                }
+
                 HostLogger.Info(
                     "startup",
                     $"Dashboard V3 starting (language={HostStrings.Language}, admin={ElevationHandoff.IsRunningAsAdministrator()}, minimized={options.StartMinimized}, devTools={options.EnableDevTools}).");
@@ -126,6 +134,24 @@ internal static class Program
         {
             HostLogger.Shutdown(TimeSpan.FromSeconds(2));
         }
+    }
+
+    private static bool TryParseExplicitCoreKind(string? value, out CoreKind kind)
+    {
+        if (string.Equals(value, "mihomo", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = CoreKind.Mihomo;
+            return true;
+        }
+
+        if (string.Equals(value, "sing-box", StringComparison.OrdinalIgnoreCase))
+        {
+            kind = CoreKind.SingBox;
+            return true;
+        }
+
+        kind = default;
+        return false;
     }
 
     private static void HandleUiException(Exception exception)

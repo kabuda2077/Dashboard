@@ -213,7 +213,7 @@ public sealed class HostBoundaryTests
                     PostJson = posted.Add,
                     WindowCommand = (cmd, edge) => windowCommands.Add((cmd, edge)),
                     LanguageChanged = languageSyncs.Add,
-                    RelaunchElevated = startCore =>
+                    RelaunchElevated = (startCore, _) =>
                     {
                         relaunchCalls.Add(startCore);
                         return Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null));
@@ -227,6 +227,20 @@ public sealed class HostBoundaryTests
                 Assert.Equal("1", doc.RootElement.GetProperty("id").GetString());
                 Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
                 Assert.Equal("mihomo", doc.RootElement.GetProperty("state").GetProperty("activeCore").GetString());
+                Assert.True(doc.RootElement.GetProperty("state").TryGetProperty("logs", out _));
+            }
+
+            bridge.PushState();
+            using (var doc = JsonDocument.Parse(posted[^1]))
+            {
+                Assert.Equal("hostState", doc.RootElement.GetProperty("type").GetString());
+                Assert.False(doc.RootElement.GetProperty("state").TryGetProperty("logs", out _));
+            }
+
+            bridge.PushState(includeLogs: true);
+            using (var doc = JsonDocument.Parse(posted[^1]))
+            {
+                Assert.True(doc.RootElement.GetProperty("state").TryGetProperty("logs", out _));
             }
 
             await bridge.HandleMessageAsync("""{"id":"2","type":"saveProfile","core":"mihomo","exePath":"C:\\cores\\mihomo.exe","configPath":"C:\\cores\\config.yaml"}""");
@@ -600,7 +614,7 @@ public sealed class HostBoundaryTests
                 PostJson = posted.Add,
                 OpenExternalUrl = openedUrls.Add,
                 ThemeChanged = themeUpdates.Add,
-                RelaunchElevated = _ => Task.FromResult<(bool, string?, string?)>((true, null, null))
+                RelaunchElevated = (_, _) => Task.FromResult<(bool, string?, string?)>((true, null, null))
             });
 
         // Wait briefly for background metadata refresh to populate sing-box release URL.
@@ -672,7 +686,7 @@ public sealed class HostBoundaryTests
             {
                 PostJson = posted.Add,
                 ChooseFile = (_, isConfig) => isConfig ? tunConfig : fakeExe,
-                RelaunchElevated = _ => Task.FromResult(relaunchResult)
+                RelaunchElevated = (_, _) => Task.FromResult(relaunchResult)
             });
 
         // Non-persisting chooseFile returns path without mutating settings.
@@ -1072,11 +1086,13 @@ public sealed class HostBoundaryTests
         var mihomoExe = Path.Combine(temp.Path, "mihomo.exe");
         var mihomoConfig = Path.Combine(temp.Path, "config.yaml");
         var badSingBoxConfig = Path.Combine(temp.Path, "config.json");
+        var tunSingBoxConfig = Path.Combine(temp.Path, "config-tun.json");
         var singBoxExe = Path.Combine(temp.Path, "sing-box.exe");
         File.WriteAllText(mihomoExe, "mihomo");
         File.WriteAllText(mihomoConfig, "external-controller: 127.0.0.1:9090\n");
         File.WriteAllText(singBoxExe, "sing-box");
         File.WriteAllText(badSingBoxConfig, "{ not valid json");
+        File.WriteAllText(tunSingBoxConfig, """{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9091"}},"inbounds":[{"type":"tun"}]}""");
 
         var settings = new SettingsStore(temp.Path);
         settings.Update(s => s with
@@ -1092,7 +1108,8 @@ public sealed class HostBoundaryTests
         try
         {
             job.Add(runningProcess);
-            using var core = new CoreManager(settings, isAdministrator: () => true);
+            using var core = new CoreManager(settings, isAdministrator: () => false);
+            using var routingProbe = new RoutingProbe(settings, core);
             core.AttachRunningProcessForTest(runningProcess, job, "v1.18.0");
             var epochBefore = core.RuntimeEpoch;
 
@@ -1113,6 +1130,43 @@ public sealed class HostBoundaryTests
             Assert.Equal("mihomo", settings.Current.ActiveCore);
             Assert.Equal(epochBefore, core.RuntimeEpoch);
 
+            // Switching to a TUN target core without admin cancels elevation cleanly without stopping the running core.
+            settings.Update(s => s with { SingBox = new CoreProfile(singBoxExe, tunSingBoxConfig) });
+            var posted = new List<string>();
+            CoreKind? requestedTarget = null;
+            var bridge = new WebBridge(
+                settings,
+                core,
+                routingProbe,
+                new WebBridgeHostCallbacks
+                {
+                    PostJson = posted.Add,
+                    RelaunchElevated = (_, targetCore) =>
+                    {
+                        requestedTarget = targetCore;
+                        return Task.FromResult<(bool, string?, string?)>((false, "elevation_cancelled", null));
+                    }
+                });
+
+            await bridge.HandleMessageAsync("""{"id":"sw1","type":"switchCore","core":"sing-box"}""");
+            using (var doc = JsonDocument.Parse(posted[^1]))
+            {
+                Assert.False(doc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal("elevation_cancelled", doc.RootElement.GetProperty("errorCode").GetString());
+            }
+            Assert.Equal(CoreKind.SingBox, requestedTarget);
+            Assert.True(core.IsRunning);
+            Assert.Equal("mihomo", settings.Current.ActiveCore);
+            Assert.Equal(epochBefore, core.RuntimeEpoch);
+
+            // Restarting with a missing config rejects cleanly without stopping the running core.
+            settings.Update(s => s with { Mihomo = new CoreProfile(mihomoExe, Path.Combine(temp.Path, "missing.yaml")) });
+            var restartMissing = await core.RestartAsync();
+            Assert.False(restartMissing.Ok);
+            Assert.Equal("core_config_missing", restartMissing.ErrorCode);
+            Assert.True(core.IsRunning);
+            Assert.Equal(epochBefore, core.RuntimeEpoch);
+
             // Once stopped, switching to an unconfigured/invalid core is still allowed so user can edit it.
             var stopResult = await core.StopAsync();
             Assert.True(stopResult.Ok);
@@ -1126,6 +1180,69 @@ public sealed class HostBoundaryTests
             TryCleanupProcess(runningProcess);
             job.Dispose();
         }
+    }
+
+    [Fact]
+    public async Task WebBridgeHandlesAppUpdateCheckAndOpenRelease()
+    {
+        using var temp = new TempTestDirectory("app-update-check");
+        var settings = new SettingsStore(temp.Path);
+        var payloadJson = """{"tag_name":"v3.3.0","html_url":"https://github.com/kabuda2077/Dashboard/releases/tag/v3.3.0"}""";
+
+        using var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(payloadJson, Encoding.UTF8, "application/json")
+        });
+        using var core = new CoreManager(
+            settings,
+            isAdministrator: () => true,
+            releaseHttpHandler: handler,
+            appVersionOverride: "3.2.10");
+        using var routingProbe = new RoutingProbe(settings, core);
+
+        var posted = new List<string>();
+        var openedUrls = new List<string>();
+        var bridge = new WebBridge(
+            settings,
+            core,
+            routingProbe,
+            new WebBridgeHostCallbacks
+            {
+                PostJson = posted.Add,
+                OpenExternalUrl = openedUrls.Add
+            });
+
+        await bridge.HandleMessageAsync("""{"id":"a1","type":"checkAppUpdate","manual":true}""");
+        using (var doc = JsonDocument.Parse(posted[^1]))
+        {
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("update_available", doc.RootElement.GetProperty("errorCode").GetString());
+            Assert.Equal("v3.3.0", doc.RootElement.GetProperty("detail").GetString());
+            var state = doc.RootElement.GetProperty("state");
+            Assert.True(state.GetProperty("appUpdateAvailable").GetBoolean());
+            Assert.Equal("v3.3.0", state.GetProperty("latestAppVersion").GetString());
+        }
+
+        await bridge.HandleMessageAsync("""{"id":"a2","type":"openAppRelease"}""");
+        Assert.Equal(["https://github.com/kabuda2077/Dashboard/releases/tag/v3.3.0"], openedUrls);
+
+        // Up-to-date response with untrusted html_url clears update state and falls back to official Releases URL.
+        payloadJson = """{"tag_name":"v3.2.10","html_url":"https://evil.example/releases"}""";
+        await bridge.HandleMessageAsync("""{"id":"a3","type":"checkAppUpdate","manual":true}""");
+        using (var doc = JsonDocument.Parse(posted[^1]))
+        {
+            Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
+            Assert.Equal("app_already_latest", doc.RootElement.GetProperty("errorCode").GetString());
+            Assert.False(doc.RootElement.GetProperty("state").GetProperty("appUpdateAvailable").GetBoolean());
+        }
+
+        await bridge.HandleMessageAsync("""{"id":"a4","type":"openAppRelease"}""");
+        Assert.Equal(
+            [
+                "https://github.com/kabuda2077/Dashboard/releases/tag/v3.3.0",
+                "https://github.com/kabuda2077/Dashboard/releases"
+            ],
+            openedUrls);
     }
 
     private static Process StartSleepProcessForTest()

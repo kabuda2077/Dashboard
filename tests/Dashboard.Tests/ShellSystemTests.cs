@@ -145,7 +145,8 @@ public sealed class ShellSystemTests
             diagnosticLog: true,
             enableDevTools: true,
             userSid: SampleSid,
-            pipeName: "Dashboard.Elevation.test");
+            pipeName: "Dashboard.Elevation.test",
+            activeCore: "sing-box");
 
         var parsed = LaunchOptions.Parse(args);
         Assert.True(parsed.ElevatedRestart);
@@ -155,6 +156,7 @@ public sealed class ShellSystemTests
         Assert.True(parsed.EnableDevTools);
         Assert.Equal(SampleSid, parsed.ExpectedUserSid);
         Assert.Equal("Dashboard.Elevation.test", parsed.ElevationHandoffPipe);
+        Assert.Equal("sing-box", parsed.ActiveCore);
     }
 
     [Fact]

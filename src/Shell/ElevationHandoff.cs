@@ -15,7 +15,8 @@ internal sealed record LaunchOptions(
     bool ElevatedRestart,
     string? ManageAutostartOperation,
     string? ExpectedUserSid,
-    string? ElevationHandoffPipe)
+    string? ElevationHandoffPipe,
+    string? ActiveCore = null)
 {
     public const string DiagnosticLogFlag = "--diagnostic-log";
     public const string EnableDevToolsFlag = "--enable-devtools";
@@ -26,6 +27,7 @@ internal sealed record LaunchOptions(
     public const string StartCoreFlag = "--start-core";
     public const string ElevatedRestartFlag = "--elevated-restart";
     public const string ElevationHandoffFlag = "--elevation-handoff";
+    public const string ActiveCoreFlag = "--active-core";
 
     public static LaunchOptions Parse(string[] args)
     {
@@ -37,7 +39,8 @@ internal sealed record LaunchOptions(
             ElevatedRestart: HasFlag(args, ElevatedRestartFlag),
             ManageAutostartOperation: GetOptionValue(args, ManageAutostartFlag),
             ExpectedUserSid: GetOptionValue(args, ExpectedUserSidFlag),
-            ElevationHandoffPipe: GetOptionValue(args, ElevationHandoffFlag));
+            ElevationHandoffPipe: GetOptionValue(args, ElevationHandoffFlag),
+            ActiveCore: GetOptionValue(args, ActiveCoreFlag));
     }
 
     public static bool HasFlag(string[] args, string flag) =>
@@ -112,13 +115,19 @@ internal sealed class ElevationHandoff : IDisposable
         bool diagnosticLog,
         bool enableDevTools,
         string userSid,
-        string pipeName)
+        string pipeName,
+        string? activeCore = null)
     {
-        var args = new List<string>(10) { LaunchOptions.ElevatedRestartFlag };
+        var args = new List<string>(12) { LaunchOptions.ElevatedRestartFlag };
         if (startCore) args.Add(LaunchOptions.StartCoreFlag);
         if (startMinimized) args.Add(LaunchOptions.MinimizedFlag);
         if (diagnosticLog) args.Add(LaunchOptions.DiagnosticLogFlag);
         if (enableDevTools) args.Add(LaunchOptions.EnableDevToolsFlag);
+        if (!string.IsNullOrWhiteSpace(activeCore))
+        {
+            args.Add(LaunchOptions.ActiveCoreFlag);
+            args.Add(activeCore);
+        }
         args.Add(LaunchOptions.ExpectedUserSidFlag);
         args.Add(userSid);
         args.Add(LaunchOptions.ElevationHandoffFlag);
@@ -181,7 +190,8 @@ internal sealed class ElevationHandoff : IDisposable
         bool startCore,
         bool startMinimized,
         bool diagnosticLog,
-        bool enableDevTools)
+        bool enableDevTools,
+        string? activeCore = null)
     {
         using var handoff = new ElevationHandoff();
         var arguments = BuildRelaunchArguments(
@@ -190,7 +200,8 @@ internal sealed class ElevationHandoff : IDisposable
             diagnosticLog,
             enableDevTools,
             handoff.UserSid,
-            handoff.PipeName);
+            handoff.PipeName,
+            activeCore);
 
         try
         {
