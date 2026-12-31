@@ -8,13 +8,10 @@ import ConfirmDialogHost from './components/common/ConfirmDialogHost.vue'
 import { useAppearanceVars } from './composables/use-appearance-vars'
 import { useKeyboard } from './composables/use-keyboard'
 import { EMOJIS, FONTS, LANG } from './constant'
-import BootSplashOverlay from './desktop/BootSplashOverlay.vue'
 import {
   hostBridgeReady,
   hostState,
   initHostBridge,
-  isWebViewHost,
-  onHostReveal,
   postWindowCommand,
   syncHostLanguage,
   syncHostTheme,
@@ -48,12 +45,9 @@ const fontClassName = computed(() => {
   )
 })
 
-const resolvedDark = ref(false)
-
 const syncResolvedTheme = () => {
   const scheme = getComputedStyle(document.documentElement).colorScheme || ''
   const isDark = scheme.includes('dark')
-  resolvedDark.value = isDark
   if (!hostBridgeReady.value) return
   void syncHostTheme(isDark)
 }
@@ -95,63 +89,59 @@ watch(language, (next) => {
 })
 
 let detachWindowChrome: (() => void) | undefined
-let detachRevealHandlers: (() => void) | undefined
-let paintRafId: number | undefined
-let revealFallbackTimer: ReturnType<typeof setTimeout> | undefined
+let initialFrameRafId: number | undefined
+let settleRafId: number | undefined
+let readyCancelled = false
+let firstVisiblePaintAt: number | null = null
 const router = useRouter()
 
-// Presentation-settling allowance so high-refresh-rate displays (144Hz–360Hz) do not hand off before the first frame paints.
+// Minimum visible presentation window so high-refresh displays (144Hz–240Hz)
+// do not hide the native splash before WebView2 commits the first painted frame.
 const MIN_PAINT_SETTLE_MS = 64
 
-type RevealStage = 'waiting' | 'revealing' | 'shown'
-const revealStage = ref<RevealStage>('waiting')
-
-const clearRevealTimers = () => {
-  if (paintRafId !== undefined) {
-    cancelAnimationFrame(paintRafId)
-    paintRafId = undefined
+const clearReadyRafs = () => {
+  if (initialFrameRafId !== undefined) {
+    cancelAnimationFrame(initialFrameRafId)
+    initialFrameRafId = undefined
   }
-  if (revealFallbackTimer !== undefined) {
-    clearTimeout(revealFallbackTimer)
-    revealFallbackTimer = undefined
+  if (settleRafId !== undefined) {
+    cancelAnimationFrame(settleRafId)
+    settleRafId = undefined
   }
 }
 
-const finishReveal = () => {
-  clearRevealTimers()
-  revealStage.value = 'shown'
-}
-
-const beginReveal = () => {
-  if (revealStage.value !== 'waiting') return
-  clearRevealTimers()
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-    revealStage.value = 'shown'
-    return
-  }
-  revealStage.value = 'revealing'
-  revealFallbackTimer = setTimeout(finishReveal, 450)
-}
-
-const prepareRevealPaint = () => {
-  const startedAt = performance.now()
-  if (paintRafId !== undefined) {
-    cancelAnimationFrame(paintRafId)
-    paintRafId = undefined
-  }
-
-  let frames = 0
-  const waitForPresentedFrame = () => {
-    frames += 1
-    if (frames >= 2 && performance.now() - startedAt >= MIN_PAINT_SETTLE_MS) {
-      paintRafId = undefined
-      postWindowCommand('paintReady')
-      return
+const trackInitialVisibleFrame = () => {
+  if (firstVisiblePaintAt !== null || readyCancelled) return
+  initialFrameRafId = requestAnimationFrame(() => {
+    initialFrameRafId = undefined
+    if (readyCancelled) return
+    if (document.visibilityState === 'visible') {
+      firstVisiblePaintAt = performance.now()
     }
-    paintRafId = requestAnimationFrame(waitForPresentedFrame)
-  }
-  paintRafId = requestAnimationFrame(waitForPresentedFrame)
+  })
 }
+
+const waitForPresentedFrame = (): Promise<void> =>
+  new Promise((resolve) => {
+    const fallbackStart = firstVisiblePaintAt ?? performance.now()
+    let frames = 0
+    const step = () => {
+      if (readyCancelled) {
+        settleRafId = undefined
+        resolve()
+        return
+      }
+      frames += 1
+      const settleStart = firstVisiblePaintAt ?? fallbackStart
+      if (frames >= 2 && performance.now() - settleStart >= MIN_PAINT_SETTLE_MS) {
+        settleRafId = undefined
+        resolve()
+        return
+      }
+      settleRafId = requestAnimationFrame(step)
+    }
+    settleRafId = requestAnimationFrame(step)
+  })
 
 const waitForInitialHostState = (timeoutMs = 400): Promise<void> => {
   if (hostBridgeReady.value) return Promise.resolve()
@@ -169,36 +159,30 @@ const waitForInitialHostState = (timeoutMs = 400): Promise<void> => {
   })
 }
 
+// Signals that routing, initial host state, and initial frame presentation are ready for splash dismissal.
 const notifyWindowReady = async () => {
   await router.isReady()
   await waitForInitialHostState()
   await nextTick()
+  await waitForPresentedFrame()
+  if (readyCancelled) return
   postWindowCommand('windowReady')
 }
 
 onMounted(() => {
+  readyCancelled = false
   initHostBridge()
   warmupProxyIconCache()
   detachWindowChrome = attachDesktopWindowChrome()
-
-  if (isWebViewHost()) {
-    detachRevealHandlers = onHostReveal({
-      onPrepare: prepareRevealPaint,
-      onReveal: beginReveal,
-    })
-  } else {
-    beginReveal()
-  }
-
+  trackInitialVisibleFrame()
   void notifyWindowReady()
 })
 
 onUnmounted(() => {
+  readyCancelled = true
+  clearReadyRafs()
   detachWindowChrome?.()
   detachWindowChrome = undefined
-  detachRevealHandlers?.()
-  detachRevealHandlers = undefined
-  clearRevealTimers()
 })
 
 useAppearanceVars()
@@ -212,8 +196,6 @@ useKeyboard()
       'bg-base-100 relative h-screen w-screen overflow-hidden',
       fontClassName,
       backgroundImage && 'custom-background bg-cover bg-center',
-      revealStage === 'waiting' && 'desktop-app-waiting',
-      revealStage === 'waiting' && (resolvedDark ? 'is-splash-dark' : 'is-splash-light'),
     ]"
     :style="[backgroundImage]"
   >
@@ -221,11 +203,6 @@ useKeyboard()
     <WindowControls />
     <ConfirmDialogHost />
     <OnboardingWizard />
-    <BootSplashOverlay
-      :stage="revealStage"
-      :dark="resolvedDark"
-      @revealed="finishReveal"
-    />
     <div
       ref="toast"
       class="app-toast-region"

@@ -37,7 +37,6 @@ internal sealed partial class MainForm : Form
 
     internal static readonly TimeSpan DefaultTrayWebViewReleaseDelay = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan SplashRevealTimeout = TimeSpan.FromMilliseconds(2500);
-    private static readonly TimeSpan PaintReadyTimeout = TimeSpan.FromMilliseconds(400);
     private static readonly Color LightSurfaceColor = Color.FromArgb(245, 245, 247);
     private static readonly Color DarkSurfaceColor = Color.FromArgb(24, 24, 27);
 
@@ -47,6 +46,7 @@ internal sealed partial class MainForm : Form
     private readonly IconCacheService _iconCache;
     private readonly LaunchOptions _launchOptions;
     private readonly Panel _contentPanel;
+    private readonly Panel _webViewHostPanel;
     private readonly StartupSplashOverlay _splashOverlay;
     private readonly WebBridge _bridge;
     private readonly WebViewController _webView;
@@ -67,14 +67,17 @@ internal sealed partial class MainForm : Form
     private bool _initialized;
     private bool _autostartUpdating;
     private bool _windowUiReady;
+    private int _windowUiReadyLifecycleVersion = -1;
+    private bool _needsStateResyncAfterTray;
     private bool _splashInitInFlight;
     private TaskCompletionSource? _windowReadyTcs;
-    private TaskCompletionSource? _paintReadyTcs;
     private Panel? _failurePanel;
+    private Label? _failureLabel;
 
     internal event EventHandler? WebViewReadyForTest;
     internal WebViewController WebViewControllerForTest => _webView;
     internal bool IsSplashVisibleForTest => _splashOverlay.Visible;
+    internal bool IsWebViewUiReadyForTest => IsWebViewUiReadyForCurrentLifecycle;
     internal void RequestExitForTest() => RequestExit();
 
     public MainForm(
@@ -136,6 +139,14 @@ internal sealed partial class MainForm : Form
         };
         Controls.Add(_contentPanel);
 
+        _webViewHostPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
+        };
+        _contentPanel.Controls.Add(_webViewHostPanel);
+
         _routingProbe = new RoutingProbe(_settings, _core);
 
         var resolvedIconCacheDir = !string.IsNullOrWhiteSpace(iconCacheDirectory)
@@ -180,24 +191,25 @@ internal sealed partial class MainForm : Form
             _iconCache);
 
         _webView = new WebViewController(
-            _contentPanel,
+            _webViewHostPanel,
             launchOptions.EnableDevTools,
             _bridge.HandleMessageAsync,
             () => RunOnUi(() =>
             {
                 HideFailurePanel();
                 _bridge.PushIconCacheSnapshot();
-                _bridge.PushState(includeLogs: true);
                 WebViewReadyForTest?.Invoke(this, EventArgs.Empty);
             }),
             message => RunOnUi(() =>
             {
+                ResetWindowUiReadiness();
                 ShowFailurePanel(message);
-                SignalWindowReady();
+                _windowReadyTcs?.TrySetResult();
             }),
             webViewUserDataDirectory,
             dashboardDirectory,
-            resolvedIconCacheDir);
+            resolvedIconCacheDir,
+            () => RunOnUi(ResetWindowUiReadiness));
 
         _tray = new TrayController(
             ShowFromTray,
@@ -213,6 +225,7 @@ internal sealed partial class MainForm : Form
             Visible = !_startHidden
         };
         _contentPanel.Controls.Add(_splashOverlay);
+        _contentPanel.Controls.SetChildIndex(_splashOverlay, 0);
         if (_splashOverlay.Visible)
         {
             _splashOverlay.ShowOverlay();
@@ -358,6 +371,11 @@ internal sealed partial class MainForm : Form
         base.WndProc(ref m);
     }
 
+    private bool IsWebViewUiReadyForCurrentLifecycle =>
+        _webView.IsInitialized
+        && _windowUiReady
+        && _windowUiReadyLifecycleVersion == _webView.LifecycleVersion;
+
     public void ShowFromTray()
     {
         RunOnUi(async () =>
@@ -367,14 +385,14 @@ internal sealed partial class MainForm : Form
             _hiddenToTray = false;
             _startHidden = false;
 
-            if (_webView.IsInitialized && !_splashInitInFlight)
+            if (IsWebViewUiReadyForCurrentLifecycle && !_splashInitInFlight)
             {
                 _splashOverlay.HideOverlay();
-                _webView.EnsureVisible();
+                _webView.SetTabStop(true);
                 RevealWindow();
                 Activate();
                 BringToFront();
-                _bridge.PushRevealApp();
+                _needsStateResyncAfterTray = false;
                 _bridge.PushState(includeLogs: true);
                 return;
             }
@@ -382,6 +400,7 @@ internal sealed partial class MainForm : Form
             // Show the window immediately with the native splash overlay so tray clicks feel instantaneous.
             _splashOverlay.ShowOverlay();
             RevealWindow();
+            _splashOverlay.Update();
             Activate();
             BringToFront();
 
@@ -394,6 +413,13 @@ internal sealed partial class MainForm : Form
     private async Task InitializeWebViewWithSplashAsync()
     {
         if (_exiting || IsDisposed || Disposing || _hiddenToTray) return;
+        if (IsWebViewUiReadyForCurrentLifecycle)
+        {
+            _webView.SetTabStop(true);
+            _splashOverlay.HideOverlay();
+            return;
+        }
+
         if (_splashInitInFlight) return;
         _splashInitInFlight = true;
 
@@ -401,11 +427,16 @@ internal sealed partial class MainForm : Form
         {
             HideFailurePanel();
             _splashOverlay.ShowOverlay();
-            _windowUiReady = false;
-            var readyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _windowReadyTcs = readyTcs;
 
-            var initialized = await _webView.InitializeAsync(startHidden: true);
+            var readyTcs = _windowReadyTcs;
+            if (readyTcs is null || readyTcs.Task.IsCompleted)
+            {
+                ResetWindowUiReadiness();
+                readyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _windowReadyTcs = readyTcs;
+            }
+
+            var initialized = await _webView.InitializeAsync();
             if (_hiddenToTray || _exiting || IsDisposed || Disposing)
             {
                 _splashOverlay.HideOverlay();
@@ -423,7 +454,7 @@ internal sealed partial class MainForm : Form
                 return;
             }
 
-            if (!_windowUiReady)
+            if (!IsWebViewUiReadyForCurrentLifecycle)
             {
                 using var timeoutCts = new CancellationTokenSource(SplashRevealTimeout);
                 try
@@ -444,40 +475,38 @@ internal sealed partial class MainForm : Form
                 return;
             }
 
-            var paintReadyTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _paintReadyTcs = paintReadyTcs;
-            _webView.PrepareVisibleForReveal();
-            _bridge.PushPrepareReveal();
-
-            using (var paintTimeoutCts = new CancellationTokenSource(PaintReadyTimeout))
+            if (_failurePanel is not { Visible: true })
             {
-                try
+                _webView.SetTabStop(true);
+                if (_needsStateResyncAfterTray)
                 {
-                    await paintReadyTcs.Task.WaitAsync(paintTimeoutCts.Token);
+                    _needsStateResyncAfterTray = false;
+                    _bridge.PushState(includeLogs: true);
                 }
-                catch (OperationCanceledException) { }
             }
 
-            if (_hiddenToTray || _exiting || IsDisposed || Disposing)
-            {
-                _splashOverlay.HideOverlay();
-                if (_hiddenToTray && !_exiting && _webView.IsInitialized)
-                {
-                    ScheduleTrayWebViewRelease();
-                }
-
-                return;
-            }
-
-            _webView.EnsureVisible();
             _splashOverlay.HideOverlay();
-            _bridge.PushRevealApp();
-            _bridge.PushState(includeLogs: true);
         }
         finally
         {
             _splashInitInFlight = false;
         }
+    }
+
+    private async Task RetryWebViewAsync()
+    {
+        if (_exiting || IsDisposed || Disposing || _splashInitInFlight) return;
+        ResetWindowUiReadiness();
+        _needsStateResyncAfterTray = false;
+        _windowReadyTcs = null;
+        _webView.Release("retry after failure");
+        await InitializeWebViewWithSplashAsync();
+    }
+
+    private void ResetWindowUiReadiness()
+    {
+        _windowUiReady = false;
+        _windowUiReadyLifecycleVersion = -1;
     }
 
     private void RevealWindow()
@@ -495,13 +524,10 @@ internal sealed partial class MainForm : Form
 
     private void SignalWindowReady()
     {
+        if (!_webView.IsInitialized) return;
         _windowUiReady = true;
+        _windowUiReadyLifecycleVersion = _webView.LifecycleVersion;
         _windowReadyTcs?.TrySetResult();
-    }
-
-    private void SignalPaintReady()
-    {
-        _paintReadyTcs?.TrySetResult();
     }
 
     private void ApplyThemeSurface(bool isDark)
@@ -509,6 +535,7 @@ internal sealed partial class MainForm : Form
         var surface = isDark ? DarkSurfaceColor : LightSurfaceColor;
         BackColor = surface;
         _contentPanel.BackColor = surface;
+        _webViewHostPanel.BackColor = surface;
         _splashOverlay?.SetDarkTheme(isDark);
         _webView?.SetSurfaceColor(surface);
     }
@@ -717,6 +744,11 @@ internal sealed partial class MainForm : Form
         RememberRestoreState();
         PersistWindowPlacement();
         _hiddenToTray = true;
+        if (_webView.IsInitialized || _webView.IsInitializing)
+        {
+            _needsStateResyncAfterTray = true;
+        }
+
         _splashOverlay.HideOverlay();
         if (Visible) Hide();
         ScheduleTrayWebViewRelease();
@@ -734,7 +766,8 @@ internal sealed partial class MainForm : Form
     {
         _trayReleaseTimer.Stop();
         if (!_hiddenToTray || _exiting || IsDisposed || Disposing) return;
-        _windowUiReady = false;
+        ResetWindowUiReadiness();
+        _needsStateResyncAfterTray = false;
         _windowReadyTcs = null;
         _webView.Release("tray idle timeout");
     }
@@ -846,9 +879,6 @@ internal sealed partial class MainForm : Form
                     break;
                 case "windowReady":
                     SignalWindowReady();
-                    break;
-                case "paintReady":
-                    SignalPaintReady();
                     break;
             }
         });
@@ -972,21 +1002,26 @@ internal sealed partial class MainForm : Form
     private void ShowFailurePanel(string detail)
     {
         _splashOverlay.HideOverlay();
+        var body = $"{HostStrings.DashboardLoadFailedText}\n\n{detail}";
         if (_failurePanel is null)
         {
             _failurePanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24) };
             var retry = new Button { Text = HostStrings.RetryButtonText, AutoSize = true, Dock = DockStyle.Top };
-            retry.Click += async (_, _) => await InitializeWebViewWithSplashAsync();
-            var label = new Label
+            retry.Click += async (_, _) => await RetryWebViewAsync();
+            _failureLabel = new Label
             {
-                Text = $"{HostStrings.DashboardLoadFailedText}\n\n{detail}",
+                Text = body,
                 AutoSize = true,
                 Dock = DockStyle.Top,
                 Padding = new Padding(0, 0, 0, 12)
             };
             _failurePanel.Controls.Add(retry);
-            _failurePanel.Controls.Add(label);
+            _failurePanel.Controls.Add(_failureLabel);
             _contentPanel.Controls.Add(_failurePanel);
+        }
+        else if (_failureLabel is not null)
+        {
+            _failureLabel.Text = body;
         }
 
         _failurePanel.Show();

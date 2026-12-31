@@ -16,9 +16,14 @@ import {
   LATENCY_SAMPLE_COUNT,
   LATENCY_SAMPLE_INTERVAL_MS,
   LATENCY_SAMPLE_TIMEOUT_MS,
-  LATENCY_TARGETS,
-  ROUTING_TARGETS,
+  loadLatencyTargets,
+  loadRoutingTargets,
+  sanitizeLatencyTargets,
+  sanitizeRoutingTargets,
+  saveLatencyTargetsToStorage,
+  saveRoutingTargetsToStorage,
   type LatencyTargetConfig,
+  type RoutingTargetConfig,
 } from './targets'
 
 export interface LatencySample {
@@ -58,43 +63,48 @@ export interface ExitIpChannelState {
   updatedAt: number | null
 }
 
-const createInitialLatencyMap = (): Record<string, LatencyTargetState> =>
-  Object.fromEntries(
-    LATENCY_TARGETS.map((target) => [
-      target.id,
-      {
-        id: target.id,
-        status: 'idle' as const,
-        testing: false,
-        started: false,
-        attempt: 0,
-        medianMs: null,
-        samples: [],
-        progress: undefined,
-        updatedAt: null,
-      },
-    ]),
-  )
+const createInitialLatencyState = (id: string): LatencyTargetState => ({
+  id,
+  status: 'idle',
+  testing: false,
+  started: false,
+  attempt: 0,
+  medianMs: null,
+  samples: [],
+  progress: undefined,
+  updatedAt: null,
+})
 
-const createInitialRoutingMap = (): Record<string, RoutingTargetState> =>
-  Object.fromEntries(
-    ROUTING_TARGETS.map((target) => [
-      target.id,
-      {
-        id: target.id,
-        status: 'idle' as const,
-        testing: false,
-        outbound: '',
-        chain: [],
-        rule: '',
-        detail: '',
-        updatedAt: null,
-      },
-    ]),
-  )
+const createInitialRoutingState = (id: string): RoutingTargetState => ({
+  id,
+  status: 'idle',
+  testing: false,
+  outbound: '',
+  chain: [],
+  rule: '',
+  detail: '',
+  updatedAt: null,
+})
 
-export const latencyStates = reactive<Record<string, LatencyTargetState>>(createInitialLatencyMap())
-export const routingStates = reactive<Record<string, RoutingTargetState>>(createInitialRoutingMap())
+export const latencyTargets = ref<LatencyTargetConfig[]>(loadLatencyTargets())
+export const routingTargets = ref<RoutingTargetConfig[]>(loadRoutingTargets())
+
+const createInitialLatencyMap = (
+  targets: LatencyTargetConfig[],
+): Record<string, LatencyTargetState> =>
+  Object.fromEntries(targets.map((target) => [target.id, createInitialLatencyState(target.id)]))
+
+const createInitialRoutingMap = (
+  targets: RoutingTargetConfig[],
+): Record<string, RoutingTargetState> =>
+  Object.fromEntries(targets.map((target) => [target.id, createInitialRoutingState(target.id)]))
+
+export const latencyStates = reactive<Record<string, LatencyTargetState>>(
+  createInitialLatencyMap(latencyTargets.value),
+)
+export const routingStates = reactive<Record<string, RoutingTargetState>>(
+  createInitialRoutingMap(routingTargets.value),
+)
 export const routingOverallStatus = ref<RoutingProbeItemStatus | null>(null)
 
 export const exitIpState = reactive<{
@@ -149,11 +159,11 @@ export const isCoreApiReady = computed(
 )
 
 export const isLatencyAnyTesting = computed(() =>
-  LATENCY_TARGETS.some((t) => latencyStates[t.id]?.testing),
+  latencyTargets.value.some((t) => latencyStates[t.id]?.testing),
 )
 
 export const isRoutingAnyTesting = computed(() =>
-  ROUTING_TARGETS.some((t) => routingStates[t.id]?.testing),
+  routingTargets.value.some((t) => routingStates[t.id]?.testing),
 )
 
 export const isExitIpAnyLoading = computed(
@@ -227,6 +237,7 @@ const runLatencyTarget = async (target: LatencyTargetConfig, epochAtStart: numbe
   latencyRunControllers.set(target.id, controller)
 
   const state = latencyStates[target.id]
+  if (!state) return
   state.testing = true
   state.started = true
   state.attempt += 1
@@ -273,10 +284,11 @@ export const runLatencyTest = async (targetIds?: string[], manual = true) => {
     return
   }
 
+  const currentTargets = latencyTargets.value
   const selected =
     targetIds && targetIds.length > 0
-      ? LATENCY_TARGETS.filter((t) => targetIds.includes(t.id))
-      : [...LATENCY_TARGETS]
+      ? currentTargets.filter((t) => targetIds.includes(t.id))
+      : [...currentTargets]
 
   if (selected.length === 0) return
 
@@ -286,6 +298,9 @@ export const runLatencyTest = async (targetIds?: string[], manual = true) => {
 
   // Mark all queued targets as testing (waiting until concurrency slot starts them).
   for (const target of selected) {
+    if (!latencyStates[target.id]) {
+      latencyStates[target.id] = createInitialLatencyState(target.id)
+    }
     latencyStates[target.id].testing = true
     latencyStates[target.id].started = false
   }
@@ -297,7 +312,7 @@ export const runLatencyTest = async (targetIds?: string[], manual = true) => {
   } finally {
     if (hostState.runtimeEpoch === epochAtStart) {
       for (const target of selected) {
-        if (!latencyRunControllers.has(target.id)) {
+        if (!latencyRunControllers.has(target.id) && latencyStates[target.id]) {
           latencyStates[target.id].testing = false
           latencyStates[target.id].started = false
         }
@@ -328,10 +343,11 @@ export const runRoutingTest = async (targetIds?: string[], manual = true) => {
     return
   }
 
+  const currentTargets = routingTargets.value
   const selected =
     targetIds && targetIds.length > 0
-      ? ROUTING_TARGETS.filter((t) => targetIds.includes(t.id))
-      : [...ROUTING_TARGETS]
+      ? currentTargets.filter((t) => targetIds.includes(t.id))
+      : [...currentTargets]
 
   if (selected.length === 0) return
 
@@ -346,13 +362,16 @@ export const runRoutingTest = async (targetIds?: string[], manual = true) => {
 
   // Host RoutingProbe cancels any previous in-flight batch; clear stale testing flags
   // from superseded targets so none can get stuck disabled.
-  for (const target of ROUTING_TARGETS) {
+  for (const target of currentTargets) {
+    if (!routingStates[target.id]) {
+      routingStates[target.id] = createInitialRoutingState(target.id)
+    }
     routingStates[target.id].testing = selectedIds.has(target.id)
   }
 
   try {
     const response = await testManagedRouting(
-      targetIds && targetIds.length > 0 ? selected.map((t) => t.id) : undefined,
+      selected.map((t) => ({ id: t.id, host: t.host })),
       epochAtStart,
     )
 
@@ -371,6 +390,7 @@ export const runRoutingTest = async (targetIds?: string[], manual = true) => {
     if (!response.ok || !response.routing) {
       const ts = Date.now()
       for (const target of selected) {
+        if (!routingStates[target.id]) continue
         routingStates[target.id].status = 'unconfirmed'
         routingStates[target.id].detail = response.errorCode ?? 'host_error'
         routingStates[target.id].updatedAt = ts
@@ -395,7 +415,9 @@ export const runRoutingTest = async (targetIds?: string[], manual = true) => {
   } finally {
     if (seq === routingBatchSeq) {
       for (const target of selected) {
-        routingStates[target.id].testing = false
+        if (routingStates[target.id]) {
+          routingStates[target.id].testing = false
+        }
       }
     }
   }
@@ -532,6 +554,92 @@ export const toggleExitIpPrivacy = () => {
   exitIpState.privacyMasked = !exitIpState.privacyMasked
 }
 
+export const saveCustomDiagnosticsTargets = (
+  nextLatency: LatencyTargetConfig[],
+  nextRouting: RoutingTargetConfig[],
+): boolean => {
+  const sanitizedLatency = sanitizeLatencyTargets(nextLatency)
+  const sanitizedRouting = sanitizeRoutingTargets(nextRouting)
+  if (!sanitizedLatency || !sanitizedRouting) return false
+
+  const prevLatencyById = new Map(latencyTargets.value.map((t) => [t.id, t]))
+  const prevRoutingById = new Map(routingTargets.value.map((t) => [t.id, t]))
+
+  const nextLatencyIds = new Set(sanitizedLatency.map((t) => t.id))
+  const nextRoutingIds = new Set(sanitizedRouting.map((t) => t.id))
+
+  const changedLatencyIds: string[] = []
+  for (const id of Object.keys(latencyStates)) {
+    if (!nextLatencyIds.has(id)) {
+      latencyRunControllers.get(id)?.abort()
+      latencyRunControllers.delete(id)
+      delete latencyStates[id]
+    }
+  }
+  for (const target of sanitizedLatency) {
+    const prev = prevLatencyById.get(target.id)
+    if (!prev || prev.url !== target.url) {
+      latencyRunControllers.get(target.id)?.abort()
+      latencyRunControllers.delete(target.id)
+      latencyStates[target.id] = createInitialLatencyState(target.id)
+      changedLatencyIds.push(target.id)
+    } else if (!latencyStates[target.id]) {
+      latencyStates[target.id] = createInitialLatencyState(target.id)
+    }
+  }
+
+  let routingChanged = false
+  for (const id of Object.keys(routingStates)) {
+    if (!nextRoutingIds.has(id)) {
+      delete routingStates[id]
+      routingChanged = true
+    }
+  }
+  const changedRoutingIds: string[] = []
+  for (const target of sanitizedRouting) {
+    const prev = prevRoutingById.get(target.id)
+    if (!prev || prev.host !== target.host) {
+      routingStates[target.id] = createInitialRoutingState(target.id)
+      changedRoutingIds.push(target.id)
+      routingChanged = true
+    } else if (!routingStates[target.id]) {
+      routingStates[target.id] = createInitialRoutingState(target.id)
+    }
+  }
+
+  if (routingChanged) {
+    routingBatchSeq++
+    routingOverallStatus.value = null
+    for (const target of sanitizedRouting) {
+      if (routingStates[target.id]) {
+        routingStates[target.id].testing = false
+      }
+    }
+  }
+
+  latencyTargets.value = sanitizedLatency
+  routingTargets.value = sanitizedRouting
+  saveLatencyTargetsToStorage(sanitizedLatency)
+  saveRoutingTargetsToStorage(sanitizedRouting)
+
+  if (changedLatencyIds.length > 0) {
+    latencyAutoDone = false
+  }
+  if (changedRoutingIds.length > 0) {
+    routingAutoDone = false
+  }
+
+  if (corePageVisible && isCoreApiReady.value && autoConnectionCheck.value) {
+    if (activeDiagnosticsTab === 'latency' && changedLatencyIds.length > 0) {
+      void runLatencyTest(changedLatencyIds, true)
+    } else if (activeDiagnosticsTab === 'routing' && changedRoutingIds.length > 0) {
+      void runRoutingTest(changedRoutingIds, true)
+    }
+  }
+
+  return true
+}
+
 export const resetDiagnosticsForEpochChange = () => {
   if (pathRefreshTimer !== undefined) {
     clearTimeout(pathRefreshTimer)
@@ -554,29 +662,12 @@ export const resetDiagnosticsForEpochChange = () => {
   internationalApiChanged = false
   routingOverallStatus.value = null
 
-  for (const target of LATENCY_TARGETS) {
-    Object.assign(latencyStates[target.id], {
-      status: 'idle',
-      testing: false,
-      started: false,
-      attempt: 0,
-      medianMs: null,
-      samples: [],
-      progress: undefined,
-      updatedAt: null,
-    })
+  for (const target of latencyTargets.value) {
+    latencyStates[target.id] = createInitialLatencyState(target.id)
   }
 
-  for (const target of ROUTING_TARGETS) {
-    Object.assign(routingStates[target.id], {
-      status: 'idle',
-      testing: false,
-      outbound: '',
-      chain: [],
-      rule: '',
-      detail: '',
-      updatedAt: null,
-    })
+  for (const target of routingTargets.value) {
+    routingStates[target.id] = createInitialRoutingState(target.id)
   }
 
   Object.assign(exitIpState.domestic, {

@@ -415,50 +415,54 @@ export const handleDevPreviewCommand = (
       return { id, ok: true }
     }
     case 'testRouting': {
-      const results = [
-        {
-          id: 'alibaba',
-          status: 'confirmed' as const,
-          outbound: 'DIRECT',
-          rule: 'GEOSITE:cn',
-          chain: ['DIRECT'],
-        },
-        {
-          id: 'bilibili',
-          status: 'confirmed' as const,
-          outbound: 'DIRECT',
-          rule: 'GEOSITE:bilibili',
-          chain: ['DIRECT'],
-        },
-        {
-          id: 'github',
+      const requested = Array.isArray(payload.targets)
+        ? (payload.targets as Array<{ id: string; host: string }>)
+        : [
+            { id: 'alibaba', host: 'www.aliyun.com' },
+            { id: 'bilibili', host: 'www.bilibili.com' },
+            { id: 'github', host: 'github.com' },
+            { id: 'google', host: 'www.google.com' },
+            { id: 'youtube', host: 'www.youtube.com' },
+            { id: 'chatgpt', host: 'chatgpt.com' },
+          ]
+
+      const results = requested.map(({ id, host }) => {
+        const lower = (host || '').toLowerCase()
+        if (
+          lower.endsWith('aliyun.com') ||
+          lower.endsWith('bilibili.com') ||
+          lower.endsWith('qq.com') ||
+          lower.endsWith('taobao.com') ||
+          lower.endsWith('baidu.com') ||
+          lower.endsWith('163.com') ||
+          lower.endsWith('douyin.com')
+        ) {
+          return {
+            id,
+            status: 'confirmed' as const,
+            outbound: 'DIRECT',
+            rule: `GEOSITE:cn (${lower})`,
+            chain: ['DIRECT'],
+          }
+        }
+        if (lower.includes('chatgpt') || lower.includes('claude') || lower.includes('gemini')) {
+          return {
+            id,
+            status: 'confirmed' as const,
+            outbound: '🇯🇵 Japan SoftBank家宽 神秘优化 3x',
+            rule: 'RuleSet:ai',
+            chain: ['AI', '🇯🇵 Japan SoftBank家宽 神秘优化 3x'],
+          }
+        }
+        return {
+          id,
           status: 'confirmed' as const,
           outbound: '🇭🇰 香港Y11 | IEPL',
           rule: 'RuleSet:proxy',
           chain: ['Proxy', '🇭🇰 香港Y11 | IEPL'],
-        },
-        {
-          id: 'google',
-          status: 'confirmed' as const,
-          outbound: '🇭🇰 香港Y11 | IEPL',
-          rule: 'RuleSet:google',
-          chain: ['Proxy', '🇭🇰 香港Y11 | IEPL'],
-        },
-        {
-          id: 'youtube',
-          status: 'confirmed' as const,
-          outbound: '🇭🇰 香港Y11 | IEPL',
-          rule: 'RuleSet:youtube',
-          chain: ['MEDIA', '🇭🇰 香港Y11 | IEPL'],
-        },
-        {
-          id: 'chatgpt',
-          status: 'confirmed' as const,
-          outbound: '🇯🇵 Japan SoftBank家宽 神秘优化 3x',
-          rule: 'RuleSet:ai',
-          chain: ['AI', '🇯🇵 Japan SoftBank家宽 神秘优化 3x'],
-        },
-      ]
+        }
+      })
+
       return {
         id,
         ok: true,

@@ -39,27 +39,38 @@
               {{ $t('desktop.diagTabRouting') }}
             </button>
           </div>
-          <button
-            class="network-icon-button"
-            type="button"
-            :disabled="isActiveTabBusy || !isCoreApiReady"
-            :aria-label="
-              activeTab === 'latency'
-                ? $t('desktop.diagTestAllLatency')
-                : $t('desktop.diagTestAllRouting')
-            "
-            :title="
-              activeTab === 'latency'
-                ? $t('desktop.diagTestAllLatency')
-                : $t('desktop.diagTestAllRouting')
-            "
-            @click="triggerActiveTest"
-          >
-            <BoltIcon
-              class="h-3.5 w-3.5"
-              :class="isActiveTabTesting ? 'animate-pulse' : ''"
-            />
-          </button>
+          <div class="network-header-actions">
+            <button
+              class="network-icon-button"
+              type="button"
+              :aria-label="$t('desktop.diagEditTargets')"
+              :title="$t('desktop.diagEditTargets')"
+              @click="openTargetEditor"
+            >
+              <PencilSquareIcon class="h-3.5 w-3.5" />
+            </button>
+            <button
+              class="network-icon-button"
+              type="button"
+              :disabled="isActiveTabBusy || !isCoreApiReady"
+              :aria-label="
+                activeTab === 'latency'
+                  ? $t('desktop.diagTestAllLatency')
+                  : $t('desktop.diagTestAllRouting')
+              "
+              :title="
+                activeTab === 'latency'
+                  ? $t('desktop.diagTestAllLatency')
+                  : $t('desktop.diagTestAllRouting')
+              "
+              @click="triggerActiveTest"
+            >
+              <BoltIcon
+                class="h-3.5 w-3.5"
+                :class="isActiveTabTesting ? 'animate-pulse' : ''"
+              />
+            </button>
+          </div>
         </div>
 
         <div
@@ -70,34 +81,38 @@
             v-if="activeTab === 'latency'"
             class="network-test-page"
           >
-            <div class="network-test-grid network-latency-grid">
+            <div
+              class="network-test-grid network-latency-grid"
+              :style="{ '--diag-cols': latencyGridCols }"
+            >
               <button
-                v-for="target in LATENCY_TARGETS"
+                v-for="target in latencyTargets"
                 :key="target.id"
                 :data-network-target="target.id"
                 type="button"
                 class="network-bento-tile"
-                :disabled="latencyStates[target.id].testing || !isCoreApiReady"
-                :aria-label="
-                  $t('desktop.diagTestTarget', { name: targetName(target.id, target.label) })
-                "
-                :aria-busy="latencyStates[target.id].testing"
+                :disabled="latencyStateFor(target.id).testing || !isCoreApiReady"
+                :aria-label="$t('desktop.diagTestTarget', { name: targetName(target) })"
+                :aria-busy="latencyStateFor(target.id).testing"
                 @click="runLatencyTest([target.id], true)"
               >
                 <div class="network-tile-top">
                   <div class="network-tile-title-wrap">
                     <span
                       class="network-tile-dot"
-                      :class="latencyDotColor(latencyStates[target.id])"
+                      :class="latencyDotColor(latencyStateFor(target.id))"
                     />
                     <span
                       class="network-tile-name"
                       :title="target.url"
                     >
-                      {{ targetName(target.id, target.label) }}
+                      {{ targetName(target) }}
                     </span>
                   </div>
-                  <span class="network-tile-badge">
+                  <span
+                    v-if="target.region !== 'none'"
+                    class="network-tile-badge"
+                  >
                     {{
                       $t(
                         target.region === 'domestic'
@@ -108,22 +123,22 @@
                   </span>
                 </div>
                 <LatencyChart
-                  :data="toNumericSamples(latencyStates[target.id].samples)"
+                  :data="toNumericSamples(latencyStateFor(target.id).samples)"
                   :progress="
-                    latencyStates[target.id].progress
-                      ? toNumericSamples(latencyStates[target.id].progress!)
+                    latencyStateFor(target.id).progress
+                      ? toNumericSamples(latencyStateFor(target.id).progress!)
                       : undefined
                   "
                   :status="
-                    latencyStates[target.id].testing
-                      ? latencyStates[target.id].started
+                    latencyStateFor(target.id).testing
+                      ? latencyStateFor(target.id).started
                         ? 'checking'
                         : 'waiting'
                       : undefined
                   "
-                  :attempt="latencyStates[target.id].attempt"
+                  :attempt="latencyStateFor(target.id).attempt"
                   :rounds="LATENCY_SAMPLE_COUNT"
-                  :name="targetName(target.id, target.label)"
+                  :name="targetName(target)"
                 />
               </button>
             </div>
@@ -134,34 +149,38 @@
             v-else
             class="network-test-page"
           >
-            <div class="network-test-grid network-routing-grid">
+            <div
+              class="network-test-grid network-routing-grid"
+              :style="{ '--diag-cols': routingGridCols }"
+            >
               <button
-                v-for="target in ROUTING_TARGETS"
+                v-for="target in routingTargets"
                 :key="target.id"
                 :data-routing-target="target.id"
                 type="button"
                 class="network-bento-tile"
-                :disabled="routingStates[target.id].testing || !isCoreApiReady"
-                :aria-label="
-                  $t('desktop.diagTestTarget', { name: targetName(target.id, target.label) })
-                "
-                :aria-busy="routingStates[target.id].testing"
+                :disabled="routingStateFor(target.id).testing || !isCoreApiReady"
+                :aria-label="$t('desktop.diagTestTarget', { name: targetName(target) })"
+                :aria-busy="routingStateFor(target.id).testing"
                 @click="runRoutingTest([target.id], true)"
               >
                 <div class="network-tile-top">
                   <div class="network-tile-title-wrap">
                     <span
                       class="network-tile-dot"
-                      :class="routingDotColor(routingStates[target.id])"
+                      :class="routingDotColor(routingStateFor(target.id))"
                     />
                     <span
                       class="network-tile-name"
                       :title="`https://${target.host}`"
                     >
-                      {{ targetName(target.id, target.label) }}
+                      {{ targetName(target) }}
                     </span>
                   </div>
-                  <span class="network-tile-badge">
+                  <span
+                    v-if="target.region !== 'none'"
+                    class="network-tile-badge"
+                  >
                     {{
                       $t(
                         target.region === 'domestic'
@@ -172,7 +191,7 @@
                   </span>
                 </div>
                 <span
-                  v-if="routingStates[target.id].testing"
+                  v-if="routingStateFor(target.id).testing"
                   class="network-tile-route-val network-route-probing text-base-content/40"
                   role="status"
                 >
@@ -182,15 +201,15 @@
                   v-else
                   class="network-tile-route-val"
                   :class="[
-                    routingStates[target.id].status === 'confirmed'
+                    routingStateFor(target.id).status === 'confirmed'
                       ? 'text-base-content'
                       : 'text-base-content/45',
-                    routingStates[target.id].status !== 'idle' && 'network-route-reveal',
+                    routingStateFor(target.id).status !== 'idle' && 'network-route-reveal',
                   ]"
-                  :title="routingTooltip(routingStates[target.id])"
+                  :title="routingTooltip(routingStateFor(target.id))"
                   role="status"
                 >
-                  {{ routingValueText(routingStates[target.id]) }}
+                  {{ routingValueText(routingStateFor(target.id)) }}
                 </span>
               </button>
             </div>
@@ -322,6 +341,11 @@
         </div>
       </div>
     </div>
+
+    <DiagnosticsTargetsDialog
+      v-model="targetEditorOpen"
+      :initial-tab="activeTab"
+    />
   </div>
 </template>
 
@@ -329,9 +353,10 @@
 import type { IPInfo } from '@/api/geoip'
 import { useTooltip } from '@/composables/use-tooltip'
 import { getColorForLatency } from '@/helper'
-import { BoltIcon, EyeIcon, EyeSlashIcon } from '@heroicons/vue/24/outline'
+import { BoltIcon, EyeIcon, EyeSlashIcon, PencilSquareIcon } from '@heroicons/vue/24/outline'
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import DiagnosticsTargetsDialog from './DiagnosticsTargetsDialog.vue'
 import LatencyChart from './LatencyChart.vue'
 import {
   exitIpState,
@@ -340,7 +365,9 @@ import {
   isLatencyAnyTesting,
   isRoutingAnyTesting,
   latencyStates,
+  latencyTargets,
   routingStates,
+  routingTargets,
   runExitIpCheck,
   runLatencyTest,
   runRoutingTest,
@@ -353,13 +380,19 @@ import {
   type LatencyTargetState,
   type RoutingTargetState,
 } from './store'
-import { LATENCY_SAMPLE_COUNT, LATENCY_TARGETS, ROUTING_TARGETS } from './targets'
+import {
+  LATENCY_SAMPLE_COUNT,
+  PRESET_BY_ID,
+  type LatencyTargetConfig,
+  type RoutingTargetConfig,
+} from './targets'
 
 const { t, te } = useI18n()
 const { showTip } = useTooltip()
 
 const card = ref<HTMLElement>()
 const activeTab = ref<'latency' | 'routing'>('latency')
+const targetEditorOpen = ref(false)
 
 watch(
   activeTab,
@@ -369,14 +402,56 @@ watch(
   { immediate: true },
 )
 
+const computeGridCols = (count: number) => {
+  if (count <= 2) return 1
+  if (count <= 4) return 2
+  if (count <= 6) return 3
+  return 4
+}
+
+const latencyGridCols = computed(() => computeGridCols(latencyTargets.value.length))
+const routingGridCols = computed(() => computeGridCols(routingTargets.value.length))
+
+const IDLE_LATENCY_STATE: LatencyTargetState = {
+  id: '',
+  status: 'idle',
+  testing: false,
+  started: false,
+  attempt: 0,
+  medianMs: null,
+  samples: [],
+  progress: undefined,
+  updatedAt: null,
+}
+
+const IDLE_ROUTING_STATE: RoutingTargetState = {
+  id: '',
+  status: 'idle',
+  testing: false,
+  outbound: '',
+  chain: [],
+  rule: '',
+  detail: '',
+  updatedAt: null,
+}
+
+const latencyStateFor = (id: string) => latencyStates[id] ?? IDLE_LATENCY_STATE
+const routingStateFor = (id: string) => routingStates[id] ?? IDLE_ROUTING_STATE
+
 const isActiveTabBusy = computed(() =>
   activeTab.value === 'latency'
-    ? LATENCY_TARGETS.every((target) => latencyStates[target.id]?.testing)
-    : ROUTING_TARGETS.every((target) => routingStates[target.id]?.testing),
+    ? latencyTargets.value.length > 0 &&
+      latencyTargets.value.every((target) => latencyStates[target.id]?.testing)
+    : routingTargets.value.length > 0 &&
+      routingTargets.value.every((target) => routingStates[target.id]?.testing),
 )
 const isActiveTabTesting = computed(() =>
   activeTab.value === 'latency' ? isLatencyAnyTesting.value : isRoutingAnyTesting.value,
 )
+
+const openTargetEditor = () => {
+  targetEditorOpen.value = true
+}
 
 const triggerActiveTest = () => {
   if (activeTab.value === 'latency') {
@@ -386,9 +461,15 @@ const triggerActiveTest = () => {
   }
 }
 
-const targetName = (id: string, fallback: string) => {
-  const key = `desktop.diagTarget_${id}`
-  return te(key) ? t(key) : fallback
+const targetName = (target: LatencyTargetConfig | RoutingTargetConfig) => {
+  if (target.presetId) {
+    const preset = PRESET_BY_ID[target.presetId]
+    if (preset && target.label === preset.label) {
+      const key = `desktop.diagTarget_${target.presetId}`
+      if (te(key)) return t(key)
+    }
+  }
+  return target.label
 }
 
 const toNumericSamples = (samples: LatencySample[]): number[] =>
@@ -673,7 +754,7 @@ onUnmounted(() => {
 .network-test-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
   flex: 1;
   gap: 0.5rem;
   min-height: 0;
@@ -843,7 +924,7 @@ onUnmounted(() => {
 }
 @container network-tests (min-width: 500px) {
   .network-test-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(var(--diag-cols, 4), minmax(0, 1fr));
     grid-template-rows: repeat(2, minmax(0, 1fr));
   }
 }

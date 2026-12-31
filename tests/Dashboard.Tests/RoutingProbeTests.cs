@@ -457,6 +457,65 @@ public sealed class RoutingProbeTests
         }
     }
 
+    [Fact]
+    public void ResolveTargetsValidatesCustomHostsDeduplicatesAndCapsCount()
+    {
+        var inputs = new RoutingTargetInput[]
+        {
+            new("claude", "CLAUDE.AI."),
+            new("cf", "www.cloudflare.com"),
+            new("claude", "duplicate.example"),
+            new("bad-scheme", "https://example.com"),
+            new("bad-path", "example.com/robots.txt"),
+            new("bad-port", "example.com:8443"),
+            new("bad-crlf", "example.com\r\nHost: evil.com"),
+            new("bad-local", "localhost"),
+            new("bad-sublocal", "api.localhost"),
+            new("bad-ip", "127.0.0.1"),
+            new("bad-single", "intranet"),
+            new("t3", "netflix.com"),
+            new("t4", "store.steampowered.com"),
+            new("t5", "open.spotify.com"),
+            new("t6", "discord.com"),
+            new("t7", "x.com"),
+            new("t8", "gemini.google.com"),
+            new("t9-over-cap", "overflow.example.com")
+        };
+
+        var resolved = RoutingProbe.ResolveTargets(null, inputs);
+        Assert.Equal(RoutingProbe.MaxCustomTargets, resolved.Length);
+        Assert.Equal(new RoutingTargetSpec("claude", "claude.ai", 443, "/robots.txt"), resolved[0]);
+        Assert.Equal(new RoutingTargetSpec("cf", "www.cloudflare.com", 443, "/cdn-cgi/trace"), resolved[1]);
+        Assert.DoesNotContain(resolved, static t => t.Id == "t9-over-cap");
+
+        var allInvalid = RoutingProbe.ResolveTargets(null, [new RoutingTargetInput("x", "not a host")]);
+        Assert.Empty(allInvalid);
+    }
+
+    [Fact]
+    public async Task ProbeAsyncSupportsCustomTargetsAndEnforcesRuntimeEpoch()
+    {
+        using var temp = new TempTestDirectory("routing-custom-epoch");
+        var settings = new SettingsStore(temp.Path);
+        using var core = new CoreManager(settings, () => true);
+        using var probe = new RoutingProbe(settings, core);
+
+        var currentEpoch = core.GetSnapshot().RuntimeEpoch;
+        var custom = new RoutingTargetInput[] { new("claude", "claude.ai") };
+
+        var stale = await probe.ProbeAsync(
+            expectedRuntimeEpoch: currentEpoch + 1,
+            customTargets: custom);
+        Assert.Equal(RoutingProbe.StatusStaleEpoch, stale.OverallStatus);
+        Assert.Single(stale.Results);
+        Assert.Equal("claude", stale.Results[0].Id);
+
+        var emptyInvalid = await probe.ProbeAsync(
+            expectedRuntimeEpoch: currentEpoch,
+            customTargets: [new RoutingTargetInput("bad", "127.0.0.1")]);
+        Assert.Empty(emptyInvalid.Results);
+    }
+
     private static X509Certificate2 CreateSelfSignedCert(string subjectHost)
     {
         using var rsa = RSA.Create(2048);

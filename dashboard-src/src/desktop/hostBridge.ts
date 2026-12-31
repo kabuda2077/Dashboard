@@ -95,14 +95,7 @@ export interface HostIconCacheEvent {
 }
 
 interface BridgeEnvelope {
-  type:
-    | 'hostState'
-    | 'coreLog'
-    | 'windowState'
-    | 'iconCache'
-    | 'prepareReveal'
-    | 'revealApp'
-    | 'response'
+  type: 'hostState' | 'coreLog' | 'windowState' | 'iconCache' | 'response'
   id?: string
   ok?: boolean
   errorCode?: string
@@ -188,29 +181,6 @@ const pending = new Map<
 >()
 const iconCacheListeners = new Set<(event: HostIconCacheEvent) => void>()
 let lastIconCacheSnapshot: HostIconCacheEvent | null = null
-let prepareRevealHandler: (() => void) | undefined
-let revealAppHandler: (() => void) | undefined
-let pendingPrepareReveal = false
-let pendingRevealApp = false
-
-export const isWebViewHost = () => Boolean(getWebView())
-
-export const onHostReveal = (handlers: { onPrepare: () => void; onReveal: () => void }) => {
-  prepareRevealHandler = handlers.onPrepare
-  revealAppHandler = handlers.onReveal
-  if (pendingPrepareReveal) {
-    pendingPrepareReveal = false
-    handlers.onPrepare()
-  }
-  if (pendingRevealApp) {
-    pendingRevealApp = false
-    handlers.onReveal()
-  }
-  return () => {
-    if (prepareRevealHandler === handlers.onPrepare) prepareRevealHandler = undefined
-    if (revealAppHandler === handlers.onReveal) revealAppHandler = undefined
-  }
-}
 
 const applyState = (next: HostRuntimeState) => {
   hostState.activeCore = next.activeCore
@@ -286,24 +256,6 @@ const handleEnvelope = (raw: unknown) => {
 
   if (msg.type === 'windowState' && typeof msg.maximized === 'boolean') {
     hostState.windowMaximized = msg.maximized
-    return
-  }
-
-  if (msg.type === 'prepareReveal') {
-    if (prepareRevealHandler) {
-      prepareRevealHandler()
-    } else {
-      pendingPrepareReveal = true
-    }
-    return
-  }
-
-  if (msg.type === 'revealApp') {
-    if (revealAppHandler) {
-      revealAppHandler()
-    } else {
-      pendingRevealApp = true
-    }
     return
   }
 
@@ -451,10 +403,18 @@ export const dismissOnboarding = () => sendHostCommand('dismissOnboarding')
 export const openManagedLocation = (core: ManagedCoreKind, target: 'exe' | 'config') =>
   sendHostCommand('openLocation', { core, target })
 
-export const testManagedRouting = (targetIds?: string[], expectedRuntimeEpoch?: number) => {
+export interface RoutingProbeTargetInput {
+  id: string
+  host: string
+}
+
+export const testManagedRouting = (
+  targets?: RoutingProbeTargetInput[],
+  expectedRuntimeEpoch?: number,
+) => {
   const payload: Record<string, unknown> = {}
-  if (targetIds && targetIds.length > 0) {
-    payload.targetIds = targetIds
+  if (targets && targets.length > 0) {
+    payload.targets = targets
   }
   if (typeof expectedRuntimeEpoch === 'number') {
     payload.expectedRuntimeEpoch = expectedRuntimeEpoch

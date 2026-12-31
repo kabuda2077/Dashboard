@@ -22,6 +22,7 @@ internal sealed record BridgeRequest
     public string? Target { get; init; }
     public string? Edge { get; init; }
     public string[]? TargetIds { get; init; }
+    public RoutingTargetInput[]? Targets { get; init; }
     public string[]? Urls { get; init; }
     public long? ExpectedRuntimeEpoch { get; init; }
 }
@@ -96,6 +97,7 @@ internal sealed record BridgeEventMessage(
 [JsonSerializable(typeof(ConfigPreviewDto))]
 [JsonSerializable(typeof(RoutingProbeResponse))]
 [JsonSerializable(typeof(RoutingProbeItem))]
+[JsonSerializable(typeof(RoutingTargetInput))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 internal sealed partial class BridgeJsonContext : JsonSerializerContext;
 
@@ -192,10 +194,6 @@ internal sealed class WebBridge
     public void PushLogAppend(string chunk) => Post(new BridgeEventMessage("coreLog", Chunk: chunk));
 
     public void PushWindowState(bool maximized) => Post(new BridgeEventMessage("windowState", Maximized: maximized));
-
-    public void PushPrepareReveal() => Post(new BridgeEventMessage("prepareReveal"));
-
-    public void PushRevealApp() => Post(new BridgeEventMessage("revealApp"));
 
     public void PushIconCacheSnapshot()
     {
@@ -352,7 +350,8 @@ internal sealed class WebBridge
                     {
                         var result = await _routingProbe.ProbeAsync(
                             request.TargetIds,
-                            request.ExpectedRuntimeEpoch);
+                            request.ExpectedRuntimeEpoch,
+                            customTargets: request.Targets);
                         Reply(request.Id, true, routing: result);
                         break;
                     }
@@ -432,7 +431,6 @@ internal sealed class WebBridge
                 case "windowToggleMaximize":
                 case "windowClose":
                 case "windowReady":
-                case "paintReady":
                     _callbacks.WindowCommand(request.Type, request.Edge);
                     if (!string.IsNullOrEmpty(request.Id)) Reply(request.Id, true);
                     break;

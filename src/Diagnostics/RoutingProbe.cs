@@ -11,6 +11,8 @@ namespace Dashboard.Diagnostics;
 
 internal sealed record RoutingTargetSpec(string Id, string Host, int Port, string Path);
 
+internal sealed record RoutingTargetInput(string Id, string Host);
+
 internal sealed record RoutingProbeItem(
     string Id,
     string Status,
@@ -40,6 +42,9 @@ internal sealed class RoutingProbe : IDisposable
     internal const string StatusCancelled = "cancelled";
 
     private const int MaxConcurrency = 4;
+    internal const int MaxCustomTargets = 8;
+    private const int MaxTargetIdLength = 64;
+    private const int MaxTargetHostLength = 253;
     private static readonly TimeSpan ApiRequestTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan TargetProbeTimeout = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan ConnectionPollInterval = TimeSpan.FromMilliseconds(50);
@@ -67,6 +72,9 @@ internal sealed class RoutingProbe : IDisposable
 
     private static readonly Dictionary<string, RoutingTargetSpec> TargetLookup =
         DefaultTargets.ToDictionary(static t => t.Id, StringComparer.OrdinalIgnoreCase);
+
+    private static readonly Dictionary<string, string> DefaultPathByHost =
+        DefaultTargets.ToDictionary(static t => t.Host, static t => t.Path, StringComparer.OrdinalIgnoreCase);
 
     private readonly SettingsStore _settings;
     private readonly CoreManager _core;
@@ -113,13 +121,19 @@ internal sealed class RoutingProbe : IDisposable
     public async Task<RoutingProbeResponse> ProbeAsync(
         IReadOnlyList<string>? targetIds = null,
         long? expectedRuntimeEpoch = null,
+        IReadOnlyList<RoutingTargetInput>? customTargets = null,
         CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var targets = ResolveTargets(targetIds);
+        var targets = ResolveTargets(targetIds, customTargets);
         var snapshot = _core.GetSnapshot();
         var currentEpoch = snapshot.RuntimeEpoch;
+
+        if (targets.Length == 0)
+        {
+            return new RoutingProbeResponse(currentEpoch, null, []);
+        }
 
         if (expectedRuntimeEpoch.HasValue && expectedRuntimeEpoch.Value != currentEpoch)
         {
@@ -211,8 +225,30 @@ internal sealed class RoutingProbe : IDisposable
         }
     }
 
-    internal static RoutingTargetSpec[] ResolveTargets(IReadOnlyList<string>? targetIds)
+    internal static RoutingTargetSpec[] ResolveTargets(
+        IReadOnlyList<string>? targetIds,
+        IReadOnlyList<RoutingTargetInput>? customTargets = null)
     {
+        if (customTargets is not null && customTargets.Count > 0)
+        {
+            var resolved = new List<RoutingTargetSpec>(Math.Min(customTargets.Count, MaxCustomTargets));
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var item in customTargets)
+            {
+                if (resolved.Count >= MaxCustomTargets) break;
+                if (item is null) continue;
+                var id = item.Id?.Trim();
+                if (string.IsNullOrEmpty(id) || id.Length > MaxTargetIdLength || !seenIds.Add(id)) continue;
+                if (!TryNormalizeProbeHost(item.Host, out var host)) continue;
+
+                var path = DefaultPathByHost.TryGetValue(host, out var knownPath) ? knownPath : "/robots.txt";
+                resolved.Add(new RoutingTargetSpec(id, host, 443, path));
+            }
+
+            return [.. resolved];
+        }
+
         if (targetIds is null || targetIds.Count == 0) return DefaultTargets;
 
         var selected = new List<RoutingTargetSpec>(targetIds.Count);
@@ -228,6 +264,45 @@ internal sealed class RoutingProbe : IDisposable
         }
 
         return selected.Count > 0 ? [.. selected] : DefaultTargets;
+    }
+
+    internal static bool TryNormalizeProbeHost(string? rawHost, out string normalizedHost)
+    {
+        normalizedHost = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawHost)) return false;
+
+        var candidate = rawHost.Trim().TrimEnd('.').ToLowerInvariant();
+        if (candidate.Length == 0 || candidate.Length > MaxTargetHostLength) return false;
+        if (candidate.Contains("://", StringComparison.Ordinal)
+            || candidate.IndexOfAny(['/', '\\', '?', '#', '@', ':', ' ', '\t', '\r', '\n']) >= 0)
+        {
+            return false;
+        }
+
+        if (Uri.CheckHostName(candidate) != UriHostNameType.Dns) return false;
+        if (string.Equals(candidate, "localhost", StringComparison.OrdinalIgnoreCase)
+            || candidate.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Require at least one dot and valid LDH labels so malformed or single-word hostnames are rejected.
+        var labels = candidate.Split('.');
+        if (labels.Length < 2) return false;
+
+        foreach (var label in labels)
+        {
+            if (label.Length is 0 or > 63) return false;
+            if (label[0] == '-' || label[^1] == '-') return false;
+            foreach (var ch in label)
+            {
+                var isAsciiAlphaNum = (ch is >= 'a' and <= 'z') || (ch is >= '0' and <= '9');
+                if (!isAsciiAlphaNum && ch != '-') return false;
+            }
+        }
+
+        normalizedHost = candidate;
+        return true;
     }
 
     internal async Task<InboundDiscoveryResult> DiscoverInboundAsync(

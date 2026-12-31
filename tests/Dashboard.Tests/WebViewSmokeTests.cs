@@ -85,6 +85,7 @@ public sealed class WebViewSmokeTests
                     {
                         await readyTcs.Task.WaitAsync(TimeSpan.FromSeconds(25));
                         await WaitUntilAsync(() => !form.IsSplashVisibleForTest, TimeSpan.FromSeconds(5), "Startup splash overlay did not hide after initial load.");
+                        Assert.True(form.IsWebViewUiReadyForTest);
 
                         var controller = form.WebViewControllerForTest;
                         var domProbe = await WaitForConditionAsync(
@@ -209,6 +210,7 @@ public sealed class WebViewSmokeTests
                         Assert.True(form.IsSplashVisibleForTest);
                         await reinitReadyTcs.Task.WaitAsync(TimeSpan.FromSeconds(25));
                         await WaitUntilAsync(() => !form.IsSplashVisibleForTest, TimeSpan.FromSeconds(5), "Splash overlay did not hide after WebView2 rebuild.");
+                        Assert.True(form.IsWebViewUiReadyForTest);
                         Assert.True(form.Visible);
                         Assert.True(controller.IsInitialized);
 
